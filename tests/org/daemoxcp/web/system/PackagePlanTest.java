@@ -110,6 +110,27 @@ public class PackagePlanTest {
         check("big plan: openssl still vulnerable after the upgrade",
             find(p, "openssl35").getBoolean("stillVulnerable") && "3.5.3".equals(find(p, "openssl35").getString("to")));
 
+        // pkg 2.9.4's own answer on the bench, 22/12/2026: the reason of a new package after its repository.
+        p = PackagePlan.readPlan(String.join("\n",
+            "The following 4 package(s) will be affected (of 0 checked):",
+            "",
+            "New packages to be INSTALLED:",
+            "\tpy312-fail2ban: 1.1.1_1 [FreeBSD-ports]",
+            "\tpy312-sqlite3: 3.12.16_10 [FreeBSD-ports] (required by py312-fail2ban)",
+            "\tsqlite-icu: 3.55.0,1 [FreeBSD-ports] (required by php84-pdo_sqlite, php84-sqlite3)",
+            "\told: 1.0 [FreeBSD-ports] (required by x) (vulnerable!)",
+            "",
+            "Number of packages to be installed: 4",
+            "",
+            "The process will require 8 MiB more space."));
+        check("pkg 2.9, a new package with its reason: measured, 4 changes", p.getBoolean("measured") && p.getJSONArray("changes").length() == 4);
+        check("  the version, the repository and the reason, each in its place", "3.55.0,1".equals(find(p, "sqlite-icu").getString("to"))
+            && "FreeBSD-ports".equals(find(p, "sqlite-icu").getString("repo"))
+            && "required by php84-pdo_sqlite, php84-sqlite3".equals(find(p, "sqlite-icu").getString("reason")));
+        check("  the one asked for has none", find(p, "py312-fail2ban").getString("reason").isEmpty());
+        check("  the reason and the vulnerable mark together", find(p, "old").getBoolean("stillVulnerable")
+            && "required by x".equals(find(p, "old").getString("reason")) && !find(p, "sqlite-icu").getBoolean("stillVulnerable"));
+
         p = PackagePlan.readPlan(String.join("\n",
             "Installed packages LOCKED:",
             "\tPackage openjdk21-21.0.8+9.1 is locked and may not be upgraded to version 21.0.9+10.1",

@@ -110,7 +110,8 @@ function ucJailSteps() {
 }
 
 // What "Update everything" would do now, in order: FreeBSD's patches, the packages nobody protects in one plan, each
-// protected family, each PHP jail after the server.
+// protected family, each PHP jail after the server. The server's packages in the order the server gives (pk.order): a
+// protected package the others' new versions depend on goes before them.
 function ucPlanned() {
     const os = uc.os || {}, pk = uc.pk || {}, rows = pk.packages || [], sum = pk.summary || {};
     const out = [];
@@ -118,10 +119,13 @@ function ucPlanned() {
         out.push({ kind: 'os', label: t('uc.allOs', { target: os.readyTarget || '?' }) });
     if (pk.success && !pk.catalogError) {
         const plain = (sum.updates || 0) - rows.filter(p => p.update && p.locked).length;
-        if (plain > 0 && !uc.plainBlocked) out.push({ kind: 'plain', label: tn('uc.allPlain', plain) });
-        ucSteps(rows.filter(p => p.update && p.locked && !p.leftover)).filter(x => !x.held.length).forEach(x => out.push({ kind: 'package', step: x,
+        const steps = [], order = pk.order || [], needs = pk.needs || {};
+        const place = s => { const i = order.indexOf(s.key); return i < 0 ? order.length : i; };
+        if (plain > 0 && !uc.plainBlocked) steps.push({ kind: 'plain', key: '', label: tn('uc.allPlain', plain) });
+        ucSteps(rows.filter(p => p.update && p.locked && !p.leftover)).filter(x => !x.held.length).forEach(x => steps.push({ kind: 'package', key: x.key, step: x,
             label: x.members.length > 1 ? tn('uc.pkFamilyLine', x.members.length - 1, { name: x.head.name, from: x.head.installed, to: x.head.available })
                 : x.head.name + ': ' + x.head.installed + ' → ' + x.head.available }));
+        steps.sort((a, b) => place(a) - place(b)).forEach(s => out.push(Object.assign(s, { needs: needs[s.key] || [] })));
     }
     ucJailSteps().forEach(x => out.push({ kind: 'jail', phpVersion: x.v, label: t('uc.allJail', { v: x.v }) }));
     return out;
@@ -421,6 +425,9 @@ async function ucEverything() {
         const p = planned[i];
         busy(t('uc.allChecking', { n: i + 1, total: planned.length, name: p.label }));
         if (p.kind === 'os' || p.kind === 'jail') { go.push(p); continue; }
+        // Needs the new version of a protected package whose own step cannot run: left out too, with the reason.
+        const missing = p.needs.filter(k => !go.some(g => g.key === k));
+        if (missing.length) { out.push(p.label + ': ' + t('uc.allNeeds', { list: missing.join(', ') })); continue; }
         if (p.kind === 'plain') {
             const r = await sysApi('updates_status');
             const plan = r.plan || {};
@@ -429,11 +436,12 @@ async function ucEverything() {
             if (changes.some(c => c.type === 'remove' || c.type === 'downgrade')) { uc.plainBlocked = true; out.push(p.label + ': ' + t('uc.allPlanRemoves')); continue; }
             // A reinstalled package (one it uses has changed) is not an update, nor is a new one the plan installs (said
             // with "also installs"): said apart, so the counts match the list.
-            const again = changes.filter(c => c.type === 'reinstall').length;
-            const updated = changes.length - again - changes.filter(c => c.type === 'install').length;
+            // Nor is a protected one these need, already updated by its own step at this one's turn (plan.first).
+            const again = changes.filter(c => c.type === 'reinstall').length, first = plan.first || [];
+            const updated = changes.filter(c => c.type !== 'reinstall' && c.type !== 'install' && !first.includes(c.name)).length;
             const label = updated > 0 ? tn('uc.allPlain', updated) + (again ? ' ' + tn('uc.allPlainReinstall', again) : '')
                 : tn('uc.allPlain', changes.length);
-            go.push({ kind: 'plain', signature: r.signature, label: label + installs(plan) });
+            go.push({ kind: 'plain', key: '', signature: r.signature, label: label + installs(plan) });
             add(plan);
             continue;
         }
@@ -447,7 +455,7 @@ async function ucEverything() {
             continue;
         }
         const services = (r.services || []).map(x => x.name || x).filter(Boolean);
-        go.push({ kind: 'package', package: p.step.head.name, signature: r.signature,
+        go.push({ kind: 'package', key: p.key, package: p.step.head.name, signature: r.signature,
             label: p.label + (services.length ? ' — ' + t('uc.allRestarts', { list: services.join(', ') }) : '') + installs(r.plan) });
         add(r.plan);
     }

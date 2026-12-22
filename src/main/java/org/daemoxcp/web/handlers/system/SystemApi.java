@@ -222,13 +222,18 @@ public class SystemApi implements HttpHandler {
             return msg;
         }
         try {
-            return applyLockPolicyHoldingTurn();
+            return applyLockPolicyHoldingTurn("at startup");
         } finally {
             org.daemoxcp.web.system.PackageQueue.release(turnId);
         }
     }
 
-    private String applyLockPolicyHoldingTurn() {
+    /** The same rule after an installation, by the job that holds the turn (PackageOrder.lockRule). */
+    public static void protectInstalled() {
+        if (!java.nio.file.Files.exists(java.nio.file.Paths.get(MAINT_STATE))) applyLockPolicyHoldingTurn("after an installation");
+    }
+
+    private static String applyLockPolicyHoldingTurn(String when) {
         java.util.Set<String> byHand = unlockedByHand();
         JSONArray st = packagesStatus().optJSONArray("packages");
         java.util.List<String> lockedPackages = new java.util.ArrayList<>(), failed = new java.util.ArrayList<>();
@@ -239,7 +244,7 @@ public class SystemApi implements HttpHandler {
             if (run("pkg lock -y \"$1\"", n)) lockedPackages.add(n); else failed.add(n);
         }
         if (lockedPackages.isEmpty() && failed.isEmpty()) return "";
-        String msg = "Panel packages locked at startup: " + (lockedPackages.isEmpty() ? "none" : String.join(", ", lockedPackages))
+        String msg = "Panel packages locked " + when + ": " + (lockedPackages.isEmpty() ? "none" : String.join(", ", lockedPackages))
                 + (failed.isEmpty() ? "" : "; could not lock: " + String.join(", ", failed));
         LOGGER.info(msg);
         return msg;

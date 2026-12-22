@@ -26,7 +26,8 @@ import java.util.regex.Pattern;
  * "Update everything" (UPDATES-LIKE-MAIL.md, stage 4; DaemoxCP Mail's EverythingUpdate): everything there is to update,
  * in one job, in this order: FreeBSD's patches, the packages nobody protects (one plan), each protected family (a
  * package with its own, php84 with its extensions, the MySQL server with its client), and each PHP version's jail,
- * after the server, since a jail is never patched beyond it.
+ * after the server, since a jail is never patched beyond it. A protected package the others' new versions depend on
+ * (sqlite3 for PHP and Python) goes before them (PackageOrder).
  *
  * <p>Each step is the usual step (the same checks, the same locks put back, the same services checked), and it runs if
  * its plan is the one that was read (the fingerprint) or, when an earlier step already changed something it shared,
@@ -37,8 +38,11 @@ final class UpdateEverything {
 
     private UpdateEverything() {}
 
-    /** The kinds of step, in the only order they run. */
-    static final List<String> ORDER = List.of("os", "plain", "package", "jail");
+    /**
+     * The kinds of step, with their place: FreeBSD first, the jails last, the server's packages between. A protected
+     * family can come before the packages nobody protects: when they need its new version (PackageOrder).
+     */
+    static final Map<String, Integer> PLACE = Map.of("os", 0, "plain", 1, "package", 1, "jail", 2);
     /** At most this many steps, and this many approved changes: a request beyond them is not the page's. */
     static final int MAX_STEPS = 40, MAX_APPROVED = 2000;
     private static final Pattern VERSION = Pattern.compile("[A-Za-z0-9._,+-]{1,64}");
@@ -181,7 +185,7 @@ final class UpdateEverything {
     }
 
     /**
-     * Null if the steps can run; otherwise why not. From 1 to MAX_STEPS steps in the fixed order, FreeBSD and the other
+     * Null if the steps can run; otherwise why not. From 1 to MAX_STEPS steps, each kind in its place, FreeBSD and the other
      * packages at most once, a family only once, a jail only once and only one that is here, valid names and
      * fingerprints; the approved changes with valid names and versions. Pure, given the jails.
      */
@@ -192,9 +196,9 @@ final class UpdateEverything {
         Set<String> seen = new HashSet<>();
         for (Step st : steps) {
             if (st == null || st.kind() == null || st.name() == null || st.signature() == null) return bad;
-            int at = ORDER.indexOf(st.kind());
+            Integer at = PLACE.get(st.kind());
             boolean repeatable = "package".equals(st.kind()) || "jail".equals(st.kind());
-            if (at < 0 || at < last || (at == last && !repeatable)) return bad;
+            if (at == null || at < last || (!repeatable && !seen.add(st.kind()))) return bad;
             last = at;
             switch (st.kind()) {
                 case "os" -> { if (!st.name().isEmpty() || !st.signature().isEmpty()) return bad; }
@@ -240,7 +244,12 @@ final class UpdateEverything {
                         if ("completed".equals(job.status)) osNote = job.outcome;
                     }
                     case "plain" -> PackageUpdates.plainSteps(job, st.signature());
-                    case "package" -> PackageUpgrade.guidedSteps(job, st.name(), st.signature());
+                    case "package" -> {
+                        if (i > 0 && PackageUpgrade.nothingNewer(st.name())) {
+                            job.write(I18n.tr("server.everything.already", Map.of("name", label)));
+                            job.status = "completed";
+                        } else PackageUpgrade.guidedSteps(job, st.name(), st.signature());
+                    }
                     case "jail" -> JailSteps.step(job, st.name());
                     default -> job.fail(I18n.tr("server.everything.bad"));
                 }

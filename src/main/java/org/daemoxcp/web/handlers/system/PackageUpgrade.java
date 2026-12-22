@@ -57,6 +57,17 @@ final class PackageUpgrade {
     }
 
     /**
+     * True when the catalogue has nothing newer for the package and its family: an earlier step of "Update everything"
+     * updated them already (pkg had to change them with others). False when that could not be read.
+     */
+    static boolean nothingNewer(String name) {
+        org.daemoxcp.web.system.PackagePlan.Result read = org.daemoxcp.web.system.PackagePlan.readUpgradable();
+        if (!read.succeeded() || SystemApi.out("pkg query %v \"$1\" 2>/dev/null", name).isEmpty()) return false;
+        java.util.Map<String, String> newer = org.daemoxcp.web.system.PackagePlan.toUpgrade(read.output());
+        return familyMembers(name).stream().noneMatch(newer::containsKey);
+    }
+
+    /**
      * Checks and EXACT plan to upgrade ONE protected package, with its family.
      *
      * Before, the only way to upgrade a protected package was the full maintenance, which
@@ -83,7 +94,17 @@ final class PackageUpgrade {
         // line is not the one pkg chooses (measured on the bench on 21/12/2026: a catalogue with 1.1, 1.2 and 1.3, the
         // check said 1.1 and pkg installed 1.3). The first line stays only if the plan cannot be read.
         java.util.List<String> family = familyMembers(name);
-        JSONObject plan = org.daemoxcp.web.system.PackagePlan.planFor(family, SystemPackages.lockedSet(), SystemPackages::reasonNotToUnlock);
+        // The protected packages the new versions depend on: left locked, pkg would install something else in their place
+        // (PackageOrder). An older one is updated with these ("Update everything" does it before, in its own step, and at
+        // this one's turn there are none left); an up-to-date one is only unlocked meanwhile.
+        var here = org.daemoxcp.web.system.PackageOrder.installed(SystemPackages::reasonNotToUnlock);
+        java.util.List<String> changing = new java.util.ArrayList<>(family);
+        changing.retainAll(here.older());
+        var need = org.daemoxcp.web.system.PackageOrder.need(changing, here, org.daemoxcp.web.system.PackageOrder.catalogue());
+        need.unlock().removeAll(family);
+        java.util.List<String> requested = new java.util.ArrayList<>(family);
+        for (String n : need.first()) if (!requested.contains(n)) requested.add(n);
+        JSONObject plan = org.daemoxcp.web.system.PackagePlan.planFor(requested, need.unlock(), SystemPackages.lockedSet(), SystemPackages::reasonNotToUnlock);
         String available = org.daemoxcp.web.system.PackagePlan.plannedVersion(plan, name);
         if (available.isEmpty()) available = SystemApi.out("pkg rquery -U %v \"$1\" 2>/dev/null", name).split("\n")[0].trim();
         boolean major = PackageUpdates.significantJump(name, version, available);
@@ -103,7 +124,7 @@ final class PackageUpgrade {
             block = true;
         }
 
-        r.put("family", new JSONArray(family));
+        r.put("family", new JSONArray(family)).put("requested", new JSONArray(requested));
         if (family.size() > 1) {
             SystemApi.addCheck(checks, "family", I18n.tr("server.w.packagePreflight.7"), "check",
                     I18n.tr("server.w.pf.family", java.util.Map.of("n", String.valueOf(family.size()), "list", String.valueOf(String.join(", ", family)))));
@@ -161,6 +182,11 @@ final class PackageUpgrade {
             }
             java.util.List<String> extra = new java.util.ArrayList<>(SystemPackages.toList(plan.getJSONArray("unlockedPackages")));
             extra.removeAll(family);
+            extra.removeAll(need.unlock());
+            if (!need.unlock().isEmpty()) {
+                SystemApi.addCheck(checks, "plan-unlocked", I18n.tr("server.w.packagePreflight.19"), "check",
+                        I18n.tr("server.w.pf.unlockedMeanwhile", java.util.Map.of("list", String.join(", ", need.unlock()))));
+            }
             if (!extra.isEmpty()) {
                 SystemApi.addCheck(checks, "plan-dependencies", I18n.tr("server.w.packagePreflight.16"), "check",
                         I18n.tr("server.w.pf.extraLocked", java.util.Map.of("list", String.valueOf(String.join(", ", extra)))));
@@ -236,7 +262,7 @@ final class PackageUpgrade {
                 return;
             }
             java.util.List<String> family = new java.util.ArrayList<>();
-            for (String m : SystemPackages.toList(pf.getJSONArray("family"))) if (SystemApi.validPkg(m)) family.add(m);
+            for (String m : SystemPackages.toList(pf.getJSONArray("requested"))) if (SystemApi.validPkg(m)) family.add(m);
             java.util.List<String> services = SystemPackages.toList(pf.getJSONArray("services"));
 
             job.advance(2, TOTAL);
@@ -246,29 +272,11 @@ final class PackageUpgrade {
             if (unlocked.isEmpty()) {
                 job.write(I18n.tr("server.w.runGuidedUpgrade.5"));
             } else {
-                // The list is saved BEFORE unlocking: if the panel dies now, the running panel and the next start know
-                // what to lock again. If it is not written, nothing is unlocked.
-                for (String m : unlocked)
-                    if (!SystemApi.validPkg(m)) throw new IllegalStateException("invalid package name in the plan: " + m);
-                String stateError = org.daemoxcp.web.system.PackageQueue.writeState(unlocked);
-                if (stateError != null) {
+                String notUnlocked = org.daemoxcp.web.system.PackageJobs.unlock(job::write, unlocked, toProtectAgain);
+                if (notUnlocked != null) {
                     job.status = "error";
-                    job.errorMessage = I18n.tr("server.packageJobs.listNotWritten");
-                    job.write("  " + job.errorMessage);
+                    job.errorMessage = notUnlocked;
                     return;
-                }
-                job.write(I18n.tr("server.w.runMaintenanceJob.13", java.util.Map.of("maintState", String.valueOf(SystemApi.MAINT_STATE))));
-                // All of them to lock again, even one whose unlock failed halfway: pkg lock on a locked package
-                // changes nothing, and the list on disk closes only when all of them are locked.
-                toProtectAgain.addAll(unlocked);
-                for (String m : unlocked) {
-                    boolean u = org.daemoxcp.web.system.PackagePlan.run("pkg unlock -y \"$1\" 2>&1", 60, m).succeeded();
-                    job.write("    " + m + ": " + (u ? I18n.tr("server.w.unlocked") : I18n.tr("server.w.runGuidedUpgrade.6")));
-                    if (!u) {
-                        job.status = "error";
-                        job.errorMessage = I18n.tr("server.packageJobs.unlockFailed", java.util.Map.of("name", m));
-                        return;
-                    }
                 }
             }
 

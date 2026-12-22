@@ -195,7 +195,9 @@ final class RootPartStart {
                 // Protecting them again is the first thing to do, before serving requests.
                 String lockRestore = SystemApi.restoreLocksAfterCrash();
                 if (!lockRestore.isEmpty()) System.out.println(lockRestore);
-                // Then the rule: the panel's packages locked, except those unlocked on purpose.
+                // Then the rule: the panel's packages locked, except those unlocked on purpose. Now and after each
+                // installation from the panel.
+                org.daemoxcp.web.system.PackageOrder.lockRule = SystemApi::protectInstalled;
                 String policy = new SystemApi().applyLockPolicy();
                 if (!policy.isEmpty()) System.out.println(policy);
                 // And while the panel runs: a package job that dies halfway (here or in another panel process) gets

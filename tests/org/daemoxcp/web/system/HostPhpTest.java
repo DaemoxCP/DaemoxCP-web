@@ -23,7 +23,9 @@ import java.util.stream.Stream;
  * running, another package depending on PHP); a removal in its order (the default version written, the configuration
  * kept in root's folder, the list to lock again written before unlocking, pkg delete, what pkg left removed); pkg delete
  * failing halfway (what went installed again, the locks put back, the server's PHP as it was); the way back (installed
- * again, the configuration put back, the locks put back, PHP-FPM left off); the state for the page.
+ * again, the configuration put back, the locks put back, PHP-FPM left off); the state for the page; PHP using a protected
+ * package that is not its own (sqlite3, PackageOrder): unlocked while PHP is installed again, or pkg puts another one in
+ * its place.
  *
  * Run as root on the FreeBSD machine or anywhere: no command runs for real.
  */
@@ -40,6 +42,9 @@ public class HostPhpTest {
     static final Map<String, String> settings = new HashMap<>(), placements = new HashMap<>();
     static final TreeSet<String> installed = new TreeSet<>(), locks = new TreeSet<>();
     static final Map<String, List<String>> dependents = new HashMap<>();
+    /** What a package uses that is not PHP's; pkg puts "sqlite-icu" in the place of a locked sqlite3. */
+    static final Map<String, List<String>> uses = new HashMap<>();
+    static boolean sqliteOlder = false;
     static boolean hostFpm = false, jailRunning = true, installFails = false;
     static final List<Boolean> unlockedWithList = new ArrayList<>();
     /** pkg delete removes this many packages, then fails (-1: never fails). */
@@ -93,13 +98,35 @@ public class HostPhpTest {
         }
         if (c.startsWith("/usr/sbin/pkg install -y ") && installFails) return no("pkg: no network");
         if (c.startsWith("/usr/sbin/pkg install -y ")) {
-            for (int i = 3; i < cmd.length; i++) installed.add(cmd[i]);
+            for (int i = 3; i < cmd.length; i++) {
+                installed.add(cmd[i]);
+                if (uses.getOrDefault(cmd[i], List.of()).contains("sqlite3") && locks.contains("sqlite3")) installed.add("sqlite-icu");
+            }
             return ok("Installing...");
         }
         if (c.equals("/usr/sbin/service php_fpm status")) return hostFpm ? ok("running") : no("not running");
         if (c.startsWith("/usr/sbin/sysrc ")) return ok("");
         if (c.startsWith("/usr/sbin/jls -j ")) return jailRunning ? ok("7") : no("jail not found");
         return no("not expected: " + c);
+    }
+
+    /** The scripts of PackagePlan.run (what PackageOrder asks, and its unlock and lock), on the same packages. */
+    static Shell.Result script(Duration t, String script, String... values) {
+        if (script.startsWith("pkg query '%n\t%v\t%k'")) {
+            StringBuilder sb = new StringBuilder();
+            for (String n : installed) sb.append(n).append("\t1.0\t").append(locks.contains(n) ? 1 : 0).append('\n');
+            return ok(sb.toString());
+        }
+        if (script.startsWith("pkg version -U -vRL=")) return ok(sqliteOlder ? "sqlite3-1.0   <   needs updating (remote has 1.1)\n" : "");
+        if (script.startsWith("pkg rquery -U '%n %dn'")) {
+            StringBuilder sb = new StringBuilder();
+            for (String v : values) for (String u : uses.getOrDefault(v, List.of())) sb.append(v).append(' ').append(u).append('\n');
+            return ok(sb.toString());
+        }
+        if (script.startsWith("pkg info -e ")) return installed.contains(values[0]) ? ok("") : no("");
+        if (script.startsWith("pkg unlock -y ") || script.startsWith("pkg lock -y ")) return answer(t, Map.of(), "/usr/sbin/pkg", script.split(" ")[1], "-y", values[0]);
+        asked.add(script);
+        return no("not expected: " + script);
     }
 
     static final List<String> PHP = List.of("php84", "php84-mbstring", "php84-mysqli", "php84-opcache");
@@ -133,7 +160,8 @@ public class HostPhpTest {
         installed.addAll(List.of("nginx", "curl"));
         locks.addAll(List.of("php84", "php84-mysqli", "nginx"));
         for (String p : PHP) if (!p.equals("php84")) dependents.computeIfAbsent("php84", k -> new ArrayList<>()).add(p);
-        hostFpm = false; jailRunning = true; deleteFailsAfter = -1; installFails = false;
+        hostFpm = false; jailRunning = true; deleteFailsAfter = -1; installFails = false; sqliteOlder = false;
+        uses.clear();
         settings.put(SitesToJails.MOVED, "1");
         Files.writeString(root.resolve("vhosts/a.example.net.conf"), "server {}\n");
         placements.put("a.example.net", "8.4");
@@ -146,11 +174,13 @@ public class HostPhpTest {
         HostPhp.Runner keepH = HostPhp.runner;
         SitePhp.Settings keepSet = SitePhp.settings;
         var keepPlacement = SitesToJails.placement;
+        var keepShell = PackagePlan.answers;
         List<String> log = new ArrayList<>();
         try {
             PhpJails.runner = HostPhpTest::answer;
             SitesToJails.runner = HostPhpTest::answer;
             HostPhp.runner = HostPhpTest::answer;
+            PackagePlan.answers = HostPhpTest::script;
             SitePhp.settings = new SitePhp.Settings() {
                 @Override public String get(String k) { return settings.getOrDefault(k, ""); }
                 @Override public void set(String k, String v) { settings.put(k, v); }
@@ -246,8 +276,33 @@ public class HostPhpTest {
             r = HostPhp.reinstall(log::add);
             check("  the way back installs only those missing (" + r + "): the four there, the locks put back", r == null && installed.containsAll(PHP)
                     && asked.contains("/usr/sbin/pkg install -y php84 php84-mbstring") && locks.containsAll(List.of("php84", "php84-mysqli")));
+
+            System.out.println("\n== 6. PHP uses a protected package that is not its own (sqlite3) ==");
+            for (boolean halfway : new boolean[]{false, true}) {
+                reset();
+                installed.add("sqlite3");
+                locks.add("sqlite3");
+                uses.put("php84-mbstring", List.of("sqlite3"));
+                if (halfway) deleteFailsAfter = 2;
+                r = HostPhp.remove(log::add);
+                if (!halfway) {
+                    unlockedWithList.clear();
+                    asked.clear();
+                    sqliteOlder = true;
+                    r = HostPhp.reinstall(log::add);
+                    check("sqlite3 older than the catalogue: refused before anything (" + r + ")", r != null && r.contains("sqlite3")
+                            && asked.stream().noneMatch(a -> a.contains(" install ") || a.contains(" unlock ")) && locks.contains("sqlite3"));
+                    sqliteOlder = false;
+                    r = HostPhp.reinstall(log::add);
+                }
+                check((halfway ? "a removal that stopped halfway" : "the way back") + " (" + r + "): PHP installed again, sqlite3 the only SQLite",
+                        installed.containsAll(PHP) && installed.contains("sqlite3") && !installed.contains("sqlite-icu"));
+                check("  sqlite3 unlocked with the list on disk " + unlockedWithList + ", locked again, no list left", asked.contains("/usr/sbin/pkg unlock -y sqlite3")
+                        && unlockedWithList.stream().allMatch(b -> b) && locks.containsAll(List.of("sqlite3", "php84", "php84-mysqli")) && !PackageQueue.statePresent());
+            }
         } finally {
             VirtualHost.vhosts = keepV; PackageQueue.list = keepList; PhpJails.confDir = keepConf; PhpJails.workDir = keepWork; HostPhp.etc = keepEtc;
+            PackagePlan.answers = keepShell;
             PhpJails.runner = keepJ; SitesToJails.runner = keepR; HostPhp.runner = keepH; SitePhp.settings = keepSet; SitesToJails.placement = keepPlacement;
             if (root != null) try (Stream<Path> s = Files.walk(root)) { for (Path q : s.sorted(Comparator.reverseOrder()).toList()) Files.delete(q); }
         }

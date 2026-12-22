@@ -44,7 +44,7 @@ function check(what, ok, detail) {
 }
 
 // ---------- the simulated server ----------
-let os, overview, jailRows, reboot, turn, notice, jobReads, plainPlan, phpPreflight;
+let os, overview, jailRows, reboot, turn, notice, jobReads, plainPlan, phpPreflight, preflights;
 const requests = [];
 function reset() {
     os = { success: true, userland: '15.1-RELEASE-p8', installedKernel: '15.1-RELEASE-p8', updatableWithFreebsdUpdate: true,
@@ -65,6 +65,7 @@ function reset() {
     turn = { success: true, running: false };
     notice = { success: true, notice: null, stillUnprotected: [] };
     jobReads = 0;
+    preflights = {};
     plainPlan = { measured: true, changes: [
         { type: 'upgrade', name: 'expat', from: '2.8.1', to: '2.8.4' }, { type: 'upgrade', name: 'curl', from: '8.20.0', to: '8.22.0' },
         { type: 'install', name: 'libidn2', to: '2.3.8' }] };
@@ -113,7 +114,7 @@ const API = {
     reboot_cancel: () => { reboot = Object.assign({}, reboot, { scheduled: false, at: 0 }); return { success: true }; },
     updates_search: () => ({ success: true, jobId: 'j-search' }),
     updates_status: () => ({ success: true, signature: 'a'.repeat(64), plan: plainPlan }),
-    package_preflight: b => b.package === 'nginx'
+    package_preflight: b => preflights[b.package] ? preflights[b.package] : b.package === 'nginx'
         ? { success: true, canProceed: true, blocked: false, signature: 'b'.repeat(64), services: [{ name: 'nginx' }],
             checks: [{ level: 'ok', label: 'Lock', detail: 'Locked.' }], plan: { changes: [{ type: 'upgrade', name: 'nginx', from: '1.30.4', to: '1.30.5' }], blockers: [] } }
         : phpPreflight,
@@ -316,6 +317,49 @@ const sent = action => requests.filter(r => r.action === action);
     await ready();
     check('my.cnf with an option 8.4 removed: said, with the fix and the check', (await text('#uc-mysql .uc-head')).includes(trn('uc.mycnfIssues', 1, { list: 'default_authentication_plugin' }))
         && await page.locator('#uc-mysql [data-action="ucMycnfFix"]').count() === 1 && await page.locator('#uc-mysql [data-action="ucMycnfValidate"]').count() === 1);
+
+    console.log('\n== A protected package the others need (sqlite3): its step before theirs, or theirs left out ==');
+    // The server's order (PackageOrder, a real server's case of 22/12/2026): sqlite3 before the plain packages and PHP.
+    const withSqlite = () => {
+        reset();
+        overview.packages.push({ name: 'sqlite3', installed: '3.53.4,1', available: '3.55.0,1', update: true, locked: true, stack: true, family: 'sqlite3', role: 'SQLite', canUpdate: true, whyNot: '' });
+        overview.summary.updates = 7;
+        overview.order = ['sqlite3', '', 'nginx', 'php84', 'openjdk25'];
+        overview.needs = { '': ['sqlite3'], php84: ['sqlite3'] };
+        plainPlan = { measured: true, first: ['sqlite3'], changes: plainPlan.changes.concat([{ type: 'upgrade', name: 'sqlite3', from: '3.53.4,1', to: '3.55.0,1' }]) };
+        preflights.sqlite3 = { success: true, canProceed: true, blocked: false, signature: 'c'.repeat(64), services: ['php_fpm'], checks: [],
+            plan: { changes: [{ type: 'upgrade', name: 'sqlite3', from: '3.53.4,1', to: '3.55.0,1' }], blockers: [] } };
+        preflights.php84 = { success: true, canProceed: true, blocked: false, signature: 'd'.repeat(64), services: ['php_fpm'], checks: [],
+            plan: { changes: [{ type: 'upgrade', name: 'php84', from: '8.4.19', to: '8.4.20' }, { type: 'upgrade', name: 'php84-mysqli', from: '8.4.19', to: '8.4.20' },
+                { type: 'upgrade', name: 'sqlite3', from: '3.53.4,1', to: '3.55.0,1' }], blockers: [] } };
+        requests.length = 0;
+        asked.length = 0;
+    };
+    withSqlite();
+    answerNo = false;
+    await page.goto(BASE + '/updates');
+    await ready();
+    const ordered = await page.$$eval('#uc-all ol li', l => l.map(x => x.textContent));
+    check('the card lists them in the server\'s order' + ' (' + ordered.join(' | ') + ')', ordered.length === 6
+        && ordered[1] === 'sqlite3: 3.53.4,1 → 3.55.0,1' && ordered[2] === trn('uc.allPlain', 2) && ordered[3].startsWith('nginx') && ordered[4].startsWith('php84'));
+    await page.click('#ucList button[data-action="ucEverything"]');
+    await page.waitForFunction(() => /Everything is updated/.test(document.getElementById('all-run').textContent), null, { timeout: 20000 });
+    const inOrder = (sent('update_everything')[0] || {}).steps || [];
+    check('sent in that order', JSON.stringify(inOrder.map(x => x.package || x.kind)) === JSON.stringify(['os', 'sqlite3', 'plain', 'nginx', 'php84', 'jail']), JSON.stringify(inOrder));
+    check('  the count of the unprotected packages without it (it has its own step)', (asked[0] || '').includes('3. ' + trn('uc.allPlain', 2) + ' — '), asked[0]);
+    withSqlite();
+    preflights.sqlite3 = { success: true, canProceed: false, blocked: true, signature: '', checks: [{ level: 'block', label: 'Plan', detail: 'sqlite3 cannot run now.' }], plan: { changes: [], blockers: [] } };
+    await page.goto(BASE + '/updates');
+    await ready();
+    answerNo = true;
+    await page.click('#ucList button[data-action="ucEverything"]');
+    await askedNow(1);
+    await page.waitForSelector('#uc-all-detail', { state: 'hidden' });
+    answerNo = false;
+    const leftOut = (asked[0] || '').split(tr('uc.allLeftOut'))[1] || '';
+    check('its own step cannot run: those that need it left out, with the reason; nginx still there', (asked[0] || '').includes('2. nginx')
+        && leftOut.includes('sqlite3 cannot run now.') && leftOut.split(tr('uc.allNeeds', { list: 'sqlite3' })).length === 3
+        && !(asked[0] || '').split(tr('uc.allLeftOut'))[0].includes('php84'), asked[0]);
 
     console.log('\n== The restart: the window, scheduled, the page locked, cancelled ==');
     reset();

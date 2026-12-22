@@ -47,6 +47,9 @@ protected family: nginx, php<N> with its extensions, mysql<N>-server with its cl
 jail: its FreeBSD patches and its packages, a ZFS snapshot first). The panel's own JDK stays held back with its reason,
 as today.
 
+A protected package the others' new versions depend on goes before them, before `plain` too if one of those needs it,
+and is unlocked while they are updated (`PackageOrder`, section 5): with it locked, pkg puts something else in its place.
+
 Around the whole job, each time:
 
 - **One job at a time** (the package turn): the job is refused while another package or FreeBSD job runs, and the
@@ -102,3 +105,39 @@ Around the whole job, each time:
   refresh wrote its trace over the dead job's), and a step that pkg stopped before changing anything said "Upgrade
   done". The test kit's `prep6.sh` builds the local package repository these runs need, and its
   `stage6-real.js` runs them (`MODE=fail`, `interrupt`, `moved`).
+
+## 5. A protected package the others need (22/12/2026)
+
+Found by rehearsing, on a clone with the same 128 package versions and the same 37 locks, the first "Update everything"
+of a real server on the `latest` branch. Two faults, each enough to stop it, and to stop it again every time after:
+
+- **The lock.** pkg never touches a locked package, and when the new version of another one depends on it pkg does not
+  stop: it looks for something else that gives the same library, even when the locked one is up to date. PHP 8.4.28's
+  SQLite extensions use sqlite3, which was protected, and the plan installed `sqlite-icu`, a second SQLite with the same
+  files. The step of PHP stopped. fail2ban's installation (py312-sqlite3 uses the same library) stopped halfway, "Half
+  done", for the same reason; once installed, the plain packages would have stopped too. Measured with eight dry runs on
+  copies of pkg's database: with sqlite3 unlocked each plan is clean and does not touch it. An older sqlite3 also has to
+  be updated first, in its own step, and its step came after PHP's.
+- **The new pkg.** pkg 2.9 writes why a new package comes ("sqlite-icu: 3.55.0,1 [FreeBSD-ports] (required by
+  php84-sqlite3)", `src/utils.c`, `display_summary_item`). The panel could not read the line, so with pkg 2.9 every plan
+  that installs a new package was refused. pkg updates itself in the first step, so the later ones already met it.
+
+What the panel does now:
+
+- `PackageOrder` asks the catalogue what the new versions depend on, directly, through a package that changes or
+  through one not installed yet, and keeps the protected ones that have an update. `packages_overview` gives the page the
+  order of the steps (`order`) and what each needs (`needs`); the page lists, checks and sends them so.
+- A needed package that is up to date is only unlocked while the step runs, not changed, and locked again: the
+  confirmation says so. One that is older is updated before, in its own step; the plan of a family, made before any step
+  runs, counts it with the family. The step of the plain packages does not start while one is older.
+- A step whose needed package cannot be updated is left out of the confirmation, with the reason.
+- A step that finds its packages already updated by an earlier one says so and goes on.
+- An installation from the panel (fail2ban, a PHP extension, the server's PHP put back) does the same: it unlocks what
+  the new packages use, the list on disk first, and locks it again however it went. If one is older it is refused before
+  anything changes, and says to run "Update everything" first.
+- What such an installation adds is protected at once, by the panel's own rule (its packages locked, except those an
+  administrator unlocked). The rule ran only at the panel's start: fail2ban stayed unprotected, and "Update everything"
+  stopped to have it protected by hand.
+
+Tests: `PackageOrderTest`, pkg 2.9's own lines in `PackagePlanTest`, the places of the steps in `UpdateEverythingTest`,
+the page's order and what it leaves out in `update-center-browser-test.js`; each seen red with its piece taken away.

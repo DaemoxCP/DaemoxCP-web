@@ -266,6 +266,8 @@ public final class Fail2ban {
             r.put("before", before).put("filterText", filterText()).put("jailText", jailText());
 
             if (!run) {
+                String why = before.optBoolean("installed") ? null : PackageOrder.notInstallable(List.of(ORIGIN));
+                if (why != null) return r.put("success", false).put("done", false).put("steps", steps).put("error", why);
                 if (!before.optBoolean("installed")) steps.put("pkg install -y " + ORIGIN);
                 if (!before.optBoolean("filter")) steps.put("write " + FILTER);
                 if (!before.optBoolean("jail")) steps.put("append [" + JAIL + "] to " + JAIL_LOCAL);
@@ -282,7 +284,13 @@ public final class Fail2ban {
             // 1. The package. The origin instead of the name: py311-fail2ban becomes py312-fail2ban
             //    when the default Python changes, and a hardwired name stops existing.
             if (!before.optBoolean("installed")) {
-                PackagePlan.Result e = sh("pkg install -y " + ORIGIN + " 2>&1", 600);
+                // With the protected packages it uses (sqlite3, for its Python) unlocked meanwhile. Until 22/12/2026 pkg put
+                // another package in their place, the two had the same files, and the installation stopped halfway.
+                PackagePlan.Result[] did = new PackagePlan.Result[1];
+                String why = PackageOrder.installing(List.of(ORIGIN), n -> false, "fail2ban", l -> { },
+                        () -> did[0] = sh("pkg install -y " + ORIGIN + " 2>&1", 600));
+                if (why != null) return r.put("success", false).put("done", false).put("steps", steps).put("error", why);
+                PackagePlan.Result e = did[0];
                 steps.put(step("package", e.succeeded(), e.output()));
                 if (!e.succeeded())
                     return r.put("success", false).put("done", true).put("steps", steps)

@@ -101,7 +101,16 @@ final class PhpExtensions {
         String pkgName = prefix + "-" + ext;
         StringBuilder log = new StringBuilder();
         try {
-            org.daemoxcp.web.util.Shell.Result p = t.pkg(java.time.Duration.ofSeconds(300), "install", "-y", pkgName);
+            org.daemoxcp.web.util.Shell.Result[] did = new org.daemoxcp.web.util.Shell.Result[1];
+            Runnable install = () -> did[0] = t.pkg(java.time.Duration.ofSeconds(300), "install", "-y", pkgName);
+            // On the server the protected packages it uses (sqlite3) are unlocked meanwhile (PackageOrder; the caller holds
+            // the package turn). A jail has no protected packages. Its own PHP is pkg's to decide.
+            if (t.host()) {
+                String why = org.daemoxcp.web.system.PackageOrder.installing(java.util.List.of(pkgName),
+                        n -> n.equals(prefix) || n.startsWith(prefix + "-"), null, l -> log.append(l).append('\n'), install);
+                if (why != null) return r.put("success", false).put("pkg", pkgName).put("message", why).put("log", log.toString());
+            } else install.run();
+            org.daemoxcp.web.util.Shell.Result p = did[0];
             log.append(p.output());
             boolean ok = p.success();
             java.util.Set<String> loadedLower = new java.util.HashSet<>();

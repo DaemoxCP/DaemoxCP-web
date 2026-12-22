@@ -118,9 +118,9 @@ public class UpdateCenterTest {
                 && js.indexOf("await panelAsk(") < js.indexOf("sysApi('update_everything'"));
 
         System.out.println("== 4. The steps it sends");
-        List<String> order = field("org.daemoxcp.web.handlers.system.UpdateEverything", "ORDER");
+        Map<String, Integer> places = field("org.daemoxcp.web.handlers.system.UpdateEverything", "PLACE");
         Set<String> kinds = found(js, "\\{ kind: '([a-z]+)'");
-        check("the kinds sent " + kinds + " are the server's " + order, !kinds.isEmpty() && order.containsAll(kinds) && kinds.containsAll(order));
+        check("the kinds sent " + kinds + " are the server's " + new TreeSet<>(places.keySet()), !kinds.isEmpty() && kinds.equals(places.keySet()));
         check("a jail's step names its PHP version as phpVersion, never version", js.contains("{ kind: 'jail', phpVersion: g.phpVersion }")
                 && !js.contains("kind: 'jail', version"));
         check("the changes shown go with the steps (approved)", js.contains("approved: Object.keys(approved).map(n => ({ name: n, to: approved[n] }))"));

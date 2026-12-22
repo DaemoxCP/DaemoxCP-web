@@ -186,6 +186,7 @@ final class SystemPackages {
             if (names.contains(e.getKey()) || !inst.containsKey(e.getKey())) continue;
             others.put(new JSONObject().put("name", e.getKey()).put("installed", inst.get(e.getKey())[0]).put("available", e.getValue()));
         }
+        stepsOrder(r, rows, others, org.daemoxcp.web.system.PackageOrder.sort(inst, toUpgrade, SystemPackages::reasonNotToUnlock));
         // my.cnf's options MySQL 8.4 no longer knows (read from the file, no command): the Updates page says them in
         // its MySQL row, with the fix, since the package check that showed them is a step of "Update everything" now.
         r.put("mycnfIssues", SystemApi.mycnfRemovedIn84());
@@ -194,6 +195,34 @@ final class SystemPackages {
                         .put("vulnerable", vulnRead ? vulnerableCount : JSONObject.NULL).put("fixable", vulnRead ? fixableCount : JSONObject.NULL)
                         .put("locked", lockedPackages)
                         .put("stackUnlocked", unlockedStacks).put("panelRestart", panelRestart));
+    }
+
+    /**
+     * The order "Update everything" runs the packages' steps in: {@code order}, the families with an update and "" for
+     * the packages nobody protects, each after those it needs; {@code needs}, for each step the families it needs first
+     * (PackageOrder). The page lists and sends the steps in this order.
+     */
+    private static void stepsOrder(JSONObject r, JSONArray rows, JSONArray others, org.daemoxcp.web.system.PackageOrder.Installed here) {
+        final String plain = org.daemoxcp.web.system.PackageOrder.PLAIN;
+        java.util.Map<String, java.util.Set<String>> members = new java.util.LinkedHashMap<>();
+        members.put(plain, new java.util.LinkedHashSet<>());
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject p = rows.getJSONObject(i);
+            if (p.optBoolean("update"))
+                members.computeIfAbsent(p.optBoolean("locked") ? p.getString("family") : plain, k -> new java.util.LinkedHashSet<>()).add(p.getString("name"));
+        }
+        for (int i = 0; i < others.length(); i++) members.get(plain).add(others.getJSONObject(i).getString("name"));
+        var dependencies = org.daemoxcp.web.system.PackageOrder.catalogue();
+        java.util.Map<String, java.util.Set<String>> needs = new java.util.LinkedHashMap<>();
+        JSONObject shown = new JSONObject();
+        for (java.util.Map.Entry<String, java.util.Set<String>> m : members.entrySet()) {
+            java.util.Set<String> first = new java.util.LinkedHashSet<>();
+            for (String n : org.daemoxcp.web.system.PackageOrder.need(m.getValue(), here, dependencies).first()) first.add(PackageUpgrade.familyOf(n));
+            first.remove(m.getKey());
+            needs.put(m.getKey(), first);
+            if (!first.isEmpty()) shown.put(m.getKey(), new JSONArray(first));
+        }
+        r.put("order", new JSONArray(org.daemoxcp.web.system.PackageOrder.order(new java.util.ArrayList<>(members.keySet()), needs))).put("needs", shown);
     }
 
     /** Remembers (or forgets) that an administrator unlocked this package on purpose. */

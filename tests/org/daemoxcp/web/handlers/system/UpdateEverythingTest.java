@@ -70,6 +70,10 @@ public class UpdateEverythingTest {
                 st("package", "php84-mbstring", ""))));
         check("one step alone: accepted", ok(List.of(st("jail", "8.4", ""))));
         check("the packages before FreeBSD: refused", !ok(List.of(st("plain", "", SIG), st("os", "", ""))));
+        check("a protected package the others need, before them: accepted", ok(List.of(st("os", "", ""), st("package", "sqlite3", SIG),
+                st("plain", "", SIG), st("package", "php84", SIG), st("jail", "8.4", ""))));
+        check("  the other packages twice, a protected one between: refused", !ok(List.of(st("plain", "", SIG), st("package", "sqlite3", SIG), st("plain", "", SIG))));
+        check("  FreeBSD after a protected package: refused", !ok(List.of(st("package", "sqlite3", SIG), st("os", "", ""))));
         check("a jail before the server's packages: refused", !ok(List.of(st("jail", "8.4", ""), st("package", "nginx", SIG))));
         check("FreeBSD twice: refused", !ok(List.of(st("os", "", ""), st("os", "", ""))));
         check("the other packages twice: refused", !ok(List.of(st("plain", "", SIG), st("plain", "", SIG))));

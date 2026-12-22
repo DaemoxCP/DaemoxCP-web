@@ -55,6 +55,10 @@ public final class PackagePlan {
         public boolean succeeded() { return exitCode == 0; }
     }
 
+    /** The tests answer {@link #run}'s scripts here, and no pkg runs for real; null in the panel. */
+    interface Scripts { org.daemoxcp.web.util.Shell.Result answer(java.time.Duration limit, String script, String... values); }
+    static volatile Scripts answers;
+
     /**
      * A command with a time limit that really holds. The output is read in another thread:
      * reading it before waiting, as other places in the panel do, a process that does not
@@ -65,7 +69,9 @@ public final class PackagePlan {
      */
     public static Result run(String script, int seconds, String... values) {
         // The script is fixed text, the values its positional parameters (Shell.runShellWith, MAIL-PARITY.md stage 5).
-        org.daemoxcp.web.util.Shell.Result r = org.daemoxcp.web.util.Shell.runShellWith(java.time.Duration.ofSeconds(seconds), script, values);
+        Scripts test = answers;
+        org.daemoxcp.web.util.Shell.Result r = test != null ? test.answer(java.time.Duration.ofSeconds(seconds), script, values)
+                : org.daemoxcp.web.util.Shell.runShellWith(java.time.Duration.ofSeconds(seconds), script, values);
         if (r.timedOut())
             return new Result(I18n.tr("server.packagePlan.run.1", java.util.Map.of("partial", r.output(), "seconds", String.valueOf(seconds))), -1);
         return new Result(r.output(), r.exitCode() < 0 ? -1 : r.exitCode());
@@ -99,7 +105,10 @@ public final class PackagePlan {
     private static final String VULNERABLE_MARK = " (vulnerable!)";
 
     private static final Pattern DA_A = Pattern.compile("^(\\S+): (\\S+) -> (\\S+)(?: \\[([^\\]]+)\\])?$");
-    private static final Pattern REPO_VERSION_NAME = Pattern.compile("^(\\S+): (\\S+)(?: \\[([^\\]]+)\\])?$");
+    // pkg 2.9 writes the reason of a new package that others need, after its repository (src/utils.c, display_summary_item):
+    // "sqlite-icu: 3.55.0,1 [FreeBSD-ports] (required by php84-sqlite3)". Until 22/12/2026 the line could not be read, so
+    // with pkg 2.9 every plan that installs a new package was refused.
+    private static final Pattern REPO_VERSION_NAME = Pattern.compile("^(\\S+): (\\S+)(?: \\[([^\\]]+)\\])?(?: \\((.*)\\))?$");
     private static final Pattern REINSTALL = Pattern.compile("^(\\S+)-([^\\s-]+)(?: \\[([^\\]]+)\\])?(?: \\((.*)\\))?$");
     private static final Pattern REMOVE = Pattern.compile("^(\\S+): (\\S+)(?: \\((.*)\\))?$");
     private static final Pattern LOCKED_IN_PLAN = Pattern.compile(
@@ -199,7 +208,7 @@ public final class PackagePlan {
             case "install" -> {
                 m = REPO_VERSION_NAME.matcher(s);
                 if (!m.find()) return false;
-                changes.put(entry(section, m.group(1), "", m.group(2), "", m.group(3), vulnerable));
+                changes.put(entry(section, m.group(1), "", m.group(2), m.group(4), m.group(3), vulnerable));
             }
             case "reinstall" -> {
                 m = REINSTALL.matcher(s);
@@ -409,7 +418,14 @@ public final class PackagePlan {
      */
     public static JSONObject planFor(List<String> packages, Set<String> lockedPackages,
                                       Function<JSONObject, String> reasonNotToUnlock) {
+        return planFor(packages, Set.of(), lockedPackages, reasonNotToUnlock);
+    }
+
+    /** The same, with {@code alsoUnlock} unlocked too: locked packages the new versions use, not asked to change (PackageOrder). */
+    public static JSONObject planFor(List<String> packages, Set<String> alsoUnlock, Set<String> lockedPackages,
+                                      Function<JSONObject, String> reasonNotToUnlock) {
         LinkedHashSet<String> unlock = new LinkedHashSet<>();
+        for (String p : alsoUnlock) if (lockedPackages.contains(p)) unlock.add(p);
         for (String p : packages) if (lockedPackages.contains(p)) unlock.add(p);
         return planWith(packages, unlock, lockedPackages, reasonNotToUnlock, true);
     }

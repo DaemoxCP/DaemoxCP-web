@@ -323,8 +323,15 @@ final class PackageUpdates {
      * step that runs it, which starts only if it is still the one read.
      */
     static JSONObject plainPlan() {
-        return org.daemoxcp.web.system.PackagePlan.fullPlan(java.util.Set.of(), SystemPackages.lockedSet(),
-                b -> I18n.tr("server.packageJobs.staysProtected"));
+        // The protected packages these depend on (PackageOrder): an older one ({@code first}) goes before, in its own step,
+        // and this one does not start while there is any; the plan counts it updated, as it will be at this step's turn.
+        // All of them are unlocked while this step runs: locked, pkg would install something else in their place.
+        var here = org.daemoxcp.web.system.PackageOrder.installed(SystemPackages::reasonNotToUnlock);
+        var need = org.daemoxcp.web.system.PackageOrder.need(here.plain(), here, org.daemoxcp.web.system.PackageOrder.catalogue());
+        java.util.Set<String> unlock = new java.util.LinkedHashSet<>(need.first());
+        unlock.addAll(need.unlock());
+        return org.daemoxcp.web.system.PackagePlan.fullPlan(unlock, SystemPackages.lockedSet(),
+                b -> I18n.tr("server.packageJobs.staysProtected")).put("first", new JSONArray(need.first()));
     }
 
     /**
@@ -340,6 +347,7 @@ final class PackageUpdates {
         final int TOTAL = 4;
         java.util.Map<String, Boolean> servicesBefore = org.daemoxcp.web.system.JobSnapshot.servicesState();
         java.util.function.Supplier<JSONObject> planNow = PackageUpdates::plainPlan;
+        java.util.List<String> toProtectAgain = new java.util.ArrayList<>();
         try {
             job.advance(1, TOTAL);
             job.write(I18n.tr("server.w.runUpdateJob.1"));
@@ -349,6 +357,13 @@ final class PackageUpdates {
             if (!plan.optBoolean("measured")) {
                 job.status = "error";
                 job.errorMessage = I18n.tr("server.packageJobs.planUnmeasured");
+                job.write("  " + job.errorMessage);
+                return;
+            }
+            if (!plan.getJSONArray("first").isEmpty()) {
+                job.status = "error";
+                job.errorMessage = I18n.tr("server.packageJobs.firstProtected", java.util.Map.of("list",
+                        String.join(", ", SystemPackages.toList(plan.getJSONArray("first")))));
                 job.write("  " + job.errorMessage);
                 return;
             }
@@ -379,6 +394,16 @@ final class PackageUpdates {
 
             job.advance(2, TOTAL);
             job.write("");
+            java.util.List<String> unlocked = SystemPackages.toList(plan.optJSONArray("unlockedPackages"));
+            if (!unlocked.isEmpty()) {
+                job.write("  " + I18n.tr("server.w.pf.unlockedMeanwhile", java.util.Map.of("list", String.join(", ", unlocked))));
+                String notUnlocked = org.daemoxcp.web.system.PackageJobs.unlock(job::write, unlocked, toProtectAgain);
+                if (notUnlocked != null) {
+                    job.status = "error";
+                    job.errorMessage = notUnlocked;
+                    return;
+                }
+            }
             org.daemoxcp.web.system.SignedPlans.Recheck grown = org.daemoxcp.web.system.SignedPlans.fetchAndRecheck(job,
                     "pkg upgrade -F -y -U 2>&1", java.util.List.of(), plan, planNow);
             if (grown.stop() != null) {
@@ -430,6 +455,13 @@ final class PackageUpdates {
             job.write(I18n.tr("server.w.runMysql84UpgradeJob.37", java.util.Map.of("message", String.valueOf(e.getMessage()))));
             java.util.logging.Logger.getLogger(PackageUpdates.class.getName())
                     .log(java.util.logging.Level.WARNING, "Update of the unprotected packages stopped by an exception", e);
+        } finally {
+            // Locked again ALWAYS, whatever went wrong above.
+            java.util.List<String> notRelocked = org.daemoxcp.web.system.PackageJobs.relock(job, toProtectAgain);
+            if (!notRelocked.isEmpty()) {
+                job.status = "error";
+                job.errorMessage = I18n.tr("server.w.guided.notRelocked", java.util.Map.of("list", String.join(", ", notRelocked)));
+            }
         }
     }
 

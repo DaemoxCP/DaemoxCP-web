@@ -99,29 +99,58 @@ public final class PackageJobs {
     }
 
     /**
+     * Takes the protection off the packages of a step: the list on disk BEFORE, so that if the panel dies now the running
+     * panel and the next start know what to lock again; if it cannot be written nothing is unlocked.
+     *
+     * @param toLockAgain gets what the caller must lock again with {@link #relock}: all of them, even one whose unlock
+     *                    failed halfway (pkg lock on a locked package changes nothing), none if nothing was unlocked
+     * @return null when all are unlocked, otherwise why not
+     */
+    public static String unlock(java.util.function.Consumer<String> log, List<String> names, List<String> toLockAgain) {
+        for (String m : names) if (!PackagePlan.validName(m)) throw new IllegalStateException("invalid package name in the plan: " + m);
+        if (PackageQueue.writeState(names) != null) {
+            log.accept("  " + I18n.tr("server.packageJobs.listNotWritten"));
+            return I18n.tr("server.packageJobs.listNotWritten");
+        }
+        log.accept(I18n.tr("server.w.runMaintenanceJob.13", Map.of("maintState", PackageQueue.STATE_FILE)));
+        toLockAgain.addAll(names);
+        for (String m : names) {
+            boolean u = PackagePlan.run("pkg unlock -y \"$1\" 2>&1", 60, m).succeeded();
+            log.accept("    " + m + ": " + (u ? I18n.tr("server.w.unlocked") : I18n.tr("server.w.runGuidedUpgrade.6")));
+            if (!u) return I18n.tr("server.packageJobs.unlockFailed", Map.of("name", m));
+        }
+        return null;
+    }
+
+    /** {@link #relock(java.util.function.Consumer, List)} in a job's log. */
+    public static List<String> relock(UpdateJob job, List<String> names) {
+        return relock(job::write, names);
+    }
+
+    /**
      * Locks the packages again, each one that is still installed, after the step however it went. The list on disk is
      * removed only when all of them are locked; otherwise it stays, and the panel retries (PackageJobWatch, startup).
      *
      * @return the packages that could not be locked again, empty if all were
      */
-    public static List<String> relock(UpdateJob job, List<String> names) {
+    public static List<String> relock(java.util.function.Consumer<String> log, List<String> names) {
         List<String> failed = new ArrayList<>();
         if (names.isEmpty()) return failed;
-        job.write("");
-        job.write(I18n.tr("server.packageJobs.relocking", Map.of("n", String.valueOf(names.size()))));
+        log.accept("");
+        log.accept(I18n.tr("server.packageJobs.relocking", Map.of("n", String.valueOf(names.size()))));
         for (String m : names) {
             boolean ok = PackagePlan.validName(m)
                     && PackagePlan.run("pkg info -e \"$1\"", 20, m).succeeded()
                     && PackagePlan.run("pkg lock -y \"$1\" 2>&1", 60, m).succeeded();
             if (!ok) {
                 failed.add(m);
-                job.write("    " + I18n.tr("server.packageJobs.relockFailed", Map.of("name", m)));
+                log.accept("    " + I18n.tr("server.packageJobs.relockFailed", Map.of("name", m)));
             }
         }
-        job.write("  " + I18n.tr("server.packageJobs.relocked", Map.of("ok", String.valueOf(names.size() - failed.size()),
+        log.accept("  " + I18n.tr("server.packageJobs.relocked", Map.of("ok", String.valueOf(names.size() - failed.size()),
                 "total", String.valueOf(names.size()))));
         if (failed.isEmpty()) PackageQueue.clearState();
-        else job.write("  " + I18n.tr("server.packageJobs.listStays"));
+        else log.accept("  " + I18n.tr("server.packageJobs.listStays"));
         return failed;
     }
 }

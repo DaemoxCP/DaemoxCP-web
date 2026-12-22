@@ -180,6 +180,16 @@ public final class HostPhp {
             List<String> gone = new ArrayList<>(pkgs);
             gone.removeAll(left);
             if (!gone.isEmpty()) {
+                // With the protected packages PHP uses (sqlite3, PackageOrder) unlocked too, on the list to lock again.
+                List<String> used = PackageOrder.usedBy(gone);
+                used.removeAll(locks);
+                used.removeAll(pkgs);
+                if (!used.isEmpty()) {
+                    locks.addAll(used);
+                    PackageQueue.clearState();
+                    if (PackageQueue.writeState(locks) == null)
+                        for (String n : used) step(log, Duration.ofSeconds(60), null, "/usr/sbin/pkg", "unlock", "-y", n);
+                }
                 List<String> inst = new ArrayList<>(List.of("/usr/sbin/pkg", "install", "-y"));
                 inst.addAll(gone);
                 step(log, Duration.ofMinutes(20), PKG_ENV, inst.toArray(new String[0]));
@@ -220,7 +230,12 @@ public final class HostPhp {
         log.line("== The server's PHP " + version + " installed again (" + want.size() + " of its " + pkgs.size() + " packages)");
         List<String> inst = new ArrayList<>(List.of("/usr/sbin/pkg", "install", "-y"));
         inst.addAll(want);
-        if (!step(log, Duration.ofMinutes(20), PKG_ENV, inst.toArray(new String[0])) || !packages().containsAll(pkgs)) {
+        // With the protected packages PHP uses (sqlite3) unlocked meanwhile (PackageOrder); the caller holds the turn.
+        boolean[] ok = new boolean[1];
+        String why = PackageOrder.installing(want, pkgs::contains, null, log::line,
+                () -> ok[0] = step(log, Duration.ofMinutes(20), PKG_ENV, inst.toArray(new String[0])));
+        if (why != null) return why;
+        if (!ok[0] || !packages().containsAll(pkgs)) {
             List<String> missing = new ArrayList<>(pkgs);
             missing.removeAll(packages());
             return "pkg install failed" + (missing.isEmpty() ? "" : ": not installed: " + String.join(", ", missing));
