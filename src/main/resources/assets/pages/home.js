@@ -29,6 +29,14 @@ function checkStatus() {
     });
 }
 
+// The connectors stopped for some minutes: how many, with a link to the page that says why. A count that did not come
+// leaves the notice as it is.
+function showConnectorsAlert(n) {
+    if (typeof n !== 'number') return;
+    if (n > 0) document.getElementById('connectorsAlertTitle').textContent = tn('home.connectors.title', n);
+    document.getElementById('connectorsAlert').classList.toggle('start-hidden', n === 0);
+}
+
 // The counts (/stats): read in the pages' shape; an answer that is not one leaves them "Not known", never a number.
 async function loadStats() {
     const data = await panelAnswer(fetch('/stats'));
@@ -37,6 +45,7 @@ async function loadStats() {
         panelRefusedOnce(data);
         return;
     }
+    showConnectorsAlert(data.connectorsStopped);
     // Services installation status
     const services = data.services || {};
     const notInstalled = [];

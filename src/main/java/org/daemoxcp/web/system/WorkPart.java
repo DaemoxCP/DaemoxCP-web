@@ -96,7 +96,7 @@ public final class WorkPart {
      */
     public static final Set<String> KAFKA_ACTIONS = Set.of(
             "list_connectors_with_status", "connector_status", "pause_connector", "resume_connector",
-            "restart_connector", "update_connector_description", "get_mysql_users", "get_mysql_host",
+            "restart_connector", "copy_connector_again", "update_connector_description", "get_mysql_users", "get_mysql_host",
             "save_preset", "list_presets", "delete_preset", "export_presets", "import_presets",
             "list_topics", "create_topic", "delete_topic",
             "delete_connector", "cleanup_failed_connectors", "snapshot_phase", "orphan_topics", "orphan_topics_delete");

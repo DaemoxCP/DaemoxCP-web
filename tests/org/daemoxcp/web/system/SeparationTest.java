@@ -537,7 +537,7 @@ public class SeparationTest {
             check("each one drawn with no panel database: 200, the session's CSRF token, never cached (" + bad + ")", bad.isEmpty());
             check("  the menu from the services the root part says are installed: nginx and MySQL, not PHP nor Kafka",
                     home != null && home.contains("href=\"/virtualhosts\"") && home.contains("href=\"/list_mysql_user_db\"")
-                            && !home.contains("href=\"/kafka\"") && !home.contains("href=\"/php_config\""));
+                            && !home.substring(0, home.indexOf("<main")).contains("href=\"/kafka\"") && !home.contains("href=\"/php_config\""));
             org.daemoxcp.web.webserver.Routes.Route homeRoute = pageRoutes.stream().filter(r -> r.path().equals("/home")).findFirst().orElseThrow();
             FakeExchange none = new FakeExchange("GET", "/home", null);
             none.requestHeaders.set("Host", "panel.example.net:2096");

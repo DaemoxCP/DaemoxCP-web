@@ -22,6 +22,13 @@
                 <ul class="list-unstyled mb-0" id="restartAlertList" aria-live="polite"></ul>
             </div>
 
+            <!-- A Kafka connector stopped for some minutes (22/12/2026): its database's changes no longer reach Kafka, and
+                 nothing else on the Home says so. Hidden until /stats says so (home.js, showConnectorsAlert). -->
+            <div class="alert alert-warning mt-4 start-hidden" id="connectorsAlert" role="status">
+                <h2 class="h5"><i class="fas fa-triangle-exclamation me-2" aria-hidden="true"></i><span id="connectorsAlertTitle"></span></h2>
+                <p class="mb-0">{{t:home.connectors.text}} <a href="/kafka" class="alert-link">{{t:home.connectors.open}}</a></p>
+            </div>
+
             <!-- The signed-in administrator's ways to sign in (20/12/2026): an account with no email gets no code by
                  email, and the sign-in page cannot say so; a passkey works only on the address it was made for. Said
                  here, where the administrator can fix it. Hidden until /api/account says so (home.js, checkSignIn). -->

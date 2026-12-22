@@ -104,6 +104,7 @@ public class KafkaApi implements HttpHandler {
             Map.entry("delete_connector", KafkaConnectors::actionDeleteConnector),
             Map.entry("connector_status", KafkaConnectors::actionConnectorStatus),
             Map.entry("restart_connector", KafkaConnectors::actionRestartConnector),
+            Map.entry("copy_connector_again", KafkaConnectors::actionCopyConnectorAgain),
             Map.entry("cleanup_failed_connectors", KafkaConnectors::actionCleanupFailedConnectors),
             Map.entry("get_mysql_users", KafkaConnectors::actionGetMysqlUsers),
             Map.entry("get_mysql_host", KafkaConnectors::actionGetMysqlHost),
@@ -189,7 +190,7 @@ public class KafkaApi implements HttpHandler {
         return switch (action == null ? "" : action) {
             case "create_topic", "delete_topic", "orphan_topics_delete" -> I18n.tr("server.kafka.turn.topics");
             case "start_all", "stop_all", "repair" -> I18n.tr("server.kafka.turn.services");
-            case "pause_connector", "resume_connector", "restart_connector" -> I18n.tr("server.kafka.turn.connector");
+            case "pause_connector", "resume_connector", "restart_connector", "copy_connector_again" -> I18n.tr("server.kafka.turn.connector");
             case "delete_connector" -> I18n.tr("server.kafka.turn.delete");
             case "cleanup_failed_connectors" -> I18n.tr("server.kafka.turn.cleanupFailed");
             case "update_broker_config", "update_memory_config", "migration_set_compression" -> I18n.tr("server.kafka.turn.settings");
@@ -402,12 +403,17 @@ public class KafkaApi implements HttpHandler {
     }
 
     /**
-     * Whether a topic is a connector's alone: under its prefix or its schema history, and no other connector carries its
-     * prefix on it, reads it, or keeps its history in it. Pure.
+     * Whether a topic is a connector's alone: under its prefix, its schema history or its heartbeats' topic, and no other
+     * connector carries its prefix on it, reads it, keeps its history in it, or has the same prefix. Pure.
      */
     static boolean itsAlone(ConnectorTopics.Feeds own, java.util.List<ConnectorTopics.Feeds> others, String topic) {
         for (ConnectorTopics.Feeds o : others)
-            if (o.carries(topic) || o.reads(topic) || topic.equals(o.history())) return false;
-        return own.carries(topic) || !own.history().isEmpty() && topic.equals(own.history());
+            if (o.carries(topic) || o.reads(topic) || topic.equals(o.history()) || topic.equals(heartbeats(o))) return false;
+        return own.carries(topic) || !own.history().isEmpty() && topic.equals(own.history()) || topic.equals(heartbeats(own));
+    }
+
+    /** The topic of a connector's heartbeats, null when it has no prefix. */
+    private static String heartbeats(ConnectorTopics.Feeds f) {
+        return f.prefix().isEmpty() ? null : org.daemoxcp.web.system.ConnectorHeartbeat.TOPIC_PREFIX + f.prefix();
     }
 }

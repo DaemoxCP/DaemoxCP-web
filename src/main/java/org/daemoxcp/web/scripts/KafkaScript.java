@@ -638,6 +638,7 @@ public class KafkaScript {
                     "database.ssl.mode": "preferred",
                     "topic.prefix": "mydb",
                     "database.include.list": "mydb",
+                    "heartbeat.interval.ms": "60000",
                     "schema.history.internal.kafka.bootstrap.servers": "127.0.0.1:${KAFKA_PORT}",
                     "schema.history.internal.kafka.topic": "schema-changes.mydb"
                   }

@@ -323,7 +323,7 @@ public class KafkaApiTest {
         FakeExchange list = act("list_connectors_with_status");
         check("the list with each state: 200", list.status == 200 && clean(list) && json(list).optJSONArray("connectors") != null);
         String nope = "kat-none-" + Long.toString(System.nanoTime(), 36);
-        for (String a : new String[] { "pause_connector", "resume_connector", "restart_connector", "delete_connector", "connector_status" }) {
+        for (String a : new String[] { "pause_connector", "resume_connector", "restart_connector", "copy_connector_again", "delete_connector", "connector_status" }) {
             check(a + " of a name that is not one (\"a b\", \"x;y\", a number, none): 400",
                     refused(act(a, "name", "a b"), 400, tr("server.kafka.badConnector")) && refused(act(a, "name", "x;y"), 400, tr("server.kafka.badConnector"))
                             && refused(act(a, "name", 7), 400, tr("server.kafka.badConnector")) && refused(act(a), 400, tr("server.kafka.badConnector")));
@@ -359,7 +359,7 @@ public class KafkaApiTest {
             org.daemoxcp.web.system.KafkaConnect.base = realBase;
         }
         check("no line for any refusal", FakeExchange.audit("KAFKA_CONNECTOR_PAUSED").isEmpty() && FakeExchange.audit("KAFKA_CONNECTOR_DELETED").isEmpty()
-                && FakeExchange.audit("KAFKA_CONNECTOR_RESTARTED").isEmpty() && FakeExchange.audit("KAFKA_CONNECTOR_DESCRIPTION_CHANGED").isEmpty());
+                && FakeExchange.audit("KAFKA_CONNECTOR_RESTARTED").isEmpty() && FakeExchange.audit("KAFKA_CONNECTOR_COPIED_AGAIN").isEmpty() && FakeExchange.audit("KAFKA_CONNECTOR_DESCRIPTION_CHANGED").isEmpty());
         // MySQL's address, from this run's own configuration (a database of its own, in its folder): each case written.
         String[] kept = new String[2];
         try (var rs = Main.dbManager.get_data_config()) { rs.next(); kept[0] = rs.getString("mysql_public_host"); kept[1] = rs.getString("panel_ip"); }

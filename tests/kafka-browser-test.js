@@ -43,7 +43,17 @@ const API = {
     status: { success: true, running: true },
     list_connectors_with_status: { success: true, connectors: [
         { name: 'mysql-db_shop-connector', taskState: 'RUNNING', databaseName: 'db_shop', mysqlDescription: 'Shop', topicPrefix: 'db_shop' },
-        { name: ODD, taskState: 'FAILED' } ] },
+        { name: ODD, taskState: 'FAILED' },
+        { name: 'c-lost', connectorState: 'RUNNING', taskState: 'FAILED', failure: 'connection' },
+        { name: 'c-behind', connectorState: 'RUNNING', taskState: 'FAILED', failure: 'binlog' },
+        { name: 'c-refused', connectorState: 'RUNNING', taskState: 'FAILED', failure: 'refused' },
+        { name: 'c-other', connectorState: 'RUNNING', taskState: 'FAILED', failure: 'other' },
+        { name: 'c-odd', connectorState: 'RUNNING', taskState: 'FAILED', failure: 'constructor' },
+        { name: 'c-stopped', connectorState: 'STOPPED', taskState: 'UNKNOWN' },
+        { name: 'c-paused', connectorState: 'PAUSED', taskState: 'PAUSED' },
+        { name: 'c-paused-failed', connectorState: 'PAUSED', taskState: 'FAILED', failure: 'binlog' } ] },
+    copy_connector_again: { success: true },
+    resume_connector: { success: true },
     list_topics: { success: true, topics: ['db_shop.db_shop.orders', 'schema-changes.db_shop', '__consumer_offsets', 'connect-offsets', "orphan.it's"] },
     get_mysql_users: { success: true, users: [{ username: 'u_shop', database: 'db_shop', description: 'Shop', password: 'x', ssl_type: 'required' }] },
     get_broker_config: { success: true, messageMaxBytes: 20971520, replicaFetchMaxBytes: 20971520 },
@@ -156,6 +166,35 @@ async function serve(route) {
     const restart = calls.filter(c => c.action === 'restart_connector').pop();
     check('restarting the connector with the odd name: the whole name arrives, no script', restart && restart.name === ODD
         && await page.evaluate(() => window.__xss === undefined));
+
+    // Why each connector does not run, in words, and the button that mends it (22/12/2026).
+    const row = name => page.evaluate(n => {
+        const b = [...document.querySelectorAll('#connectors-list button')].find(x => x.dataset.name === n).closest('.border');
+        return [b.innerText, [...b.querySelectorAll('button')].map(x => x.dataset.action).join(' ')];
+    }, name);
+    for (const [name, key, buttons] of [['c-lost', 'connection', 'restartConnector deleteConnector'], ['c-behind', 'binlog', 'copyConnectorAgain deleteConnector'],
+        ['c-refused', 'refused', 'restartConnector deleteConnector'], ['c-other', 'error', 'restartConnector deleteConnector'],
+        ['c-stopped', 'stopped', 'resumeConnector deleteConnector'], ['c-paused', 'stopped', 'resumeConnector deleteConnector'],
+        ['c-paused-failed', 'stopped', 'resumeConnector deleteConnector']]) {
+        const [text, got] = await row(name);
+        check(name + ': why, and its buttons (' + got + ')', text.includes(EN['kafka.conn.why.' + key]) && got === buttons
+            && (!got.includes('restart') || text.includes(EN['kafka.conn.restart'])));
+    }
+    const [plain] = await row('mysql-db_shop-connector'), [oddReason] = await row('c-odd');
+    check('one that runs, one with a reason the page does not know: no words', !Object.keys(EN).filter(k => k.startsWith('kafka.conn.why.'))
+        .some(k => plain.includes(EN[k]) || oddReason.includes(EN[k])) && !oddReason.includes('undefined') && !oddReason.includes('function'));
+    await page.click('#connectors-list button[data-name="c-behind"][data-action="copyConnectorAgain"]');
+    await page.waitForTimeout(500);
+    const copy = calls.filter(c => c.action === 'copy_connector_again').pop();
+    check('the new copy: asked first, then started, and said', copy && copy.name === 'c-behind'
+        && dialogs.some(d => d.startsWith(fill(EN['kafka.conn.newCopyConfirm'], 'name', 'c-behind').split('\n')[0]))
+        && (await page.textContent('#activity-log')).includes(fill(EN['kafka.conn.newCopyStarted'], 'name', 'c-behind')));
+
+    await page.click('#connectors-list button[data-name="c-stopped"][data-action="resumeConnector"]');
+    await page.waitForTimeout(500);
+    const resumed = calls.filter(c => c.action === 'resume_connector').pop();
+    check('one stopped: started, and said', resumed && resumed.name === 'c-stopped'
+        && (await page.textContent('#activity-log')).includes(fill(EN['kafka.conn.started'], 'name', 'c-stopped')));
 
     await page.selectOption('#mig-compression', 'lz4');
     await page.waitForTimeout(1500);

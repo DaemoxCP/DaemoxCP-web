@@ -93,6 +93,9 @@ public class KafkaSnapshotsTest {
     static volatile Shell.Result du = new Shell.Result(0, "1234\t/var/db/kafka\n", false, List.of());
     static final AtomicInteger offsetReads = new AtomicInteger();
     static volatile String offset = "";
+    /** Connect not deleting the offsets; how many times it refuses to start a connector again. */
+    static volatile boolean keepsOffsets;
+    static final AtomicInteger refusesResume = new AtomicInteger();
     // The topics tool's folder: the topics it lists, those it refuses to delete, what it was asked.
     static Path tools;
 
@@ -142,6 +145,12 @@ public class KafkaSnapshotsTest {
                 stopped.add(named);
                 status = 202;
                 body = "";
+            } else if (method.equals("PUT") && path.endsWith("/resume")) {
+                if (refusesResume.getAndUpdate(n -> Math.max(0, n - 1)) > 0) status = 409;
+                else stopped.remove(named);
+                body = "";
+            } else if (method.equals("DELETE") && path.endsWith("/offsets") && keepsOffsets) {
+                status = 500;
             } else if (method.equals("DELETE") && path.endsWith("/offsets")) {
                 body = "{\"message\":\"The offsets for this connector have been reset successfully\"}";
             } else if (method.equals("DELETE")) {
@@ -190,6 +199,7 @@ public class KafkaSnapshotsTest {
             orphans();
             deletion();
             cleanup();
+            newCopy();
             sources();
             slowConsumer();
         } finally {
@@ -550,7 +560,8 @@ public class KafkaSnapshotsTest {
         configs.put(OTHER, "{\"topic.prefix\":\"kshop2\",\"table.include.list\":\"db.x\"}");
         for (String n : List.of(SHOP, EU, SINK, OTHER)) statuses.put(n, RUNNING);
         topics("kshop", "kshop.db.orders", "kshop.db.old", "kshop.transaction", "schema-changes.kshop", "kshop.eu", "kshop.eu.eu.t1",
-                "hist.eu", "kshop.db.archive", "kshop2", "kshop2.db.x", "foreign.t", "__consumer_offsets", "connect-offsets");
+                "hist.eu", "kshop.db.archive", "kshop2", "kshop2.db.x", "foreign.t", "__consumer_offsets", "connect-offsets",
+                "__debezium-heartbeat.kshop", "__debezium-heartbeat.kshop.eu", "__debezium-heartbeat.kshop2");
         Files.deleteIfExists(tools.resolve("deleted"));
         Files.deleteIfExists(tools.resolve("refuse"));
         connectAsked.clear();
@@ -572,7 +583,7 @@ public class KafkaSnapshotsTest {
         JSONObject job = deleteWithTopics(SHOP);
         check("deleted with its topics: done, only those that are its alone (" + asked("deleted") + "; " + job.optString("errorMessage") + ")",
                 "completed".equals(job.optString("status")) && new java.util.HashSet<>(asked("deleted")).equals(java.util.Set.of("kshop",
-                        "kshop.db.orders", "kshop.db.old", "kshop.transaction", "schema-changes.kshop")) && lastLineIsTheTime(job));
+                        "kshop.db.orders", "kshop.db.old", "kshop.transaction", "schema-changes.kshop", "__debezium-heartbeat.kshop")) && lastLineIsTheTime(job));
         check("  kept: a longer prefix's topics, what a sink reads, a prefix that starts the same, the internals (until 06/12/2026"
                 + " kshop.eu and kshop.eu.eu.t1 went with it)", !asked("deleted").contains("kshop.eu") && !asked("deleted").contains("kshop.eu.eu.t1")
                 && !asked("deleted").contains("kshop.db.archive") && !asked("deleted").contains("kshop2"));
@@ -583,8 +594,13 @@ public class KafkaSnapshotsTest {
 
         fourConnectors();
         job = deleteWithTopics(EU);
-        check("a longer prefix's connector: its topics under another connector's prefix stay, its history goes (" + asked("deleted") + ")",
-                "completed".equals(job.optString("status")) && asked("deleted").equals(List.of("hist.eu")));
+        check("a longer prefix's connector: its topics under another connector's prefix stay, its history and its heartbeats' go (" + asked("deleted") + ")",
+                "completed".equals(job.optString("status")) && asked("deleted").equals(List.of("hist.eu", "__debezium-heartbeat.kshop.eu")));
+
+        fourConnectors();
+        check("Kafka's and Connect's own topics are never deleted, a heartbeats' topic is (" + asked("deleted") + ")",
+                !KafkaTopics.deleteOne("__consumer_offsets") && !KafkaTopics.deleteOne("connect-offsets") && asked("deleted").isEmpty()
+                        && KafkaTopics.deleteOne("__debezium-heartbeat.kshop") && asked("deleted").equals(List.of("__debezium-heartbeat.kshop")));
 
         Map<String, Runnable> cannot = new LinkedHashMap<>();
         cannot.put(tr("server.kafka.topicsOf.oddName"), () -> list = connectors(SHOP, EU, "bad name!"));
@@ -634,6 +650,12 @@ public class KafkaSnapshotsTest {
                         && !KafkaApi.itsAlone(feeds("a", "p", "h"), List.of(feeds("b", "q", "h")), "h")
                         && !KafkaApi.itsAlone(feeds("a", "p", "h"), List.of(feeds("b", "", "")), "pz.db.t")
                         && !KafkaApi.itsAlone(feeds("a", "", ""), List.of(), "p"));
+        String beats = org.daemoxcp.web.system.ConnectorHeartbeat.TOPIC_PREFIX;
+        check("  its heartbeats' topic too, never another's, nor one two connectors of the same prefix share",
+                KafkaApi.itsAlone(feeds("a", "p", "h"), List.of(feeds("b", "p.x", "")), beats + "p")
+                        && !KafkaApi.itsAlone(feeds("a", "p", "h"), List.of(feeds("b", "p.x", "")), beats + "p.x")
+                        && !KafkaApi.itsAlone(feeds("a", "p", "h"), List.of(feeds("b", "p", "")), beats + "p")
+                        && !KafkaApi.itsAlone(feeds("a", "", ""), List.of(), beats));
     }
 
     static ConnectorTopics.Feeds feeds(String name, String prefix, String history) {
@@ -692,6 +714,88 @@ public class KafkaSnapshotsTest {
         }
         check("Connect not answering: the job in error, said (until 06/12/2026 \"0 found\", done)",
                 "error".equals(job.optString("status")) && tr("server.kafka.connect.noAnswer8083").equals(job.optString("errorMessage")));
+    }
+
+    static String failedWith(String trace) {
+        return new JSONObject().put("connector", new JSONObject().put("state", "RUNNING"))
+                .put("tasks", new JSONArray().put(new JSONObject().put("id", 0).put("state", "FAILED").put("trace", trace))).toString();
+    }
+
+    static List<String> changesAsked() {
+        return connectAsked.stream().filter(x -> !x.startsWith("GET")).toList();
+    }
+
+    /** A connector MySQL has left behind started again with a new copy of its tables (22/12/2026). */
+    static void newCopy() throws Exception {
+        OUT.println("== A new copy, and why a connector failed ==");
+        String behind = "kst-behind", lost = "kst-lost";
+        Runnable three = () -> {
+            list = connectors(SHOP, behind, lost);
+            configs.clear();
+            statuses.clear();
+            stopped.clear();
+            for (String n : List.of(SHOP, behind, lost)) configs.put(n, "{\"topic.prefix\":\"" + n + "\"}");
+            statuses.put(SHOP, RUNNING);
+            statuses.put(behind, failedWith("io.debezium.DebeziumException: The connector is trying to read change stream starting at"
+                    + " BinlogOffsetContext{row=secret-value}, but this is no longer available on the server. Reconfigure the connector"));
+            statuses.put(lost, failedWith("Caused by: java.io.EOFException: Failed to read next byte from position 1019"));
+            connectAsked.clear();
+        };
+        three.run();
+        KafkaConnectors.copyPauseMillis = 1;
+        FakeExchange listed = act("list_connectors_with_status");
+        Map<String, String> why = new LinkedHashMap<>();
+        for (Object o : json(listed).getJSONArray("connectors")) why.put(((JSONObject) o).getString("name"), ((JSONObject) o).optString("failure", "-"));
+        check("the list says why each failed: " + why, why.equals(Map.of(SHOP, "-", behind, "binlog", lost, "connection")));
+        check("  never its trace, which can carry a row's data", !json(listed).toString().contains("secret-value"));
+
+        connectAsked.clear();
+        int lines = FakeExchange.audit("KAFKA_CONNECTOR_COPIED_AGAIN").size();
+        FakeExchange done = act("copy_connector_again", "name", behind);
+        check("left behind by MySQL: stopped, its offsets removed, started again (" + changesAsked() + ")", done.status == 200
+                && json(done).optBoolean("success") && changesAsked().equals(List.of("PUT /connectors/" + behind + "/stop",
+                        "DELETE /connectors/" + behind + "/offsets", "PUT /connectors/" + behind + "/resume")));
+        check("  one line in the audit log", FakeExchange.audit("KAFKA_CONNECTOR_COPIED_AGAIN").size() == lines + 1);
+
+        for (String n : List.of(SHOP, lost)) {
+            three.run();
+            check(n + ", which can go on from where it is: 409, nothing asked to Connect",
+                    refused(act("copy_connector_again", "name", n), 409, tr("server.kafka.conn.copyNotNeeded")) && changesAsked().isEmpty());
+        }
+
+        three.run();
+        keepsOffsets = true;
+        try {
+            check("Connect not removing the offsets: said (500), and the connector started again as it was",
+                    refused(act("copy_connector_again", "name", behind), 500, tr("server.kafka.conn.copyNotReady"))
+                            && changesAsked().getLast().equals("PUT /connectors/" + behind + "/resume") && !stopped.contains(behind));
+        } finally {
+            keepsOffsets = false;
+        }
+
+        three.run();
+        refusesResume.set(2);
+        check("Connect busy at the first tries: started at the third", act("copy_connector_again", "name", behind).status == 200 && !stopped.contains(behind));
+        three.run();
+        refusesResume.set(100);
+        check("Connect not starting it: said (500)", refused(act("copy_connector_again", "name", behind), 500, tr("server.kafka.conn.copyNotStarted"))
+                && stopped.contains(behind));
+        refusesResume.set(0);
+        check("  stopped halfway: the page's \"Start\" starts its new copy", act("resume_connector", "name", behind).status == 200 && !stopped.contains(behind));
+        stopped.add(behind);
+        connectAsked.clear();
+        check("one stopped or paused by hand can go on from where it is: 409, nothing asked to Connect",
+                refused(act("copy_connector_again", "name", behind), 409, tr("server.kafka.conn.copyNotNeeded")) && changesAsked().isEmpty());
+        check("  the refusals leave no line", FakeExchange.audit("KAFKA_CONNECTOR_COPIED_AGAIN").size() == lines + 2);
+
+        three.run();
+        topics("kst-lost.db.t", "kst-behind.db.t");
+        Files.deleteIfExists(tools.resolve("deleted"));
+        JSONObject job = until(json(act("cleanup_failed_connectors")).optString("jobId"));
+        check("the clean-up of the failed ones: one that only lost its connection kept with its topics, and said (" + asked("deleted") + ")",
+                "completed".equals(job.optString("status")) && asked("deleted").equals(List.of("kst-behind.db.t"))
+                        && !connectAsked.contains("DELETE /connectors/" + lost) && connectAsked.contains("DELETE /connectors/" + behind)
+                        && job.optString("consoleLog").contains(tr("server.kafka.job.failedKept")));
     }
 
     static void sources() throws Exception {

@@ -191,6 +191,21 @@ async function serve(route) {
     c = await counts();
     check('counts read: as they are (' + c + ')', c[0] === total(3) && c[1] === total(2) && c[2] === total(4));
 
+    // A Kafka connector stopped for some minutes (22/12/2026): said on the Home, with a link to the page that says why.
+    const connectorsNotice = () => page.evaluate(() => { const n = document.getElementById('connectorsAlert');
+        return [getComputedStyle(n).display !== 'none', n.innerText.replace(/\s+/g, ' ').trim(), n.querySelector('a').getAttribute('href')]; });
+    check('no connector count (Kafka not installed, an older answer): no notice', !(await connectorsNotice())[0]);
+    for (const [n, key] of [[1, 'one'], [3, 'other']]) {
+        statsReply = { status: 200, body: { ...statsReply.body, connectorsStopped: n } };
+        await load();
+        const [shown, said, href] = await connectorsNotice();
+        check(n + ' stopped: "' + said.slice(0, 60) + '..."', shown && href === '/kafka'
+            && said === [EN['home.connectors.title.' + key].replace('{n}', n), EN['home.connectors.text'], EN['home.connectors.open']].join(' '));
+    }
+    statsReply = { status: 200, body: { ...statsReply.body, connectorsStopped: 0 } };
+    await load();
+    check('none stopped: no notice', !(await connectorsNotice())[0]);
+
     // The buttons are the server's pairs (ServiceAction.OFFERED), and nothing else.
     const offered = await page.$$eval('[data-action="serviceAction"]', bs => bs.map(x => x.dataset.service + ':' + x.dataset.op).sort());
     check('the buttons are the server\'s pairs and no others (' + offered.join(' ') + ')',
@@ -246,8 +261,9 @@ async function serve(route) {
     check('the red notice is shown', shown && (await page.getAttribute('#restartAlert', 'class')).includes('alert-danger'));
     check('first on the page, right under the welcome, before the notice on the ways to sign in', await page.evaluate(() => {
         const a = document.getElementById('restartAlert');
-        return a.previousElementSibling.classList.contains('welcome-banner') && a.nextElementSibling.id === 'signInAlert'
-            && a.nextElementSibling.nextElementSibling.tagName === 'H2';
+        return a.previousElementSibling.classList.contains('welcome-banner') && a.nextElementSibling.id === 'connectorsAlert'
+            && a.nextElementSibling.nextElementSibling.id === 'signInAlert'
+            && a.nextElementSibling.nextElementSibling.nextElementSibling.tagName === 'H2';
     }));
     check('its title and why it is urgent', (await page.textContent('#restartAlert h2')).trim() === EN['home.restartAlert.title']
         && (await page.textContent('#restartAlert p')).trim() === EN['home.restartAlert.text']);
@@ -325,9 +341,10 @@ async function serve(route) {
     await load();
     let s = await signIn();
     check('everything works (an email, an SMTP server, a passkey for this address): no notice', !s.shown && s.items.length === 0);
-    check('the notice under the red one (a restart is more urgent), before the overview\'s heading', await page.evaluate(() => {
+    check('the notice under the red one (a restart is more urgent) and the connectors\' one, before the overview\'s heading', await page.evaluate(() => {
         const n = document.getElementById('signInAlert');
-        return n.previousElementSibling.id === 'restartAlert' && n.nextElementSibling.tagName === 'H2'
+        return n.previousElementSibling.id === 'connectorsAlert' && n.previousElementSibling.previousElementSibling.id === 'restartAlert'
+            && n.nextElementSibling.tagName === 'H2'
             && n.querySelector('h2') !== null && n.querySelector('h2').className.includes('h5');
     }));
     accountReply = account({ email: '' });

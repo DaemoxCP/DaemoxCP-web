@@ -771,6 +771,26 @@ creare niente. Senza quel passo Connect risponde a una configurazione così con 
 gira la prima copia dei dati (lo snapshot), il resto del pannello continua a rispondere, e la pagina ricontrolla dopo
 5, 10 e 20 secondi, poi ogni 30.
 
+**Un connettore che si ferma.** Kafka Connect non fa mai ripartire un connettore il cui lavoro è fallito. Il pannello
+li guarda ogni 30 secondi:
+
+- **Uno che ha perso la connessione** (succede a ogni riavvio di MySQL, e a un avvio del server in cui MySQL arriva dopo
+  Kafka Connect) riparte appena il suo MySQL risponde, da dove era arrivato: non si perde niente. Se continua a
+  fermarsi, il pannello riprova dopo 1, 2, 5 e 15 minuti, poi ogni ora.
+- **Qualsiasi altro** resta com'è, e la pagina *Kafka* dice perché con parole semplici: MySQL rifiuta il suo utente, o
+  un errore da leggere nel registro di Kafka Connect. Uno messo in pausa a mano resta in pausa.
+- **Uno che MySQL ha lasciato indietro** (il registro binario che doveva leggere è già stato cancellato,
+  `binlog_expire_logs_seconds`, 7 giorni come lo imposta il pannello) riparte solo con **Nuova copia**: ogni riga delle
+  sue tabelle torna in Kafka, come alla sua creazione. La pagina chiede conferma prima.
+
+La *Home* lo dice quando un connettore è fermo da più di tre minuti, e il resoconto lo nomina.
+
+**Ogni connettore ha un segnale periodico.** Debezium salva il punto a cui è arrivato solo quando manda una modifica. Un
+connettore le cui tabelle nessuno scriveva per una settimana teneva il suo punto in un registro binario che MySQL poi
+cancellava, e il riavvio successivo di MySQL lo fermava per sempre. Con `heartbeat.interval.ms` salva il suo punto ogni
+minuto, nel topic `__debezium-heartbeat.<prefisso>`, che si cancella con gli altri topic del connettore. I connettori
+creati prima lo ricevono da soli mentre funzionano, con un solo riavvio del loro lavoro.
+
 ### Aggiornamenti, la strada indietro e l'azzeramento
 
 - **Da Kafka 3 a Kafka 4** (la pagina *Kafka*, *Manutenzione*): una versione principale nuova vuole un cluster nuovo.

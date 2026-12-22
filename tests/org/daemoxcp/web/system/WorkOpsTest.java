@@ -160,7 +160,7 @@ public class WorkOpsTest {
                 java.util.Map.entry("/api/sql/import/cancel", Set.of("SQL_IMPORT_CANCELLED")),
                 java.util.Map.entry("/mysql_config_api", Set.of("MYSQL_PROCESSES_KILLED")),
                 java.util.Map.entry("/kafka_api", Set.of("KAFKA_TOPIC_CREATED", "KAFKA_TOPIC_DELETED", "KAFKA_CONNECTOR_PAUSED",
-                        "KAFKA_CONNECTOR_RESUMED", "KAFKA_CONNECTOR_RESTARTED", "KAFKA_CONNECTOR_DELETED", "KAFKA_CONNECTOR_DELETION_STARTED",
+                        "KAFKA_CONNECTOR_RESUMED", "KAFKA_CONNECTOR_RESTARTED", "KAFKA_CONNECTOR_COPIED_AGAIN", "KAFKA_CONNECTOR_DELETED", "KAFKA_CONNECTOR_DELETION_STARTED",
                         "KAFKA_FAILED_CLEANUP_STARTED", "KAFKA_CONNECTOR_DESCRIPTION_CHANGED",
                         "KAFKA_PRESET_SAVED", "KAFKA_PRESET_CHANGED", "KAFKA_PRESET_DELETED", "KAFKA_PRESETS_IMPORTED")),
                 java.util.Map.entry("/kafka_sse", Set.of("KAFKA_CONNECTOR_CREATED")),

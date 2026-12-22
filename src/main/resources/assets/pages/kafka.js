@@ -2,6 +2,7 @@
 panelActions({
     cleanupFailedConnectors: function () { cleanupFailedConnectors(); },
     clearLogs: function () { clearLogs(); },
+    copyConnectorAgain: function (event, button) { copyConnectorAgain(button.dataset.name); },
     createConnector: function () { createConnector(); },
     createTopic: function () { createTopic(); },
     executeFullCleanup: function () { executeFullCleanup(); },
@@ -47,6 +48,7 @@ panelActions({
     orphanDelete: function () { orphanDelete(); },
     snapPhase: function (event, button) { snapPhase(button.dataset.name); },
     deleteTopic: function (event, button) { deleteTopic(button.dataset.topic); },
+    resumeConnector: function (event, button) { resumeConnector(button.dataset.name); },
     restartConnector: function (event, button) { restartConnector(button.dataset.name); },
     deleteConnector: function (event, button) { deleteConnector(button.dataset.name); },
     createFromPreset: function (event, button) { createFromPreset(Number(button.dataset.index)); },
@@ -864,6 +866,16 @@ async function deleteTopic(name) {
 
 let connectorMetadata = [];
 
+// Why a connector does not run, and what to do: the server's reasons (ConnectorRecovery.reason), and "stopped" for one
+// paused or stopped by hand, or whose new copy did not start.
+const CONNECTOR_WHY = new Map([
+    ['connection', 'kafka.conn.why.connection'],
+    ['binlog', 'kafka.conn.why.binlog'],
+    ['refused', 'kafka.conn.why.refused'],
+    ['other', 'kafka.conn.why.error'],
+    ['stopped', 'kafka.conn.why.stopped'],
+]);
+
 async function loadConnectors() {
     const r = await apiCall('list_connectors_with_status', { _silent: true });
     // Read again every 20 seconds: a refusal takes the list's place, so it is said once, not piled up.
@@ -891,6 +903,10 @@ async function loadConnectors() {
                 statusBadge = 'bg-warning';
                 statusIcon = '<i class="fas fa-clock text-warning me-1" aria-hidden="true"></i>';
             }
+            // Why it does not run and what to do, in words (ConnectorRecovery.reason): the panel's own names of the reasons only.
+            const halted = c.connectorState === 'STOPPED' || c.connectorState === 'PAUSED';
+            const why = CONNECTOR_WHY.get(halted ? 'stopped' : c.failure) || '';
+            const newCopy = !halted && c.failure === 'binlog';
             const mysqlDesc = c.mysqlDescription || '';
             const descHtml = mysqlDesc ? '<small class="text-muted ms-2"><i class="fas fa-tag me-1" aria-hidden="true"></i>' + escHtml(mysqlDesc) + '</small>' : '';
             const dbHtml = c.databaseName ? '<small class="badge bg-secondary ms-1"><i class="fas fa-database me-1" aria-hidden="true"></i>' + escHtml(c.databaseName) + '</small>' : '';
@@ -900,9 +916,12 @@ async function loadConnectors() {
                 '<span class="fw-bold">' + escHtml(c.name) + '</span>' +
                 '<span class="badge ' + statusBadge + ' ms-2">' + escHtml(taskState) + '</span>' +
                 dbHtml + descHtml +
+                (why ? '<div class="small mt-1">' + escHtml(t(why)) + '</div>' : '') +
                 '</div>' +
-                '<div class="btn-group btn-group-sm">' +
-                (taskState === 'FAILED' ? '<button class="btn btn-warning" data-name="' + escHtml(c.name) + '" data-action="restartConnector" title="' + escHtml(t('kafka.conn.restart')) + '" aria-label="' + escHtml(t('kafka.conn.restartOf', { name: c.name })) + '"><i class="fas fa-redo" aria-hidden="true"></i></button>' : '') +
+                '<div class="btn-group btn-group-sm flex-shrink-0 ms-2 text-nowrap">' +
+                (newCopy ? '<button class="btn btn-warning" data-name="' + escHtml(c.name) + '" data-action="copyConnectorAgain" title="' + escHtml(t('kafka.conn.newCopy')) + '" aria-label="' + escHtml(t('kafka.conn.newCopyOf', { name: c.name })) + '"><i class="fas fa-clone me-1" aria-hidden="true"></i>' + escHtml(t('kafka.conn.newCopy')) + '</button>' : '') +
+                (halted ? '<button class="btn btn-warning" data-name="' + escHtml(c.name) + '" data-action="resumeConnector" title="' + escHtml(t('kafka.conn.start')) + '" aria-label="' + escHtml(t('kafka.conn.startOf', { name: c.name })) + '"><i class="fas fa-play me-1" aria-hidden="true"></i>' + escHtml(t('kafka.conn.start')) + '</button>' : '') +
+                (taskState === 'FAILED' && !newCopy && !halted ? '<button class="btn btn-warning" data-name="' + escHtml(c.name) + '" data-action="restartConnector" title="' + escHtml(t('kafka.conn.restart')) + '" aria-label="' + escHtml(t('kafka.conn.restartOf', { name: c.name })) + '"><i class="fas fa-redo me-1" aria-hidden="true"></i>' + escHtml(t('kafka.conn.restart')) + '</button>' : '') +
                 '<button class="btn btn-danger" data-name="' + escHtml(c.name) + '" data-action="deleteConnector" title="' + escHtml(t('common.delete')) + '" aria-label="' + escHtml(t('kafka.conn.deleteOf', { name: c.name })) + '"><i class="fas fa-trash" aria-hidden="true"></i></button>' +
                 '</div>' +
                 '</div>';
@@ -914,6 +933,30 @@ async function loadConnectors() {
     }
 }
 
+
+// A connector MySQL has left behind: started again with a new copy of its tables, once the administrator has read what
+// that means for whoever reads its topics.
+async function copyConnectorAgain(name) {
+    if (!await panelConfirmDanger(t('kafka.conn.newCopyConfirm', { name: name }))) return;
+    log(t('kafka.conn.newCopyStarting', { name: name }));
+    const r = await apiCall('copy_connector_again', { name });
+    if (panelRefused(r)) {
+        loadConnectors();
+        return;
+    }
+    log(t('kafka.conn.newCopyStarted', { name: name }));
+    panelSay('success', t('kafka.conn.newCopyStarted', { name: name }));
+    panelLater(loadConnectors, 3000);
+}
+
+// A connector paused or stopped: started again from where it is.
+async function resumeConnector(name) {
+    const r = await apiCall('resume_connector', { name });
+    if (panelRefused(r)) return;
+    log(t('kafka.conn.started', { name: name }));
+    panelSay('success', t('kafka.conn.started', { name: name }));
+    panelLater(loadConnectors, 3000);
+}
 
 async function restartConnector(name) {
     log(t('kafka.conn.restarting', { name: name }));

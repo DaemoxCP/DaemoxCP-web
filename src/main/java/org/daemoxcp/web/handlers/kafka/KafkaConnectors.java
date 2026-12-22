@@ -138,6 +138,34 @@ final class KafkaConnectors {
         return response.put("success", true);
     }
 
+    /** Between two tries at starting the connector again after its offsets went; a test shortens it. */
+    static volatile long copyPauseMillis = 2000;
+
+    /**
+     * The action "copy_connector_again" {name} (22/12/2026): a connector that MySQL has left behind (the binary log it
+     * had got to is deleted) starts again as at its creation, with a new copy of its tables. Its offsets go (Connect's
+     * own API: stopped, then deleted), then it is started. Until now only its deletion and a new creation did it, and
+     * its topics' readers lost their place. Refused (409) for a connector that can still go on from where it is: its
+     * readers would get every row again for nothing. One left stopped halfway starts its new copy with the page's "Start".
+     */
+    static JSONObject actionCopyConnectorAgain(KafkaCall call) throws Exception {
+        JSONObject response = call.response();
+        String name = existing(call.request(), response);
+        if (name == null) return response;
+        if (!"binlog".equals(org.daemoxcp.web.system.ConnectorRecovery.reason(org.daemoxcp.web.system.KafkaConnect.status(name))))
+            return KafkaApi.refuse(response, 409, I18n.tr("server.kafka.conn.copyNotNeeded"));
+        boolean forgotten = org.daemoxcp.web.system.KafkaConnect.dropOffsets(name);
+        boolean started = false;
+        for (int i = 0; i < 5 && !started; i++) {
+            if (i > 0) Thread.sleep(copyPauseMillis);
+            started = org.daemoxcp.web.system.KafkaConnect.put(org.daemoxcp.web.system.KafkaConnect.connectorPath(name, "/resume")).ok();
+        }
+        if (!forgotten) return KafkaApi.refuse(response, 500, I18n.tr("server.kafka.conn.copyNotReady"));
+        if (!started) return KafkaApi.refuse(response, 500, I18n.tr("server.kafka.conn.copyNotStarted"));
+        KafkaApi.audit(call, "KAFKA_CONNECTOR_COPIED_AGAIN", "connector=" + name);
+        return response.put("success", true);
+    }
+
     /** The action "cleanup_failed_connectors": a job that deletes every connector whose task FAILED; its line at the start. */
     static JSONObject actionCleanupFailedConnectors(KafkaCall call) throws Exception {
         JSONObject response = call.response();
@@ -207,6 +235,9 @@ final class KafkaConnectors {
                 if (connectorStatus != null) connector.put("connectorState", connectorStatus.optString("state", "UNKNOWN"));
                 JSONArray tasks = status.optJSONArray("tasks");
                 if (tasks != null && tasks.optJSONObject(0) != null) connector.put("taskState", tasks.getJSONObject(0).optString("state", "UNKNOWN"));
+                // Why it failed, for the page's words: never the trace, which can carry a row's data.
+                String failure = org.daemoxcp.web.system.ConnectorRecovery.reason(status);
+                if (!failure.isEmpty()) connector.put("failure", failure);
             }
             org.json.JSONObject m = meta.get(name);
             if (m != null) {
@@ -311,6 +342,11 @@ final class KafkaConnectors {
                 String taskState = KafkaApi.getConnectorStatus(name).optString("taskState", "UNKNOWN");
                 if (!"FAILED".equals(taskState)) {
                     job.appendLog("  → " + taskState + " - OK");
+                    continue;
+                }
+                // One that only lost its connection starts again by itself (ConnectorRecovery): never deleted with its topics.
+                if ("connection".equals(org.daemoxcp.web.system.ConnectorRecovery.reason(org.daemoxcp.web.system.KafkaConnect.status(name)))) {
+                    job.appendLog(I18n.tr("server.kafka.job.failedKept"));
                     continue;
                 }
                 job.appendLog(I18n.tr("server.kafka.job.failedDeleting"));

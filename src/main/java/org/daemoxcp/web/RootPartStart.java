@@ -50,6 +50,8 @@ final class RootPartStart {
                 org.daemoxcp.web.system.CloudflareRanges.start();
                 // The names of MySQL's list resolved again (MysqlClients), pf's table following them.
                 org.daemoxcp.web.system.MysqlClients.start();
+                // A connector stopped by a lost connection (a restart of MySQL, a start of the server) runs again (ConnectorRecovery).
+                org.daemoxcp.web.system.ConnectorRecovery.start();
                 // The panel's logs set aside past 10 MB while it runs, not only at the next start (PanelLogRotation):
                 // here, by the panel the service starts, not by every server a test builds.
                 org.daemoxcp.web.system.PanelLogRotation.start();
@@ -254,6 +256,8 @@ final class RootPartStart {
                 org.daemoxcp.web.system.CloudflareRanges.start();
                 // The names of MySQL's list resolved again (MysqlClients), pf's table following them.
                 org.daemoxcp.web.system.MysqlClients.start();
+                // A connector stopped by a lost connection (a restart of MySQL, a start of the server) runs again (ConnectorRecovery).
+                org.daemoxcp.web.system.ConnectorRecovery.start();
                 // The panel's log set aside past 10 MB while it runs (PanelLogRotation).
                 org.daemoxcp.web.system.PanelLogRotation.start();
 

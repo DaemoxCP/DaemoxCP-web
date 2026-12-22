@@ -742,6 +742,26 @@ created. Without that step Connect answers such a configuration with a Java erro
 of the data (the snapshot) runs, the rest of the panel keeps answering, and the page looks again after 5, 10 and 20
 seconds, then every 30.
 
+**A connector that stops.** Kafka Connect never starts again a connector whose task has failed. The panel looks at
+them every 30 seconds:
+
+- **One that lost its connection** (every restart of MySQL does it, and a start of the server where MySQL comes up after
+  Kafka Connect) is started again as soon as its MySQL answers, from where it had got to: nothing is lost. If it keeps
+  stopping, the panel tries again after 1, 2, 5 and 15 minutes, then every hour.
+- **Any other** is left as it is, and the *Kafka* page says why in plain words: MySQL refuses its user, or an error to
+  read in Kafka Connect's log. One paused by hand stays paused.
+- **One MySQL has left behind** (the binary log it had to read next is already deleted, `binlog_expire_logs_seconds`, 7
+  days as the panel sets it) starts again only with **New copy**: every row of its tables goes to Kafka again, as when
+  it was created. The page asks first.
+
+The *Home* says it when a connector has been stopped for more than three minutes, and the report names it.
+
+**Every connector has a heartbeat.** Debezium saves how far it has read only when it sends a change. A connector whose
+tables nobody writes for a week kept its place in a binary log MySQL then deleted, and the next restart of MySQL
+stopped it for good. With `heartbeat.interval.ms` it saves its place every minute, in the topic
+`__debezium-heartbeat.<prefix>`, deleted with the connector's other topics. The connectors made before get it by
+themselves while they run, with one restart of their task.
+
 ### Upgrades, the way back and the reset
 
 - **Kafka 3 to Kafka 4** (the *Kafka* page, *Maintenance*): a new major version needs a new cluster. Before emptying

@@ -158,6 +158,8 @@ public class Stats implements HttpHandler {
                         .put("mysqlUsers", mysqlUsers == null ? JSONObject.NULL : mysqlUsers)
                         .put("mysqlDatabases", mysqlDatabases == null ? JSONObject.NULL : mysqlDatabases)
                         .put("vhosts", sites == null ? JSONObject.NULL : sites.size())
+                        // Only how many (ConnectorRecovery's last look): the names and the reasons are the Kafka page's.
+                        .put("connectorsStopped", org.daemoxcp.web.system.ConnectorRecovery.stopped())
                         .put("mysqlSsl", mysqlSslInfo)
                         .put("services", servicesInstalled);
 

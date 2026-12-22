@@ -204,8 +204,8 @@ public class WorkPartTest {
         check("the Kafka page split by action: Connect's API, topics, presets, MySQL lists, the connectors' deletion, the snapshot's"
                 + " phase, the orphan topics there; services, settings, migrations, the full reset, the snapshots' disk, MySQL's TLS here ("
                 + WorkPart.KAFKA_ACTIONS.size() + ")",
-                WorkPart.SPLIT_ROUTES.get("/kafka_api") == WorkPart.KAFKA_ACTIONS && WorkPart.KAFKA_ACTIONS.size() == 21
-                && WorkPart.KAFKA_ACTIONS.containsAll(java.util.Set.of("pause_connector", "create_topic", "save_preset", "get_mysql_users",
+                WorkPart.SPLIT_ROUTES.get("/kafka_api") == WorkPart.KAFKA_ACTIONS && WorkPart.KAFKA_ACTIONS.size() == 22
+                && WorkPart.KAFKA_ACTIONS.containsAll(java.util.Set.of("pause_connector", "copy_connector_again", "create_topic", "save_preset", "get_mysql_users",
                         "delete_connector", "cleanup_failed_connectors", "snapshot_phase", "orphan_topics", "orphan_topics_delete"))
                 && java.util.Collections.disjoint(WorkPart.KAFKA_ACTIONS, java.util.Set.of("start", "stop", "kafka_uninstall",
                         "update_broker_config", "migration_start", "set_mysql_ssl_options", "stream_start", "clear_logs", "repair",

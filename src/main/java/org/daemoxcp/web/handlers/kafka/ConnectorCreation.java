@@ -371,6 +371,8 @@ final class ConnectorCreation {
         for (String k : historyAuth.keySet()) config.put(k, historyAuth.getString(k));
         config.put("schema.history.internal.kafka.topic", ConnectorTopics.HISTORY_PREFIX + prefix);
         config.put("snapshot.mode", "initial");
+        // Its place in MySQL's binary log saved even when nobody writes its tables (ConnectorHeartbeat says why).
+        config.put(org.daemoxcp.web.system.ConnectorHeartbeat.KEY, org.daemoxcp.web.system.ConnectorHeartbeat.MILLIS);
         config.put("database.ssl.mode", sslMode);
         // The server's time zone, where MySQL runs (it was Europe/Rome for every server).
         config.put("database.connectionTimeZone", KafkaConnect.timeZone());

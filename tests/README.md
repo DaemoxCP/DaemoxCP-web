@@ -131,6 +131,8 @@ They are classes with a `main`, compiled against the jar already built and run b
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.cloudflare.CloudflareListTest   # pure
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.handlers.php.PhpOpcacheTest   # from the project's folder: it reads src/
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.KafkaConnectAtBootTest   # no command, no socket
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.ConnectorRecoveryTest   # its own HTTP server on the loopback
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.ConnectorHeartbeatTest   # from the project's folder: it reads src/; no command, no socket
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.DebeziumPluginRightsTest   # as root on the VM, from the project's folder; its own folders, no command
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.KafkaConnectStopTest   # from the project's folder: it reads src/; nothing real stopped
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.handlers.kafka.DebeziumCaTest   # from the project's folder: it reads src/; openssl, no Kafka
@@ -1742,6 +1744,18 @@ waited for) Connect down is started once Kafka listens, and one alive at the fir
 started all the same (the race measured on the VM); a panel restarted on a running server looks once; not enabled or
 Kafka not installed: left alone; Kafka that never listens, or a start that fails: said; the Kafka turn taken only to
 start it, and never behind another operation's back.
+
+**ConnectorRecoveryTest** — a connector stopped by a lost connection starts again by itself (22/12/2026), with the
+traces measured on the VM: restarted at the first look once its MySQL answers, no try spent while it does not; the
+waits between the tries, then every hour, the count that starts again after ten steady minutes; left alone when paused,
+stopped, or failed for another reason (each said once, by the exception's name and never its message); nothing while
+the packages or another operation on Kafka hold their turn. The reason the Kafka page says, and how many the Home says:
+only after three minutes, none once it runs.
+
+**ConnectorHeartbeatTest** — a connector whose tables nobody writes keeps its place up to date (22/12/2026): one made
+before gets Debezium's heartbeat, nothing else of its configuration changed, only while it runs, its first copy over
+and its place in a binary log MySQL still has; otherwise left running, said once, and given it once its place is good
+again. Refused by Kafka Connect, or a task that does not run with it: said, and put back as it was.
 
 **DebeziumPluginRightsTest** — Debezium's plugin readable by Kafka Connect again (30/11/2026): the plugin as Kafka's
 installer left it under umask 077 (folders 0700) gets u=rwX,go=rX on what is root's, a program stays one, nobody but

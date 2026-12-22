@@ -160,7 +160,9 @@ final class KafkaTopics {
 
     /** One topic deleted, its name checked where it becomes an argument; never Kafka's or Connect's own. */
     static boolean deleteOne(String topic) {
-        return TOPIC.matcher(topic).matches() && !system(topic) && topicsRun("--delete", "--topic", topic);
+        // The heartbeats' topic starts as Kafka's own do, but it is a connector's, and goes with it (22/12/2026).
+        boolean refused = system(topic) && !topic.startsWith(org.daemoxcp.web.system.ConnectorHeartbeat.TOPIC_PREFIX);
+        return TOPIC.matcher(topic).matches() && !refused && topicsRun("--delete", "--topic", topic);
     }
 
     /** Kafka's console consumer, started without a shell (stage 4b: the work part follows a new connector's snapshot). */
