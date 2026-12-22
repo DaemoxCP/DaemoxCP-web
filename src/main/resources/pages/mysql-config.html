@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+{{HEAD:mysql-config}}
+    <title>{{t:mysqlConf.title}}</title>
+<link rel="stylesheet" href="/cm/lib/codemirror.css">
+<link rel="stylesheet" href="/cm/theme/dracula.css">
+</head>
+<body>
+{{LAYOUT:mysql_config}}
+<main id="main" tabindex="-1" class="content container-fluid mt-4 px-4">
+    <div class="content-container">
+        <h1 class="h2 mb-4"><i class="fas fa-database me-2 mysql-icon" aria-hidden="true"></i>{{t:nav.mysqlConfig}}</h1>
+
+        <!-- MySQL Info Card -->
+        <div class="card mb-4 mysql-info-card">
+            <div class="card-header bg-dark text-white"><h2 class="card-heading"><i class="fas fa-info-circle me-2" aria-hidden="true"></i>{{t:mysqlConf.status}}</h2></div>
+            <div class="card-body">
+                <div class="row align-items-center">
+                    <div class="col-md-2"><strong>{{t:vhosts.diag.version}}</strong> <span id="mysqlVersion" class="badge bg-primary">-</span></div>
+                    <div class="col-md-2"><strong>{{t:mysqlConf.statusLabel}}</strong> <span id="mysqlStatus" class="badge bg-secondary">-</span></div>
+                    <div class="col-md-2"><strong>Uptime:</strong> <span id="mysqlUptime" class="badge bg-info">-</span></div>
+                    <div class="col-md-2"><strong>{{t:mysqlConf.connectionsLabel}}</strong> <span id="mysqlConnections" class="badge bg-info">-</span></div>
+                    <div class="col-md-4 text-end">
+                        <button class="btn btn-sm btn-outline-primary me-1" id="btnReloadMysql" title="{{t:mysqlConf.reloadTitle}}"><i class="fas fa-redo me-1" aria-hidden="true"></i>Reload</button>
+                        <button class="btn btn-sm btn-primary" id="btnRestartMysql" title="Restart"><i class="fas fa-sync me-1" aria-hidden="true"></i>Restart</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Kafka Compatibility Warning -->
+        <div class="alert alert-info d-none" id="kafkaCompatAlert">
+            <i class="fas fa-broadcast-tower me-2" aria-hidden="true"></i><strong>Kafka/Debezium:</strong>
+            <span id="kafkaCompatMessage">{{t:mysqlConf.checking}}</span>
+        </div>
+
+        <!-- Main Tabs -->
+        <ul class="nav nav-pills mb-4" id="mysqlTabs">
+            <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#quick"><i class="fas fa-sliders-h me-1" aria-hidden="true"></i>{{t:mysqlConf.tab.quick}}</button></li>
+            <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#mycnf"><i class="fas fa-file-code me-1" aria-hidden="true"></i>my.cnf</button></li>
+            <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#variables"><i class="fas fa-list me-1" aria-hidden="true"></i>{{t:mysqlConf.tab.variables}}</button></li>
+            <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#status"><i class="fas fa-chart-bar me-1" aria-hidden="true"></i>Status</button></li>
+            <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#processes"><i class="fas fa-tasks me-1" aria-hidden="true"></i>{{t:mysqlConf.tab.processes}}</button></li>
+            <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#slowlog"><i class="fas fa-clock me-1" aria-hidden="true"></i>Slow Query Log</button></li>
+            <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#security"><i class="fas fa-shield-alt me-1" aria-hidden="true"></i>{{t:mysqlConf.tab.security}}</button></li>
+            <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#backups"><i class="fas fa-history me-1" aria-hidden="true"></i>Backup</button></li>
+        </ul>
+
+        <div class="tab-content">
+            <!-- Quick Params Tab -->
+            <div class="tab-pane fade show active" id="quick">
+                <!-- Remote Connections Toggle -->
+                <div class="card mb-4 card-noted">
+                    <div class="card-header bg-secondary text-white"><h2 class="card-heading"><i class="fas fa-network-wired me-2" aria-hidden="true"></i>{{t:mysqlConf.remote.title}}</h2></div>
+                    <div class="card-body">
+                        <fieldset class="mb-3" aria-describedby="remoteAccessNote">
+                            <legend class="h5 mb-2" id="remoteAcceptTitle"><i class="fas fa-network-wired me-2" aria-hidden="true"></i>{{t:mysqlConf.remote.who}}</legend>
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="remoteAccess" id="remoteAccessLocal" value="local">
+                                <label class="form-check-label" for="remoteAccessLocal"><i class="fas fa-server me-1" aria-hidden="true"></i>{{t:mysqlConf.remote.modeLocal}}</label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="remoteAccess" id="remoteAccessList" value="list">
+                                <label class="form-check-label" for="remoteAccessList"><i class="fas fa-list-check me-1" aria-hidden="true"></i>{{t:mysqlConf.remote.modeList}}</label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="remoteAccess" id="remoteAccessEveryone" value="everyone">
+                                <label class="form-check-label" for="remoteAccessEveryone"><i class="fas fa-globe me-1" aria-hidden="true"></i>{{t:mysqlConf.remote.modeEveryone}}</label>
+                            </div>
+                            <p class="text-muted mb-0 mt-2" id="remoteAccessNote">
+                                <span id="bindAddressInfo">bind-address: <code>-</code></span><br>
+                                <small><i class="fas fa-exclamation-triangle text-warning" aria-hidden="true"></i> {{t:mysqlConf.remote.restartNote}}</small>
+                            </p>
+                        </fieldset>
+                        <div id="remoteProtection" class="alert alert-secondary py-2 small" role="status" aria-live="polite" hidden></div>
+                        <hr>
+                        <h3 class="h6 mt-3"><i class="fas fa-list me-2" aria-hidden="true"></i>{{t:mysqlConf.clients.title}}</h3>
+                        <p class="text-muted small mb-2">{{t:mysqlConf.clients.intro}}</p>
+                        <div id="clientsStatus" class="alert alert-secondary py-2 small" role="status" aria-live="polite"></div>
+                        <div class="table-responsive">
+                            <table class="table table-sm align-middle mb-3">
+                                <caption class="visually-hidden">{{t:mysqlConf.clients.caption}}</caption>
+                                <thead>
+                                    <tr>
+                                        <th scope="col">{{t:mysqlConf.clients.colAddress}}</th>
+                                        <th scope="col">{{t:mysqlConf.clients.colLabel}}</th>
+                                        <th scope="col"><span class="visually-hidden">{{t:mysqlConf.clients.colAction}}</span></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="clientsBody"></tbody>
+                            </table>
+                        </div>
+                        <form id="clientAddForm" class="row g-2 align-items-start" novalidate>
+                            <div class="col-md-5">
+                                <label for="clientAddress" class="form-label">{{t:mysqlConf.clients.address}} <span class="text-danger">({{t:mysqlConf.clients.required}})</span></label>
+                                <input type="text" class="form-control" id="clientAddress" required maxlength="253" pattern="[0-9A-Fa-f:./]{2,43}|[a-z0-9.\-]{4,253}"
+                                       autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="text" aria-describedby="clientAddressHelp clientError">
+                                <div id="clientAddressHelp" class="form-text">{{t:mysqlConf.clients.addressHelp}}</div>
+                            </div>
+                            <div class="col-md-4">
+                                <label for="clientLabel" class="form-label">{{t:mysqlConf.clients.label}}</label>
+                                <input type="text" class="form-control" id="clientLabel" maxlength="40" pattern="[A-Za-z0-9]([A-Za-z0-9._\-]| (?! )){0,39}"
+                                       autocomplete="off" autocorrect="off" spellcheck="false" aria-describedby="clientLabelHelp">
+                                <div id="clientLabelHelp" class="form-text">{{t:mysqlConf.clients.labelHelp}}</div>
+                            </div>
+                            <div class="col-md-3 pt-md-4 mt-md-2">
+                                <button type="submit" class="btn btn-primary w-100"><i class="fas fa-plus me-1" aria-hidden="true"></i>{{t:mysqlConf.clients.add}}</button>
+                            </div>
+                            <div class="col-12"><div id="clientError" class="text-danger small d-none" role="alert"></div></div>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- Kafka Critical Parameters -->
+                <div class="card mb-4" id="kafkaParamsCard">
+                    <div class="card-header bg-success text-white"><h2 class="card-heading"><i class="fas fa-broadcast-tower me-2" aria-hidden="true"></i>{{t:mysqlConf.kafka.title}}</h2></div>
+                    <div class="card-body">
+                        <div class="alert alert-success d-none" id="kafkaAllOk">
+                            <i class="fas fa-check-circle me-2" aria-hidden="true"></i>{{t:mysqlConf.kafka.allOk}}
+                        </div>
+                        <div class="row" id="kafkaParamsRow">
+                            <!-- Kafka params will be populated here -->
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-4">
+                        <div class="card param-card mb-3">
+                            <div class="card-header"><h2 class="card-heading"><i class="fas fa-memory me-2" aria-hidden="true"></i>{{t:mysqlConf.memory}} <span class="requires-restart"><i class="fas fa-sync-alt" aria-hidden="true" title="{{t:mysqlConf.needsRestart}}"></i></span></h2></div>
+                            <div class="card-body">
+                                <div class="mb-3">
+                                    <label class="form-label" for="mysqlParam-innodb_buffer_pool_size">innodb_buffer_pool_size</label>
+                                    <input type="text" class="form-control mysql-param" id="mysqlParam-innodb_buffer_pool_size" data-param="innodb_buffer_pool_size" aria-describedby="mysqlParam-innodb_buffer_pool_size-hint" data-restart="true" placeholder="2G">
+                                    <small class="text-muted" id="mysqlParam-innodb_buffer_pool_size-hint">{{t:mysqlConf.hint.bufferPool}}</small>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label" for="mysqlParam-innodb_log_file_size">innodb_log_file_size</label>
+                                    <input type="text" class="form-control mysql-param" id="mysqlParam-innodb_log_file_size" data-param="innodb_log_file_size" aria-describedby="mysqlParam-innodb_log_file_size-hint" data-restart="true" placeholder="512M">
+                                    <small class="text-muted" id="mysqlParam-innodb_log_file_size-hint">{{t:mysqlConf.hint.redoLog}}</small>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label" for="mysqlParam-innodb_log_buffer_size">innodb_log_buffer_size</label>
+                                    <input type="text" class="form-control mysql-param" id="mysqlParam-innodb_log_buffer_size" data-param="innodb_log_buffer_size" aria-describedby="mysqlParam-innodb_log_buffer_size-hint" data-restart="true" placeholder="32M">
+                                    <small class="text-muted" id="mysqlParam-innodb_log_buffer_size-hint">{{t:mysqlConf.hint.logBuffer}}</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="card param-card mb-3">
+                            <div class="card-header"><h2 class="card-heading"><i class="fas fa-plug me-2" aria-hidden="true"></i>{{t:mysqlConf.connections}} <span class="hot-reload"><i class="fas fa-bolt" aria-hidden="true" title="Hot reload"></i></span></h2></div>
+                            <div class="card-body">
+                                <div class="mb-3">
+                                    <label class="form-label" for="mysqlParam-max_connections">max_connections</label>
+                                    <input type="number" class="form-control mysql-param" id="mysqlParam-max_connections" data-param="max_connections" aria-describedby="mysqlParam-max_connections-hint" data-restart="false" placeholder="150">
+                                    <small class="text-muted" id="mysqlParam-max_connections-hint">{{t:mysqlConf.hint.maxConnections}}</small>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label" for="mysqlParam-max_connect_errors">max_connect_errors</label>
+                                    <input type="number" class="form-control mysql-param" id="mysqlParam-max_connect_errors" data-param="max_connect_errors" aria-describedby="mysqlParam-max_connect_errors-hint" data-restart="false" placeholder="100">
+                                    <small class="text-muted" id="mysqlParam-max_connect_errors-hint">{{t:mysqlConf.hint.maxErrors}}</small>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label" for="mysqlParam-wait_timeout">wait_timeout</label>
+                                    <input type="number" class="form-control mysql-param" id="mysqlParam-wait_timeout" data-param="wait_timeout" aria-describedby="mysqlParam-wait_timeout-hint" data-restart="false" placeholder="600">
+                                    <small class="text-muted" id="mysqlParam-wait_timeout-hint">{{t:mysqlConf.hint.waitTimeout}}</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="card param-card mb-3">
+                            <div class="card-header"><h2 class="card-heading"><i class="fas fa-tachometer-alt me-2" aria-hidden="true"></i>Performance</h2></div>
+                            <div class="card-body">
+                                <div class="mb-3">
+                                    <label class="form-label" for="mysqlParam-tmp_table_size">tmp_table_size</label>
+                                    <input type="text" class="form-control mysql-param" id="mysqlParam-tmp_table_size" data-param="tmp_table_size" aria-describedby="mysqlParam-tmp_table_size-hint" data-restart="false" placeholder="64M">
+                                    <small class="text-muted" id="mysqlParam-tmp_table_size-hint">{{t:mysqlConf.hint.tmpTable}}</small>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label" for="mysqlParam-max_heap_table_size">max_heap_table_size</label>
+                                    <input type="text" class="form-control mysql-param" id="mysqlParam-max_heap_table_size" data-param="max_heap_table_size" aria-describedby="mysqlParam-max_heap_table_size-hint" data-restart="false" placeholder="64M">
+                                    <small class="text-muted" id="mysqlParam-max_heap_table_size-hint">{{t:mysqlConf.hint.heapTable}}</small>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label" for="mysqlParam-table_open_cache">table_open_cache</label>
+                                    <input type="number" class="form-control mysql-param" id="mysqlParam-table_open_cache" data-param="table_open_cache" aria-describedby="mysqlParam-table_open_cache-hint" data-restart="false" placeholder="2000">
+                                    <small class="text-muted" id="mysqlParam-table_open_cache-hint">{{t:mysqlConf.hint.tableCache}}</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Query & Logging Row -->
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="card param-card mb-3">
+                            <div class="card-header"><h2 class="card-heading"><i class="fas fa-clock me-2" aria-hidden="true"></i>Slow Query Log <span class="hot-reload"><i class="fas fa-bolt" aria-hidden="true" title="Hot reload"></i></span></h2></div>
+                            <div class="card-body">
+                                <div class="row">
+                                    <div class="col-md-6">
+                                        <div class="mb-3">
+                                            <label class="form-label" for="mysqlParam-slow_query_log">slow_query_log</label>
+                                            <select class="form-select mysql-param" id="mysqlParam-slow_query_log" data-param="slow_query_log" data-restart="false">
+                                                <option value="ON">ON</option>
+                                                <option value="OFF">OFF</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="mb-3">
+                                            <label class="form-label" for="mysqlParam-long_query_time">long_query_time</label>
+                                            <input type="number" step="0.1" class="form-control mysql-param" id="mysqlParam-long_query_time" data-param="long_query_time" aria-describedby="mysqlParam-long_query_time-hint" data-restart="false" placeholder="2">
+                                            <small class="text-muted" id="mysqlParam-long_query_time-hint">{{t:mysqlConf.seconds}}</small>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="card param-card mb-3">
+                            <div class="card-header"><h2 class="card-heading"><i class="fas fa-database me-2" aria-hidden="true"></i>InnoDB Flush</h2></div>
+                            <div class="card-body">
+                                <div class="mb-3">
+                                    <label class="form-label" for="mysqlParam-innodb_flush_log_at_trx_commit">innodb_flush_log_at_trx_commit</label>
+                                    <select class="form-select mysql-param" id="mysqlParam-innodb_flush_log_at_trx_commit" data-param="innodb_flush_log_at_trx_commit" aria-describedby="mysqlParam-innodb_flush_log_at_trx_commit-hint" data-restart="false">
+                                        <option value="1" selected>{{t:mysqlConf.flush.1}}</option>
+                                        <option value="2">{{t:mysqlConf.flush.2}}</option>
+                                        <option value="0">{{t:mysqlConf.flush.0}}</option>
+                                    </select>
+                                    <small class="text-muted" id="mysqlParam-innodb_flush_log_at_trx_commit-hint">{{t:mysqlConf.flush.hint}}</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="d-flex justify-content-between align-items-center mt-3">
+                    <div>
+                        <span class="me-3"><i class="fas fa-bolt hot-reload me-1" aria-hidden="true"></i>{{t:mysqlConf.hotReloadNoRestart}}</span>
+                        <span><i class="fas fa-sync-alt requires-restart me-1" aria-hidden="true"></i>{{t:mysqlConf.needsRestart}}</span>
+                    </div>
+                    <button class="btn btn-success" id="btnSaveQuickMysql"><i class="fas fa-save me-1" aria-hidden="true"></i>{{t:mysqlConf.save}}</button>
+                </div>
+            </div>
+
+            <!-- my.cnf Editor Tab -->
+            <div class="tab-pane fade" id="mycnf">
+                <div class="editor-toolbar d-flex justify-content-between align-items-center">
+                    <div><strong id="mycnfTitle"><i class="fas fa-file-code me-2" aria-hidden="true"></i>/usr/local/etc/mysql/my.cnf</strong></div>
+                    <div>
+                        <button class="btn btn-sm btn-outline-secondary me-1" id="btnValidateMycnf"><i class="fas fa-check me-1" aria-hidden="true"></i>{{t:mysqlConf.validate}}</button>
+                        <button class="btn btn-sm btn-success" id="btnSaveMycnf"><i class="fas fa-save me-1" aria-hidden="true"></i>{{t:mysqlConf.saveRestart}}</button>
+                    </div>
+                </div>
+                <textarea id="mycnfEditor" aria-labelledby="mycnfTitle"></textarea>
+                <div id="mycnfValidationResult" class="mt-2"></div>
+                <div class="alert alert-warning mt-3">
+                    <i class="fas fa-exclamation-triangle me-2" aria-hidden="true"></i>{{t:mysqlConf.protectedNote.html}}
+                </div>
+            </div>
+
+            <!-- Variables Tab -->
+            <div class="tab-pane fade" id="variables">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <div class="d-flex align-items-center">
+                        <input type="text" class="form-control filter-input me-2" id="variablesFilter" placeholder="{{t:mysqlConf.filterVars}}" aria-label="{{t:mysqlConf.filterVars}}">
+                        <select class="form-select" id="variablesCategory" aria-label="{{t:mysqlConf.variablesCategory}}">
+                            <option value="all">{{t:pk.filterAll}}</option>
+                            <option value="innodb">InnoDB</option>
+                            <option value="binlog">Binlog</option>
+                            <option value="max">{{t:mysqlConf.limits}}</option>
+                            <option value="character">Character Set</option>
+                        </select>
+                    </div>
+                    <button class="btn btn-outline-primary" id="btnRefreshVariables"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
+                </div>
+                <div class="card">
+                    <div class="card-body p-0 scroll-600">
+                        <div id="variablesContent">
+                            <div class="text-center py-5"><i class="fas fa-spinner fa-spin fa-2x" aria-hidden="true"></i></div>
+                        </div>
+                    </div>
+                </div>
+                <small class="text-muted mt-2 d-block">{{t:mysqlConf.totalVars}} <span id="variablesCount">-</span></small>
+            </div>
+
+            <!-- Status Tab -->
+            <div class="tab-pane fade" id="status">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h2 class="h4"><i class="fas fa-chart-bar me-2" aria-hidden="true"></i>MySQL Global Status</h2>
+                    <button class="btn btn-outline-primary" id="btnRefreshStatus"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
+                </div>
+                <div class="row mb-4" id="statusSummary">
+                    <!-- Status summary boxes -->
+                </div>
+                <div class="d-flex align-items-center mb-3">
+                    <input type="text" class="form-control filter-input me-2" id="statusFilter" placeholder="{{t:mysqlConf.filterStatus}}" aria-label="{{t:mysqlConf.filterStatus}}">
+                </div>
+                <div class="card">
+                    <div class="card-body p-0 scroll-500">
+                        <div id="statusContent">
+                            <div class="text-center py-5"><i class="fas fa-spinner fa-spin fa-2x" aria-hidden="true"></i></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Processes Tab -->
+            <div class="tab-pane fade" id="processes">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h2 class="h4"><i class="fas fa-tasks me-2" aria-hidden="true"></i>{{t:mysqlConf.activeProcesses}}</h2>
+                    <div>
+                        <button class="btn btn-outline-primary me-2" id="btnRefreshProcesses"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
+                        <button class="btn btn-danger" id="btnKillSelected" disabled><i class="fas fa-skull me-1" aria-hidden="true"></i>{{t:mysqlConf.killSelected}}</button>
+                    </div>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-cards table-hover">
+                        <caption class="visually-hidden">{{t:mysqlConf.activeProcesses}}</caption>
+                        <thead class="table-dark">
+                            <tr>
+                                <th scope="col"><input type="checkbox" id="selectAllProcesses" aria-label="{{t:mysqlConf.selectAllProcesses}}"></th>
+                                <th scope="col">ID</th>
+                                <th scope="col">User</th>
+                                <th scope="col">Host</th>
+                                <th scope="col">DB</th>
+                                <th scope="col">Command</th>
+                                <th scope="col">Time</th>
+                                <th scope="col">State</th>
+                                <th scope="col">Info</th>
+                            </tr>
+                        </thead>
+                        <tbody id="processesTableBody">
+                            <tr><td colspan="9" class="text-center"><i class="fas fa-spinner fa-spin" aria-hidden="true"></i> {{t:common.loading}}</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Slow Query Log Tab -->
+            <div class="tab-pane fade" id="slowlog">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <div>
+                        <label class="me-2" for="slowLogLines">{{t:mysqlConf.last}}</label>
+                        <select class="form-select d-inline-block" id="slowLogLines">
+                            <option value="50">50</option>
+                            <option value="100" selected>100</option>
+                            <option value="200">200</option>
+                            <option value="500">500</option>
+                        </select>
+                        <label class="ms-2">query</label>
+                    </div>
+                    <div>
+                        <button class="btn btn-outline-primary me-2" id="btnRefreshSlowLog"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
+                        <button class="btn btn-danger" id="btnClearSlowLog"><i class="fas fa-trash me-1" aria-hidden="true"></i>{{t:mysqlConf.clearLog}}</button>
+                    </div>
+                </div>
+                <div class="log-viewer" id="slowLogContent">{{t:common.loading}}</div>
+                <small class="text-muted mt-2 d-block">{{t:mysqlConf.fileLabel}} <span id="slowLogPath">/var/db/mysql/slow.log</span></small>
+            </div>
+
+            <!-- Security Tab -->
+            <div class="tab-pane fade" id="security">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h2 class="h4"><i class="fas fa-shield-alt me-2" aria-hidden="true"></i>{{t:common.securityCheck}}</h2>
+                    <button class="btn btn-outline-primary" id="btnRefreshSecurity"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:mysqlConf.rerunCheck}}</button>
+                </div>
+                <div id="securityContent">
+                    <div class="text-center py-5"><i class="fas fa-spinner fa-spin fa-2x" aria-hidden="true"></i><p class="mt-2">{{t:mysqlConf.analyzing}}</p></div>
+                </div>
+            </div>
+
+            <!-- Backups Tab -->
+            <div class="tab-pane fade" id="backups">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h2 class="h4"><i class="fas fa-history me-2" aria-hidden="true"></i>{{t:mysqlConf.backups}}</h2>
+                    <button class="btn btn-outline-primary" id="btnRefreshBackups"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
+                </div>
+                <div class="alert alert-info">
+                    <i class="fas fa-info-circle me-2" aria-hidden="true"></i>{{t:mysqlConf.backupsIntro}}
+                </div>
+                <div id="backupsContent">
+                    <div class="text-center py-5"><i class="fas fa-spinner fa-spin fa-2x" aria-hidden="true"></i></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</main>
+
+<!-- Restore Backup Modal -->
+<div class="modal fade" id="restoreModal" tabindex="-1" aria-labelledby="restoreModalTitle">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-warning"><h2 class="modal-title h5" id="restoreModalTitle"><i class="fas fa-exclamation-triangle me-2" aria-hidden="true"></i>{{t:mysqlConf.restoreTitle}}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button></div>
+            <div class="modal-body">
+                <p>{{t:mysqlConf.restoreQuestion}}</p>
+                <p><strong>{{t:mysqlConf.fileLabel}}</strong> <span id="restoreFileName"></span></p>
+                <p class="text-warning"><i class="fas fa-info-circle me-2" aria-hidden="true"></i>{{t:mysqlConf.restoreNote}}</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</button>
+                <button type="button" class="btn btn-warning" id="confirmRestore"><i class="fas fa-undo me-1" aria-hidden="true"></i>{{t:mysqlConf.restore}}</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Kill Process Modal -->
+<div class="modal fade" id="killProcessModal" tabindex="-1" aria-labelledby="killProcessModalTitle">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-danger text-white"><h2 class="modal-title h5" id="killProcessModalTitle"><i class="fas fa-skull me-2" aria-hidden="true"></i>{{t:mysqlConf.killTitle}}</h2><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button></div>
+            <div class="modal-body">
+                <p>{{t:mysqlConf.killQuestion}}</p>
+                <p><strong>Process IDs:</strong> <span id="killProcessIds"></span></p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</button>
+                <button type="button" class="btn btn-danger" id="confirmKill"><i class="fas fa-skull me-1" aria-hidden="true"></i>Kill</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Fix Kafka Modal -->
+<div class="modal fade" id="fixKafkaModal" tabindex="-1" aria-labelledby="fixKafkaModalTitle">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-success text-white"><h2 class="modal-title h5" id="fixKafkaModalTitle"><i class="fas fa-broadcast-tower me-2" aria-hidden="true"></i>{{t:mysqlConf.kafka.configure}}</h2><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button></div>
+            <div class="modal-body">
+                <p>{{t:mysqlConf.kafka.intro}}</p>
+                <ul id="kafkaFixList"></ul>
+                <p class="text-warning"><i class="fas fa-exclamation-triangle me-2" aria-hidden="true"></i>{{t:mysqlConf.kafka.restartNote}}</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</button>
+                <button type="button" class="btn btn-success" id="confirmFixKafka"><i class="fas fa-check me-1" aria-hidden="true"></i>{{t:mysqlConf.kafka.apply}}</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+{{FOOTER}}
+<input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
+
+<script src="/cm/lib/codemirror.js"></script>
+<script src="/cm/mode/properties/properties.js"></script>
+{{SCRIPTS:mysql-config}}
+</body>
+</html>

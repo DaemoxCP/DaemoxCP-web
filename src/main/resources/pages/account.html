@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+{{HEAD:account}}
+    <title>{{t:account.title}}</title>
+</head>
+<body>
+{{LAYOUT:account}}
+    <main id="main" tabindex="-1" class="content container mt-4">
+        <div class="content-container">
+            <h1 class="h2"><i class="fas fa-user-cog me-2" aria-hidden="true"></i>{{t:account.heading}}</h1>
+            <p class="text-muted">{{t:account.intro}}</p>
+
+            <div class="alert alert-warning d-none" id="setupNotice" role="status">
+                <i class="fas fa-fingerprint me-2" aria-hidden="true"></i>{{t:account.setupNotice}}
+            </div>
+
+            <!-- Passkey -->
+            <div class="card security-card" id="passkeys">
+                <div class="card-header"><h2 class="card-heading"><i class="fas fa-fingerprint me-2" aria-hidden="true"></i>{{t:account.passkey.title}}</h2></div>
+                <div class="card-body">
+                    <p>{{t:account.passkey.intro}}</p>
+                    <div class="alert alert-secondary d-none" id="passkeysUnavailable">{{t:account.passkey.needsDomain}}</div>
+                    <div id="passkeysList" aria-live="polite"></div>
+                    <button class="btn btn-success mt-3" id="btnAddPasskey" type="button"><i class="fas fa-plus me-1" aria-hidden="true"></i>{{t:account.passkey.add}}</button>
+                </div>
+            </div>
+
+            <!-- Login email -->
+            <div class="card security-card">
+                <div class="card-header"><h2 class="card-heading"><i class="fas fa-envelope me-2" aria-hidden="true"></i>{{t:account.email.title}}</h2></div>
+                <div class="card-body">
+                    <p>{{t:account.email.intro}}</p>
+                    <p class="mb-3"><strong>{{t:account.email.current}}</strong> <span id="currentEmail">-</span></p>
+                    <form id="emailForm" class="row g-2 align-items-end" novalidate>
+                        <div class="col-md-6">
+                            <label for="newEmail" class="form-label">{{t:account.email.new}}</label>
+                            <input type="text" class="form-control" id="newEmail" {{input:email}}>
+                        </div>
+                        <div class="col-md-auto">
+                            <button type="submit" class="btn btn-primary" id="btnEmailCode"><i class="fas fa-paper-plane me-1" aria-hidden="true"></i>{{t:account.email.sendCode}}</button>
+                        </div>
+                    </form>
+                    <form id="emailConfirmForm" class="row g-2 align-items-end mt-2 d-none" novalidate>
+                        <div class="col-md-auto">
+                            <label for="emailCode" class="form-label">{{t:account.email.code}}</label>
+                            <input type="text" class="form-control code-input" id="emailCode" maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="000000">
+                        </div>
+                        <div class="col-md-auto">
+                            <button type="submit" class="btn btn-success" id="btnEmailConfirm"><i class="fas fa-check me-1" aria-hidden="true"></i>{{t:account.email.confirm}}</button>
+                        </div>
+                    </form>
+                    <div class="small mt-2" id="emailStatus" role="status" aria-live="polite"></div>
+                    <p class="small text-muted mt-3 mb-0">{{t:account.email.smtpNote}}</p>
+                </div>
+            </div>
+        </div>
+    </main>
+
+{{FOOTER}}
+
+<!-- New passkey -->
+<div class="modal fade" id="addPasskeyModal" tabindex="-1" aria-labelledby="addPasskeyTitle">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header"><h2 class="modal-title h5" id="addPasskeyTitle"><i class="fas fa-fingerprint me-2" aria-hidden="true"></i>{{t:account.passkey.add}}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button></div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label for="passkeyName" class="form-label">{{t:account.passkey.name}}</label>
+                    <input type="text" class="form-control" id="passkeyName" {{input:passkey_name}} placeholder="{{t:account.passkey.namePlaceholder}}" aria-describedby="passkeyNameHint">
+                    <div class="form-text" id="passkeyNameHint">{{t:account.passkey.nameHint}}</div>
+                </div>
+                <p id="passkeyInstructions">{{t:account.passkey.instructions}}</p>
+                <div id="passkeyProgress" class="text-center d-none">
+                    <div class="spinner-border text-primary" role="status"></div>
+                    <p class="mt-2">{{t:account.passkey.waiting}}</p>
+                </div>
+                <div class="alert alert-danger d-none mb-0" id="passkeyError" role="alert"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</button>
+                <button type="button" class="btn btn-success" id="registerPasskeyBtn"><i class="fas fa-fingerprint me-1" aria-hidden="true"></i>{{t:account.passkey.register}}</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
+{{SCRIPTS:account}}
+</body>
+</html>

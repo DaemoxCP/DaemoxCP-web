@@ -1,0 +1,9 @@
+# What the build makes: "mvn package" makes it again, it does not go into git.
+target/
+
+# macOS noise, one per folder the Finder visits.
+.DS_Store
+
+# The panel's database, made next to the jar: never in git. It holds administrators, passkeys and encrypted secrets.
+database/
+*.db

@@ -1,0 +1,15 @@
+# CLASS-SPLIT.md stage 3d: what stage 1 left public in SSLWebServer goes to the areas that use it (the job registries,
+# MySQL's TLS files). The server itself stays. Run: java tools/JavaSplit.java split <jar without org/daemoxcp> <this file>
+class   org.daemoxcp.web.webserver.SSLWebServer
+mode    members
+
+group org.daemoxcp.web.handlers.sql.SqlJobs importJobs exportJobs getSqlImportsDir getSqlExportsDir SQL_IMPORTS_FOLDER SQL_EXPORTS_FOLDER
+doc   The SQL import and export: the folders next to the jar where their files go, and their jobs, which the pages
+doc   follow.
+
+group org.daemoxcp.web.handlers.mysql.MysqlTlsFiles MYSQL_SSL_DIR MYSQL_CLIENT_CERT_DIR MYSQL_CLIENT_CA MYSQL_CLIENT_CERT MYSQL_CLIENT_KEY CERT_VALIDITY_DAYS lePendingProcesses lePendingData
+doc   MySQL's TLS files: the folder of the server's certificates, the panel's client certificate, how long the panel's
+doc   own certificates last, and the Let's Encrypt challenges waiting for their DNS record.
+
+group org.daemoxcp.web.handlers.kafka.KafkaJobRegistry kafkaJobs
+doc   The Kafka jobs that run in the background (a connector deleted, a reset, a cleanup), followed by the pages.

@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+{{HEAD:admins}}
+    <title>{{t:nav.admins}} - {{t:brand.name}}</title>
+</head>
+<body>
+{{LAYOUT:admins}}
+<main id="main" tabindex="-1" class="content container mt-4">
+    <div class="content-container">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <h1 class="h2 mb-0"><i class="fas fa-users-gear me-2" aria-hidden="true"></i>{{t:nav.admins}}</h1>
+            <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addAdminModal">
+                <i class="fas fa-user-plus me-1" aria-hidden="true"></i>{{t:adminsPage.new}}
+            </button>
+        </div>
+        <p class="text-muted">{{t:adminsPage.intro}}</p>
+        <div id="admMsg" role="status" aria-live="polite"></div>
+
+        <div class="card mb-4">
+            <div class="card-header"><h2 class="card-heading"><i class="fas fa-users me-2" aria-hidden="true"></i>{{t:adminsPage.list}}</h2></div>
+            <div class="card-body">
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle table-cards mb-0">
+                        <caption class="visually-hidden">{{t:adminsPage.list}}</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">{{t:adminsPage.username}}</th>
+                                <th scope="col">{{t:adminsPage.role}}</th>
+                                <th scope="col">{{t:adminsPage.email}}</th>
+                                <th scope="col">{{t:adminsPage.passkeys}}</th>
+                                <th scope="col">{{t:adminsPage.lastLogin}}</th>
+                                <th scope="col">{{t:adminsPage.created}}</th>
+                                <th scope="col">{{t:adminsPage.actions}}</th>
+                            </tr>
+                        </thead>
+                        <tbody id="adminsBody">
+                            <tr><td colspan="7" class="text-center text-muted">{{t:common.loading}}</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-header"><h2 class="card-heading"><i class="fas fa-user-shield me-2" aria-hidden="true"></i>{{t:adminsPage.roles}}</h2></div>
+            <div class="card-body">
+                <div class="row g-3 mb-3">{{ROLE_CARDS}}</div>
+{{ROLE_MATRIX}}
+                <p class="small text-muted mt-3 mb-0">{{t:adminsPage.rolesNote}}</p>
+            </div>
+        </div>
+    </div>
+</main>
+
+<div class="modal fade" id="addAdminModal" tabindex="-1" aria-labelledby="addAdminTitle">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title h5" id="addAdminTitle"><i class="fas fa-user-plus me-2" aria-hidden="true"></i>{{t:adminsPage.new}}</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button>
+            </div>
+            <form id="addAdminForm" novalidate>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label" for="newUsername">{{t:adminsPage.username}}</label>
+                        <input type="text" class="form-control" id="newUsername" required {{input:username:off}} aria-describedby="newUsernameHint">
+                        <div class="form-text" id="newUsernameHint">{{t:adminsPage.usernameHint}}</div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="newEmail">{{t:adminsPage.email}}</label>
+                        <input type="text" class="form-control" id="newEmail" required {{input:email:off}} aria-describedby="newEmailHint">
+                        <div class="form-text" id="newEmailHint">{{t:adminsPage.emailHint}}</div>
+                    </div>
+                    <div class="mb-0">
+                        <label class="form-label" for="newRole">{{t:adminsPage.role}}</label>
+                        <select class="form-select" id="newRole">{{ROLE_OPTIONS}}</select>
+                        </div>
+                        <div class="alert alert-danger d-none mt-3 mb-0" id="addAdminError" role="alert"></div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</button>
+                        <button type="submit" class="btn btn-primary"><i class="fas fa-check me-1" aria-hidden="true"></i>{{t:adminsPage.create}}</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="editAdminModal" tabindex="-1" aria-labelledby="editAdminTitle">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title h5" id="editAdminTitle"><i class="fas fa-user-pen me-2" aria-hidden="true"></i>{{t:adminsPage.edit}}</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button>
+                </div>
+                <form id="editAdminForm" novalidate>
+                    <div class="modal-body">
+                        <input type="hidden" id="editAdminId">
+                        <div class="mb-3">
+                            <label class="form-label" for="editUsername">{{t:adminsPage.username}}</label>
+                            <input type="text" class="form-control" id="editUsername" readonly>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label" for="editEmail">{{t:adminsPage.email}}</label>
+                            <input type="text" class="form-control" id="editEmail" {{input:email:off}}>
+                        </div>
+                        <div class="mb-0">
+                            <label class="form-label" for="editRole">{{t:adminsPage.role}}</label>
+                            <select class="form-select" id="editRole">{{ROLE_OPTIONS}}</select>
+                        </div>
+                        <div class="alert alert-danger d-none mt-3 mb-0" id="editAdminError" role="alert"></div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</button>
+                        <button type="submit" class="btn btn-primary"><i class="fas fa-check me-1" aria-hidden="true"></i>{{t:common.save}}</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+{{FOOTER}}
+    <input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
+{{SCRIPTS:admins}}
+</body>
+</html>

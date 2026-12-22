@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+{{HEAD:updates}}
+    <title>{{t:nav.updates}} - {{t:brand.name}}</title>
+</head>
+<body>
+{{LAYOUT:updates}}
+    <main id="main" tabindex="-1" class="content container mt-4">
+        <div class="content-container">
+            <h1 class="h2 mb-3"><i class="fas fa-arrow-up-right-dots me-2" aria-hidden="true"></i>{{t:nav.updates}}</h1>
+            <p class="text-muted">{{t:uc.lead}}</p>
+            <!-- A package job that was interrupted: what the panel completed when it started again, the packages still
+                 unprotected (update-center.js, ucInterruption). -->
+            <div id="ucNotice" hidden></div>
+            <!-- Update the server (UPDATES-LIKE-MAIL.md, stage 5; DaemoxCP Mail's update-center-card.html): one row for each
+                 part, each saying its state in words; ONE button, "Update everything", that runs every step in order,
+                 checked, and stops at the first one that does not go well. The rows' panels open under the row itself. -->
+            <section class="card mb-4 border-primary" id="update-center" aria-labelledby="ucTitle">
+                <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <h2 class="h5 mb-0" id="ucTitle" tabindex="-1"><i class="fas fa-circle-arrow-up me-2" aria-hidden="true"></i>{{t:uc.title}}</h2>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-action="ucLoad"><i class="fas fa-rotate me-1" aria-hidden="true"></i>{{t:uc.reread}}</button>
+                        <button type="button" class="btn btn-sm btn-primary" id="ucSearchButton" data-action="ucSearch"><i class="fas fa-magnifying-glass me-1" aria-hidden="true"></i>{{t:uc.search}}</button>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <p class="small text-muted">{{t:uc.intro}}</p>
+                    <p class="small mb-2" id="ucState" role="status">{{t:uc.reading}}</p>
+                    <!-- The package job in progress, whoever started it: what, and where it stands; meanwhile the buttons wait. -->
+                    <div class="alert alert-info py-2 small mb-2" id="ucRunning" role="status" aria-live="polite" hidden>
+                        <div><i class="fas fa-spinner fa-spin me-1" aria-hidden="true"></i><span id="ucRunningText"></span></div>
+                        <div class="mt-1 fw-semibold" id="ucRunningNow" hidden></div>
+                        <details class="mt-1" id="ucRunningLogBox" hidden>
+                            <summary>{{t:uc.runningLog}}</summary>
+                            <pre id="ucRunningLog" class="bg-dark text-light p-2 mt-2 mb-0 small mh-320 overflow-auto pre-wrap"></pre>
+                        </details>
+                    </div>
+                    <div id="ucOutcome" role="status" aria-live="polite"></div>
+                    <details class="mb-2" id="uc-log-box" hidden>
+                        <summary class="small">{{t:uc.showLog}}</summary>
+                        <pre id="uc-log" class="bg-dark text-light p-2 mt-2 small mh-320 overflow-auto pre-wrap"></pre>
+                    </details>
+                    <ul class="list-group mb-0" id="ucList">
+                        <li class="list-group-item" id="uc-all">
+                            <div class="uc-head"></div>
+                            <div class="uc-detail mt-3" id="uc-all-detail" hidden>
+                                <div id="all-run" role="status" aria-live="polite"></div>
+                                <details class="mt-2" id="all-log-box" hidden>
+                                    <summary class="small">{{t:uc.showLog}}</summary>
+                                    <pre id="all-log" class="bg-dark text-light p-2 mt-2 small mh-420 overflow-auto pre-wrap"></pre>
+                                    <p class="small text-muted mb-0">{{t:uc.logKept}}</p>
+                                </details>
+                            </div>
+                        </li>
+                        <li class="list-group-item" id="uc-os">
+                            <div class="uc-head"></div>
+                            <!-- A newer release: its guide (the checks, the instructions, the check after, the way back). -->
+                            <div class="uc-detail mt-3" id="uc-os-detail" hidden>
+                                <p class="small">{{t:updates.release.intro.html}}</p>
+                                <div class="d-flex flex-wrap gap-2 mb-2">
+                                    <select id="os-target" class="form-select form-select-sm w-auto" aria-label="{{t:updates.release.targetLabel}}">
+                                        <option value="">{{t:updates.release.target}}</option>
+                                    </select>
+                                    <button type="button" class="btn btn-sm btn-outline-primary" data-action="osPreflight"><i class="fas fa-clipboard-check me-1" aria-hidden="true"></i>{{t:updates.release.check}}</button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" data-action="osInstructions"><i class="fas fa-list-ol me-1" aria-hidden="true"></i>{{t:updates.release.instructions}}</button>
+                                    <button type="button" class="btn btn-sm btn-outline-success" data-action="osVerify"><i class="fas fa-clipboard-list me-1" aria-hidden="true"></i>{{t:updates.release.verify}}</button>
+                                    <button type="button" class="btn btn-sm btn-outline-warning" data-action="jumpStatus"><i class="fas fa-forward-step me-1" aria-hidden="true"></i>{{t:updates.release.continue}}</button>
+                                    <button type="button" class="btn btn-sm btn-outline-info" data-action="beShow"><i class="fas fa-life-ring me-1" aria-hidden="true"></i>{{t:updates.release.wayBack}}</button>
+                                </div>
+                                <div id="os-result"><span class="text-muted small">{{t:updates.release.hint}}</span></div>
+                                <!-- The log OUTSIDE os-result: reading the state again redraws that container. -->
+                                <pre id="os-log" class="bg-dark text-light p-2 mt-2 small start-hidden mh-420 overflow-auto pre-wrap"></pre>
+                            </div>
+                        </li>
+                        <!-- The packages in one row; below, collapsed, the list one by one with security and protection. -->
+                        <li class="list-group-item" id="uc-packages">
+                            <div class="uc-head"></div>
+                            <details class="mt-2" id="pk-list">
+                                <summary class="small">{{t:uc.pkList}}</summary>
+                                <div class="mt-2">
+                                    <p class="small text-muted">{{t:pkgs.intro.html}}</p>
+                                    <div id="pk-body" role="status" aria-live="polite"><span class="text-muted">{{t:pkgs.loading}}</span></div>
+                                    <div id="pkg-result" class="mt-2"></div>
+                                    <div class="small text-muted mt-2 mb-2">{{t:uc.lockIntro}}</div>
+                                    <div class="d-flex flex-wrap gap-1">
+                                        <button type="button" class="btn btn-sm btn-outline-success" data-action="pkgLockAll" data-lock="true"><i class="fas fa-lock me-1" aria-hidden="true"></i>{{t:pkgs.bulk.lockAll}}</button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" data-action="pkgLockAll" data-lock="false"><i class="fas fa-lock-open me-1" aria-hidden="true"></i>{{t:pkgs.bulk.unlockAll}}</button>
+                                    </div>
+                                </div>
+                            </details>
+                        </li>
+                        <!-- The PHP versions' jails: each jail's update is a step of "Update everything"; below, collapsed,
+                             each jail with its FreeBSD, its packages, its way back (PHP-JAILS.md stage 6). -->
+                        <li class="list-group-item" id="uc-jails">
+                            <div class="uc-head"></div>
+                            <details class="mt-2" id="jail-list">
+                                <summary class="small">{{t:uc.jailsList}}</summary>
+                                <div class="mt-2">
+                                    <div id="jailUpdList" aria-live="polite"><span class="text-muted">{{t:jailUpd.reading}}</span></div>
+                                    <div id="jailUpdResult" class="mt-2" role="status"></div>
+                                    <pre id="jailUpdLog" class="bg-dark text-light p-2 mt-2 small start-hidden mh-420 overflow-auto pre-wrap"></pre>
+                                </div>
+                            </details>
+                        </li>
+                        <!-- MySQL 8.4, only when the server runs an older MySQL, or its my.cnf has options 8.4 no longer knows. -->
+                        <li class="list-group-item" id="uc-mysql" hidden>
+                            <div class="uc-head"></div>
+                            <div class="uc-detail mt-3" id="uc-mysql-detail" hidden>
+                                <p class="small text-muted">{{t:updates.mysql84.intro.html}}</p>
+                                <div class="d-flex flex-wrap gap-2 mb-2">
+                                    <button type="button" class="btn btn-sm btn-outline-primary" data-action="my84Preflight"><i class="fas fa-clipboard-check me-1" aria-hidden="true"></i>{{t:updates.mysql84.check}}</button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" data-action="my84Backups"><i class="fas fa-box-archive me-1" aria-hidden="true"></i>{{t:updates.mysql84.backups}}</button>
+                                </div>
+                                <div id="my84-result"><span class="text-muted small">{{t:updates.mysql84.hint}}</span></div>
+                                <pre id="my84-log" class="bg-dark text-light p-2 mt-2 small start-hidden mh-420 overflow-auto pre-wrap"></pre>
+                                <div id="upd-result" class="mt-2" role="status"></div>
+                                <div class="small text-muted mt-3 mb-1"><i class="fas fa-life-ring me-1" aria-hidden="true"></i>{{t:updates.mysql84.backupsTitle}}</div>
+                                <div id="my84-backups"><span class="text-muted small">{{t:updates.mysql84.backupsHint}}</span></div>
+                            </div>
+                        </li>
+                        <li class="list-group-item" id="uc-reboot">
+                            <div class="uc-head"></div>
+                        </li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- The panel's version and the GitHub releases (ReleaseCheck): the last outcome, "Check now", and the daily
+                 check on or off; then the update with one click (PanelUpdate, ONE-CLICK-UPDATE.md stage 2): the button
+                 "Install version X", the steps while it runs, how the last one ended (#relUpdate, drawn by updates.js).
+                 The work part downloads the release, the update program on the server (daemoxcp-web-update) checks its
+                 signature and installs it, as from the server's terminal. -->
+            <section class="card mb-4" id="panelRelease" aria-labelledby="relTitle">
+                <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <h2 class="h5 mb-0" id="relTitle"><i class="fas fa-tag me-2" aria-hidden="true"></i>{{t:rel.title}}</h2>
+                    <button type="button" class="btn btn-sm btn-outline-primary" id="relCheckButton">
+                        <i class="fas fa-magnifying-glass me-1" aria-hidden="true" id="relCheckIcon"></i>{{t:rel.checkNow}}
+                    </button>
+                </div>
+                <div class="card-body">
+                    <p class="mb-2" id="relRunning"></p>
+                    <div id="relOutcome" role="status" aria-live="polite">
+                        <p class="small text-muted mb-2">{{t:rel.reading}}</p>
+                    </div>
+                    <div id="relUpdate" class="mb-3" aria-live="polite"></div>
+                    <p class="small text-muted">{{t:rel.how}}</p>
+                    <div class="form-check form-switch mb-0">
+                        <input class="form-check-input" type="checkbox" role="switch" id="relAuto" aria-describedby="relAutoHint relAutoState" disabled>
+                        <label class="form-check-label" for="relAuto">{{t:rel.auto}}</label>
+                        <small class="d-block text-muted" id="relAutoHint"></small>
+                        <small class="d-block" id="relAutoState" role="status" aria-live="polite"></small>
+                    </div>
+                </div>
+            </section>
+
+            <!-- The package branch (quarterly or latest), at the bottom, as in the mail panel. -->
+            <section class="card mb-4" id="branch" aria-labelledby="branchTitle">
+                <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <h2 class="h5 mb-0" id="branchTitle"><i class="fas fa-code-branch me-2" aria-hidden="true"></i>{{t:updates.branch.title}}</h2>
+                    <button type="button" class="btn btn-sm btn-outline-primary" data-action="branchStatus"><i class="fas fa-rotate me-1" aria-hidden="true"></i>{{t:updates.branch.reload}}</button>
+                </div>
+                <div class="card-body">
+                    <p class="small">{{t:updates.branch.intro.html}}</p>
+                    <div id="branch-body" role="status"><span class="text-muted">{{t:updates.branch.reading}}</span></div>
+                    <div id="branch-preview" class="mt-3"></div>
+                    <div id="branch-result" class="mt-2" role="status"></div>
+                    <pre id="branch-log" class="bg-dark text-light p-2 mt-2 small start-hidden mh-320 overflow-auto pre-wrap"></pre>
+                </div>
+            </section>
+        </div>
+    </main>
+{{FOOTER}}
+    <input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
+{{SCRIPTS:updates:system-api.js,system.js,update-center.js}}
+</body>
+</html>

@@ -1,0 +1,7 @@
+.description-cell { max-width: 200px; }
+.description-text { display: inline-block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+.edit-desc-btn { color: var(--text-muted); margin-left: 5px; padding: 0 .25rem; vertical-align: baseline; }
+.edit-desc-btn:hover { color: #0d6efd; }
+/* How an account connects: the lines to copy wrap on a narrow screen instead of scrolling the dialog sideways (r9). */
+.connect-code { white-space: pre-wrap; overflow-wrap: anywhere; padding: .5rem .75rem; border-radius: .375rem; background-color: var(--table-stripe); }
+.connect-details dd { margin-bottom: .25rem; }

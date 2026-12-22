@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+{{HEAD:cron}}
+    <title>{{t:cronPage.title}}</title>
+</head>
+<body>
+{{LAYOUT:cron}}
+<main id="main" tabindex="-1" class="content container mt-4">
+    <div class="content-container">
+        <h1 class="h2 mb-2"><i class="fas fa-clock me-2" aria-hidden="true"></i>Cron</h1>
+        <p class="text-muted small mb-3" id="cronHour" aria-live="polite"></p>
+        <div class="d-flex flex-wrap gap-2 mb-3">
+            <button type="button" class="btn btn-primary" id="cronNew"><i class="fas fa-plus me-1" aria-hidden="true"></i>{{t:cronPage.newJob}}</button>
+            <button type="button" class="btn btn-outline-secondary" id="cronRefresh"><i class="fas fa-sync-alt me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
+        </div>
+        <div id="cronToMove" class="alert alert-warning py-2 small d-none" role="status"></div>
+        <div id="cronNotice" class="alert alert-success d-none" role="status"></div>
+        <div id="cronError" class="alert alert-danger d-none text-long" role="alert"></div>
+        <div id="cronLoading" class="text-center py-4" role="status">
+            <div class="spinner-border text-primary" aria-hidden="true"></div>
+            <p class="mt-2 mb-0">{{t:cronPage.loading}}</p>
+        </div>
+        <div id="cronUsers"></div>
+
+        <h2 class="h5 mt-4"><i class="fas fa-lock me-2" aria-hidden="true"></i>{{t:cronPage.system}} <span class="text-muted small">{{t:cronPage.readOnly}}</span></h2>
+        <p class="small text-muted">{{t:cronPage.systemHelp}}</p>
+        <div id="cronSystem"></div>
+    </div>
+</main>
+
+    <div class="modal fade" id="cronModal" tabindex="-1" aria-labelledby="cronModalTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title h5" id="cronModalTitle"><i class="fas fa-clock me-2" aria-hidden="true"></i>{{t:cronPage.newJob}}</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3" id="cronUserBlock">
+                        <label for="cronUser" class="form-label">{{t:cronPage.runAs}}</label>
+                        <select class="form-select" id="cronUser" aria-describedby="cronUserHelp"></select>
+                        <div class="form-text" id="cronUserHelp">{{t:cronPage.runAsHelp}}</div>
+                    </div>
+                    <p class="mb-3 d-none" id="cronUserFixed">{{t:dbList.desc.user}} <code id="cronUserName"></code></p>
+                    <fieldset class="mb-3">
+                        <legend class="form-label fs-6 mb-1">{{t:cronPage.when}}</legend>
+                        <div class="row g-2">
+                            <div class="col-sm-6">
+                                <label for="cronFrequency" class="form-label small mb-1">{{t:cronPage.frequency}}</label>
+                                <select class="form-select" id="cronFrequency">
+                                    <option value="minute">{{t:cronPage.freq.minute}}</option>
+                                    <option value="minutes">{{t:cronPage.freq.minutes}}</option>
+                                    <option value="hour">{{t:cronPage.freq.hour}}</option>
+                                    <option value="day">{{t:cronPage.freq.day}}</option>
+                                    <option value="weekdays">{{t:cronPage.freq.weekdays}}</option>
+                                    <option value="month">{{t:cronPage.freq.month}}</option>
+                                    <option value="reboot">{{t:cronPage.freq.reboot}}</option>
+                                    <option value="custom">{{t:cronPage.freq.custom}}</option>
+                                </select>
+                            </div>
+                            <div class="col-sm-6 cron-field" data-per="minutes">
+                                <label for="cronEvery" class="form-label small mb-1">{{t:cronPage.everyMinutes}}</label>
+                                <select class="form-select" id="cronEvery">
+                                    <option>2</option><option>3</option><option>4</option><option selected>5</option><option>6</option>
+                                    <option>10</option><option>12</option><option>15</option><option>20</option><option>30</option>
+                                </select>
+                            </div>
+                            <div class="col-sm-6 cron-field" data-per="hour">
+                                <label for="cronMinute" class="form-label small mb-1">{{t:cronPage.atMinute}}</label>
+                                <input type="number" class="form-control" id="cronMinute" min="0" max="59" value="0" inputmode="numeric">
+                            </div>
+                            <div class="col-sm-6 cron-field" data-per="day weekdays month">
+                                <label for="cronTime" class="form-label small mb-1">{{t:cronPage.atTime}}</label>
+                                <input type="time" class="form-control" id="cronTime" value="03:00" step="60">
+                            </div>
+                            <div class="col-sm-6 cron-field" data-per="month">
+                                <label for="cronDayOfMonth" class="form-label small mb-1">{{t:cronPage.dayOfMonth}}</label>
+                                <input type="number" class="form-control" id="cronDayOfMonth" min="1" max="31" value="1" inputmode="numeric" aria-describedby="cronDayOfMonthHelp">
+                                <div class="form-text" id="cronDayOfMonthHelp">{{t:cronPage.dayOfMonthHelp}}</div>
+                            </div>
+                            <div class="col-12 cron-field" data-per="weekdays">
+                                <span class="form-label small d-block mb-1" id="cronDaysLabel">{{t:cronPage.days}}</span>
+                                <div role="group" aria-labelledby="cronDaysLabel" id="cronDays" class="d-flex flex-wrap gap-3">
+                                    <div class="form-check"><input class="form-check-input" type="checkbox" id="cronDay1" value="1"><label class="form-check-label" for="cronDay1">{{t:cronPage.day.mon}}</label></div>
+                                    <div class="form-check"><input class="form-check-input" type="checkbox" id="cronDay2" value="2"><label class="form-check-label" for="cronDay2">{{t:cronPage.day.tue}}</label></div>
+                                    <div class="form-check"><input class="form-check-input" type="checkbox" id="cronDay3" value="3"><label class="form-check-label" for="cronDay3">{{t:cronPage.day.wed}}</label></div>
+                                    <div class="form-check"><input class="form-check-input" type="checkbox" id="cronDay4" value="4"><label class="form-check-label" for="cronDay4">{{t:cronPage.day.thu}}</label></div>
+                                    <div class="form-check"><input class="form-check-input" type="checkbox" id="cronDay5" value="5"><label class="form-check-label" for="cronDay5">{{t:cronPage.day.fri}}</label></div>
+                                    <div class="form-check"><input class="form-check-input" type="checkbox" id="cronDay6" value="6"><label class="form-check-label" for="cronDay6">{{t:cronPage.day.sat}}</label></div>
+                                    <div class="form-check"><input class="form-check-input" type="checkbox" id="cronDay7" value="7"><label class="form-check-label" for="cronDay7">{{t:cronPage.day.sun}}</label></div>
+                                </div>
+                            </div>
+                            <div class="col-12 cron-field" data-per="custom">
+                                <label for="cronExpression" class="form-label small mb-1">{{t:cronPage.schedule}}</label>
+                                <input type="text" class="form-control cron-code" id="cronExpression" maxlength="120" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="*/10 8-18 * * 1-5" aria-describedby="cronExpressionHelp">
+                                <div class="form-text" id="cronExpressionHelp">{{t:cronPage.scheduleHelp}}</div>
+                            </div>
+                        </div>
+                        <div class="mt-2 small" aria-live="polite">
+                            <div>{{t:cronPage.cronLine}} <code id="cronResult" class="cron-code"></code></div>
+                            <div id="cronExplanation" class="fw-semibold"></div>
+                            <div id="cronUpcoming" class="text-muted"></div>
+                            <div id="cronScheduleWarning" class="text-caution"></div>
+                            <div id="cronScheduleError" class="text-risk"></div>
+                        </div>
+                    </fieldset>
+                    <div class="mb-3">
+                        <label for="cronCommand" class="form-label">{{t:cronPage.command}}</label>
+                        <textarea class="form-control cron-code" id="cronCommand" rows="3" maxlength="900" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="cronCommandHelp"></textarea>
+                        <div class="form-text" id="cronCommandHelp">{{t:cronPage.commandHelp}}</div>
+                        <div id="cronCommandError" class="small text-risk mt-1"></div>
+                        <div id="cronPercent" class="alert alert-warning py-2 mt-2 mb-0 d-none" role="alert">
+                            {{t:cronPage.percentWarning}}
+                            <button type="button" class="btn btn-sm btn-outline-dark ms-1 mt-1" id="cronProtect"><i class="fas fa-wand-magic-sparkles me-1" aria-hidden="true"></i>{{t:cronPage.protectPercent}}</button>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label for="cronDescription" class="form-label">{{t:dbList.col.description}} <span class="text-muted small">{{t:cronPage.descriptionOptional}}</span></label>
+                        <input type="text" class="form-control" id="cronDescription" maxlength="200" placeholder="{{t:cronPage.descriptionPlaceholder}}" aria-describedby="cronDescriptionHelp">
+                        <div class="form-text" id="cronDescriptionHelp">{{t:cronPage.descriptionHelp}}</div>
+                    </div>
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" id="cronErrorsOnly">
+                        <label class="form-check-label" for="cronErrorsOnly">{{t:cronPage.onlyErrors}}</label>
+                    </div>
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" id="cronNoLog">
+                        <label class="form-check-label" for="cronNoLog">{{t:cronPage.noLog}}</label>
+                    </div>
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" role="switch" id="cronActive" checked>
+                        <label class="form-check-label" for="cronActive">{{t:cronPage.active}}</label>
+                    </div>
+                    <div id="cronModalError" class="alert alert-danger mt-3 mb-0 d-none text-long" role="alert"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</button>
+                    <button type="button" class="btn btn-primary" id="cronSave"><i class="fas fa-save me-1" aria-hidden="true"></i>{{t:common.save}}</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="cronVariables" tabindex="-1" aria-labelledby="cronVariablesTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title h5 text-long" id="cronVariablesTitle"><i class="fas fa-sliders me-2" aria-hidden="true"></i>{{t:cronPage.variables}}</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="small">{{t:cronPage.variablesHelp.html}}</p>
+                    <div id="cronVarRows"></div>
+                    <div class="d-flex flex-wrap gap-2 mt-2">
+                        <button type="button" class="btn btn-sm btn-outline-primary" id="cronVarAdd"><i class="fas fa-plus me-1" aria-hidden="true"></i>{{t:cronPage.addVariable}}</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-preset="MAILTO"><i class="fas fa-plus me-1" aria-hidden="true"></i>MAILTO</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-preset="PATH"><i class="fas fa-plus me-1" aria-hidden="true"></i>PATH</button>
+                    </div>
+                    <div id="cronVarOthers" class="small text-muted mt-3 text-long"></div>
+                    <div id="cronVarError" class="alert alert-danger mt-3 mb-0 d-none text-long" role="alert"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</button>
+                    <button type="button" class="btn btn-primary" id="cronVarSave"><i class="fas fa-save me-1" aria-hidden="true"></i>{{t:common.save}}</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="cronText" tabindex="-1" aria-labelledby="cronTextTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title h5 text-long" id="cronTextTitle"><i class="fas fa-file-lines me-2" aria-hidden="true"></i>{{t:cronPage.asText}}</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="small">{{t:cronPage.asTextHelp}}</p>
+                    <label for="cronTextArea" class="visually-hidden">{{t:cronPage.text}}</label>
+                    <textarea class="form-control cron-text" id="cronTextArea" rows="18" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off"></textarea>
+                    <div id="cronTextError" class="alert alert-danger mt-3 mb-0 d-none text-long" role="alert"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</button>
+                    <button type="button" class="btn btn-primary" id="cronTextSave"><i class="fas fa-save me-1" aria-hidden="true"></i>{{t:cronPage.checkInstall}}</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="cronVersions" tabindex="-1" aria-labelledby="cronVersionsTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title h5 text-long" id="cronVersionsTitle"><i class="fas fa-clock-rotate-left me-2" aria-hidden="true"></i>{{t:cronPage.versions}}</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="small">{{t:cronPage.versionsHelp}}</p>
+                    <div id="cronVersionsList"></div>
+                    <div id="cronVersionView" class="d-none mt-3">
+                        <h3 class="h6" id="cronVersionTitle"></h3>
+                        <pre class="cron-output cron-text" id="cronVersionText"></pre>
+                        <div class="mt-2 d-flex flex-wrap gap-2 align-items-center">
+                            <button type="button" class="btn btn-warning" id="cronRestore"><i class="fas fa-undo me-1" aria-hidden="true"></i>{{t:cronPage.restoreVersion}}</button>
+                            <span class="small text-muted">{{t:cronPage.restoreNote}}</span>
+                        </div>
+                    </div>
+                    <div id="cronVersionsError" class="alert alert-danger mt-3 mb-0 d-none text-long" role="alert"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.close}}</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="cronHistory" tabindex="-1" aria-labelledby="cronHistoryTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title h5 text-long" id="cronHistoryTitle"><i class="fas fa-list me-2" aria-hidden="true"></i>{{t:cronPage.history}}</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="small">{{t:cronPage.historyHelp}}</p>
+                    <div id="cronHistoryList"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.close}}</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="cronRun" tabindex="-1" aria-labelledby="cronRunTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title h5" id="cronRunTitle"><i class="fas fa-play me-2" aria-hidden="true"></i>{{t:cronPage.runNow}}</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="mb-1">{{t:cronPage.runAsUser}} <code id="cronRunUser"></code>:</p>
+                    <pre class="cron-output cron-text mb-2" id="cronRunCommand"></pre>
+                    <p class="small text-muted" id="cronRunNote">{{t:cronPage.runHelp}}</p>
+                    <div id="cronRunState" class="mb-2" role="status" aria-live="polite"></div>
+                    <pre class="cron-output cron-text d-none" id="cronRunOutput" tabindex="0" aria-label="{{t:cronPage.output}}"></pre>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal" id="cronRunClose"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</button>
+                    <button type="button" class="btn btn-danger d-none" id="cronStop"><i class="fas fa-stop me-1" aria-hidden="true"></i>{{t:cronPage.stop}}</button>
+                    <button type="button" class="btn btn-primary" id="cronRunGo"><i class="fas fa-play me-1" aria-hidden="true"></i>{{t:cronPage.runConfirm}}</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="cronDelete" tabindex="-1" aria-labelledby="cronDeleteTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title h5" id="cronDeleteTitle"><i class="fas fa-trash me-2" aria-hidden="true"></i>{{t:cronPage.deleteTitle}}</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="mb-1" id="cronDeleteDescription"></p>
+                    <pre class="cron-output cron-text" id="cronDeleteLine"></pre>
+                    <p class="small text-muted mb-0">{{t:cronPage.deleteNote}}</p>
+                    <div id="cronDeleteError" class="alert alert-danger mt-3 mb-0 d-none text-long" role="alert"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</button>
+                    <button type="button" class="btn btn-danger" id="cronDeleteGo"><i class="fas fa-trash me-1" aria-hidden="true"></i>{{t:common.delete}}</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+{{FOOTER}}
+<input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
+{{SCRIPTS:cron}}
+</body>
+</html>

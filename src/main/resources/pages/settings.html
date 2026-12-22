@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+{{HEAD:settings}}
+    <title>{{t:nav.settings}} - {{t:brand.name}}</title>
+</head>
+<body>
+{{LAYOUT:settings}}
+    <main id="main" tabindex="-1" class="content container mt-4">
+        <div class="content-container">
+            <h1 class="h2 mb-2"><i class="fas fa-gear me-2" aria-hidden="true"></i>{{t:nav.settings}}</h1>
+            <p class="text-muted">{{t:settingsPage.intro}}</p>
+            <h2 class="h3 mt-4"><i class="fas fa-envelope-open-text me-2" aria-hidden="true"></i>{{t:serverPage.report.title}}</h2>
+            <div class="card mb-4">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <span class="small">{{t:serverPage.report.intro.html}}</span>
+                    <div class="text-nowrap">
+                        <button class="btn btn-sm btn-outline-primary" data-action="reportLoad"><i class="fas fa-rotate me-1" aria-hidden="true"></i>{{t:serverPage.report.read}}</button>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div id="report-result"><span class="text-muted">{{t:serverPage.report.hint}}</span></div>
+                    <pre id="report-log" class="bg-dark text-light p-2 mt-2 small start-hidden mh-420 overflow-auto pre-wrap"></pre>
+                </div>
+            </div>
+
+            <h2 class="h3 mt-4"><i class="fas fa-user-shield me-2" aria-hidden="true"></i>{{t:serverPage.proxy.title}}</h2>
+            <div class="card mb-4">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <span class="small">{{t:serverPage.proxy.intro.html}}</span>
+                    <div class="text-nowrap">
+                        <button class="btn btn-sm btn-outline-primary me-1" data-action="proxyStatus"><i class="fas fa-list me-1" aria-hidden="true"></i>{{t:serverPage.proxy.list}}</button>
+                        <button class="btn btn-sm btn-outline-secondary" data-action="proxyCheck"><i class="fas fa-cloud-arrow-down me-1" aria-hidden="true"></i>{{t:serverPage.proxy.compare}}</button>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <section class="mb-3" aria-labelledby="panel-port-title">
+                        <h3 class="h6" id="panel-port-title"><i class="fas fa-plug me-2" aria-hidden="true"></i>{{t:sysPage.panelPort.title}}</h3>
+                        <p class="small mb-2" id="panel-port-state" role="status" aria-live="polite"></p>
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" role="switch" id="panel-port-cloudflare" aria-describedby="panel-port-hint" disabled>
+                            <label class="form-check-label" for="panel-port-cloudflare">{{t:sysPage.panelPort.switch}}</label>
+                            <small class="d-block text-muted" id="panel-port-hint">{{t:sysPage.panelPort.hint.html}}</small>
+                        </div>
+                    </section>
+                    <hr>
+                    <section class="mb-3" aria-labelledby="http-redirect-title">
+                        <h3 class="h6" id="http-redirect-title"><i class="fas fa-route me-2" aria-hidden="true"></i>{{t:sysPage.http.title}}</h3>
+                        <p class="small mb-2" id="http-redirect-state" role="status" aria-live="polite"></p>
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" role="switch" id="http-redirect" aria-describedby="http-redirect-hint" disabled>
+                            <label class="form-check-label" for="http-redirect">{{t:sysPage.http.switch}}</label>
+                            <small class="d-block text-muted" id="http-redirect-hint">{{t:sysPage.http.hint.html}}</small>
+                        </div>
+                    </section>
+                    <hr>
+                    <div id="proxy-result"><span class="text-muted">{{t:serverPage.proxy.hint.html}}</span></div>
+                </div>
+            </div>
+
+            <h2 class="h3 mt-4" id="addr-title"><i class="fas fa-network-wired me-2" aria-hidden="true"></i>{{t:addr.title}}</h2>
+            <div class="card mb-4" aria-labelledby="addr-title">
+                <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <span class="small">{{t:addr.intro.html}}</span>
+                    <button class="btn btn-sm btn-outline-primary" data-action="addrLoad"><i class="fas fa-rotate me-1" aria-hidden="true"></i>{{t:addr.check}}</button>
+                </div>
+                <div class="card-body">
+                    <div id="addr-state" role="status" aria-live="polite"><span class="text-muted">{{t:addr.loading}}</span></div>
+                    <fieldset class="mb-3">
+                        <legend class="h6">{{t:addr.goal.legend}}</legend>
+                        <div class="btn-group flex-wrap" role="group">
+                            <input type="radio" class="btn-check" name="addr-goal" id="addr-goal-both" value="both" disabled>
+                            <label class="btn btn-outline-primary btn-sm" for="addr-goal-both">{{t:addr.goal.both}}</label>
+                            <input type="radio" class="btn-check" name="addr-goal" id="addr-goal-ipv4" value="ipv4" disabled>
+                            <label class="btn btn-outline-primary btn-sm" for="addr-goal-ipv4">{{t:addr.goal.ipv4}}</label>
+                            <input type="radio" class="btn-check" name="addr-goal" id="addr-goal-ipv6" value="ipv6" disabled>
+                            <label class="btn btn-outline-primary btn-sm" for="addr-goal-ipv6">{{t:addr.goal.ipv6}}</label>
+                        </div>
+                    </fieldset>
+                    <h3 class="h6" id="addr-steps-title"><i class="fas fa-list-ol me-2" aria-hidden="true"></i>{{t:addr.stepsLabel}}</h3>
+                    <ol id="addr-steps" class="list-unstyled mb-2" aria-labelledby="addr-steps-title"></ol>
+                    <div id="addr-result" role="status" aria-live="polite"></div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+{{FOOTER}}
+    <input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
+{{SCRIPTS:settings:system-api.js,system.js}}
+</body>
+</html>

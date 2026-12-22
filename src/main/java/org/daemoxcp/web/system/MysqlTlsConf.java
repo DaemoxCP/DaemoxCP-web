@@ -1,0 +1,214 @@
+package org.daemoxcp.web.system;
+
+import org.daemoxcp.web.util.Shell;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFileAttributes;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.logging.Logger;
+
+/**
+ * MySQL's TLS configuration as the panel writes it (conf.d/panel-ssl.cnf, MysqlTlsActions.configureMysqlSsl), and my.cnf
+ * (MysqlConfigApi), readable by mysqld. mysqld reads its option files as the mysql user: a file of the !includedir it cannot read stops the whole
+ * directive, and MySQL starts with certificates it makes for itself in its data folder, which no client checking the
+ * panel's CA accepts (Debezium, the site users' clients, the mysql client with --ssl-mode=VERIFY_CA).
+ *
+ * Until 05/12/2026 the file was written with Files.writeString: a new one took the panel's umask (077, ChildUmaskTest)
+ * and was root's alone. After "Save" on the MySQL TLS page of a server whose my.cnf held the TLS lines (the
+ * installation's), MySQL's next start dropped the panel's TLS without a word (measured on the VM: "Permission denied"
+ * in MySQL's error log, MySQL_Server_8.4.13_Auto_Generated_Server_Certificate on port 3306).
+ */
+public final class MysqlTlsConf {
+
+    private static final Logger LOGGER = Logger.getLogger(MysqlTlsConf.class.getName());
+
+    /** root's, read by mysqld: only paths and require_secure_transport in it, never a secret (as my.cnf). */
+    public static final String RIGHTS = "rw-r--r--";
+    /** A folder made for it: mysqld goes in to read it. */
+    public static final String FOLDER_RIGHTS = "rwxr-xr-x";
+    static final Duration STATUS = Duration.ofSeconds(15);
+    static final Duration START = Duration.ofMinutes(3);
+
+    private MysqlTlsConf() {}
+
+    /** The file written in one step (AtomicReplace), root's, with RIGHTS; its folders made with FOLDER_RIGHTS if missing. */
+    public static void write(Path file, String text) throws IOException {
+        folder(file.toAbsolutePath().getParent());
+        AtomicReplace.text(file, text, RIGHTS);
+    }
+
+    /** The folder and the ones above it that are missing, each with FOLDER_RIGHTS (Files.createDirectories: the umask's). */
+    static void folder(Path dir) throws IOException {
+        if (dir == null || Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) return;
+        folder(dir.getParent());
+        Files.createDirectory(dir);
+        Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString(FOLDER_RIGHTS));
+    }
+
+    /**
+     * The file as mysqld must find it: root's file without read for mysqld (neither others, nor the group when it is
+     * mysql) given RIGHTS. What was done, or null when nothing; never a link, never a file of another owner.
+     */
+    public static String readable(Path file) throws IOException {
+        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) return null;
+        PosixFileAttributes a = Files.readAttributes(file, PosixFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        if (!"root".equals(a.owner().getName())) return null;   // not the panel's: left as it is
+        Set<PosixFilePermission> p = a.permissions();
+        if (p.contains(PosixFilePermission.OTHERS_READ)) return null;
+        if (p.contains(PosixFilePermission.GROUP_READ) && "mysql".equals(a.group().getName())) return null;
+        // /usr/local/etc/mysql/conf.d is root's: nobody else can put a link there between the look and the change.
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString(RIGHTS));
+        return file + " " + PosixFilePermissions.toString(p) + " -> " + RIGHTS + " (mysqld could not read it)";
+    }
+
+    /** What of TLS the file names in [mysqld], as mysqld reads it: ssl-ca, ssl-cert, ssl-key, ssl-crl, require-secure-transport. */
+    static Map<String, String> settings(String text) {
+        Map<String, String> m = new LinkedHashMap<>();
+        boolean mysqld = false;
+        for (String raw : text.split("\n")) {
+            String l = raw.trim();
+            if (l.startsWith("[")) { mysqld = l.equals("[mysqld]"); continue; }
+            if (!mysqld || l.isEmpty() || l.startsWith("#") || l.startsWith(";")) continue;
+            int eq = l.indexOf('=');
+            if (eq < 0) continue;
+            String k = l.substring(0, eq).trim().replace('_', '-'), v = l.substring(eq + 1).trim();
+            if (List.of("ssl-ca", "ssl-cert", "ssl-key", "ssl-crl", "require-secure-transport").contains(k)) m.put(k, v);
+        }
+        return m;
+    }
+
+    static boolean on(String v) {
+        return v != null && (v.equalsIgnoreCase("ON") || v.equals("1") || v.equalsIgnoreCase("TRUE"));
+    }
+
+    /** The variables of the running server, by the file's names; null for one MySQL has none of. */
+    static Map<String, String> running(Statement st) throws SQLException {
+        Map<String, String> had = new LinkedHashMap<>();
+        try (ResultSet rs = st.executeQuery("SELECT @@GLOBAL.ssl_ca, @@GLOBAL.ssl_cert, @@GLOBAL.ssl_key, @@GLOBAL.ssl_crl, "
+                + "@@GLOBAL.require_secure_transport")) {
+            rs.next();
+            had.put("ssl-ca", rs.getString(1));
+            had.put("ssl-cert", rs.getString(2));
+            had.put("ssl-key", rs.getString(3));
+            had.put("ssl-crl", rs.getString(4));
+            had.put("require-secure-transport", rs.getString(5));
+        }
+        return had;
+    }
+
+    /** The four files of TLS given to the running server (DEFAULT for one not named), not yet loaded. */
+    static void set(Connection c, Map<String, String> files) throws SQLException {
+        for (String name : List.of("ssl-ca", "ssl-cert", "ssl-key", "ssl-crl")) {
+            String variable = name.replace('-', '_');
+            String v = files.get(name);
+            if (v == null || v.isEmpty()) {
+                try (Statement st = c.createStatement()) { st.execute("SET GLOBAL " + variable + " = DEFAULT"); }
+            } else {
+                try (PreparedStatement ps = c.prepareStatement("SET GLOBAL " + variable + " = ?")) {
+                    ps.setString(1, v);
+                    ps.execute();
+                }
+            }
+        }
+    }
+
+    /**
+     * The running server given the TLS the file names when it runs with another (it started when it could not read the
+     * file, or the file was set right after its start): its four files set and ALTER INSTANCE RELOAD TLS, then
+     * require_secure_transport, without a restart: what its next start would do. If MySQL refuses the files, the ones it
+     * had are put back (RELOAD TLS keeps the TLS it had when it fails). What was done, or null when nothing was to do.
+     */
+    static String applyRunning(Connection c, Map<String, String> want) throws SQLException {
+        if (!want.containsKey("ssl-ca") || !want.containsKey("ssl-cert") || !want.containsKey("ssl-key")) return null;
+        try (Statement st = c.createStatement()) {
+            Map<String, String> had = running(st);
+            boolean sameFiles = true;
+            for (String name : List.of("ssl-ca", "ssl-cert", "ssl-key", "ssl-crl")) {
+                String w = want.getOrDefault(name, ""), h = had.get(name) == null ? "" : had.get(name);
+                if (!w.equals(h)) sameFiles = false;
+            }
+            boolean wantSecure = on(want.get("require-secure-transport")), hadSecure = on(had.get("require-secure-transport"));
+            if (sameFiles && wantSecure == hadSecure) return null;
+            List<String> done = new ArrayList<>();
+            if (!sameFiles) {
+                try {
+                    set(c, want);
+                    st.execute("ALTER INSTANCE RELOAD TLS");
+                    done.add("the TLS files of " + want.get("ssl-cert") + " (it had " + had.get("ssl-cert") + ")");
+                } catch (SQLException e) {
+                    try {
+                        set(c, had);
+                        st.execute("ALTER INSTANCE RELOAD TLS");
+                    } catch (SQLException ignored) {
+                        // the TLS it had stays: RELOAD TLS keeps it when it fails
+                    }
+                    return "NOT applied: MySQL refused the TLS files of " + want.get("ssl-cert") + " (" + e.getMessage()
+                            + "), it keeps " + had.get("ssl-cert") + " until its next start";
+                }
+            }
+            if (wantSecure != hadSecure) {
+                st.execute("SET GLOBAL require_secure_transport = " + (wantSecure ? "ON" : "OFF"));
+                done.add("require_secure_transport " + (wantSecure ? "ON" : "OFF"));
+            }
+            return "the running MySQL given " + String.join(" and ", done) + ", without a restart";
+        }
+    }
+
+    /**
+     * At every start (RootPartStart, after MysqlSslDir, before MysqlCrl), as root: my.cnf and the panel's TLS
+     * configuration made readable by mysqld (an enabled MySQL that could not start on my.cnf started), and the running
+     * MySQL given what the TLS file names. Nothing of TLS when the panel has not configured it, or MySQL does not run
+     * (it reads the file at its start).
+     */
+    public static void ensureAtBoot() {
+        try {
+            // my.cnf first: the panel's settings page restored it root's alone until 05/12/2026 (MysqlConfigApi
+            // .restoreMyCnf), and FreeBSD's rc script gives it to mysqld with --defaults-extra-file: mysqld, as mysql,
+            // refuses to start on it ("Failed to open required defaults file", measured on the VM). A MySQL that is
+            // enabled and down is started again now that it can; one that runs read it at its start.
+            Path cnf = MysqlSocket.myCnf();
+            String cnfMade = cnf == null ? null : readable(cnf);
+            if (cnfMade != null) {
+                LOGGER.info("[MysqlTlsConf] DONE: " + cnfMade);
+                if (!Shell.run(STATUS, "service", "mysql-server", "status").success()
+                        && Shell.run(STATUS, "service", "mysql-server", "enabled").success()) {
+                    if (Shell.run(START, "service", "mysql-server", "start").success()
+                            && Shell.run(STATUS, "service", "mysql-server", "status").success())
+                        LOGGER.info("[MysqlTlsConf] DONE: MySQL started, it could not start on " + cnf + " root's alone");
+                    else LOGGER.warning("[MysqlTlsConf] MySQL is enabled and down, and did not start with " + cnf + " readable: see its error log");
+                }
+            }
+            Path conf = MysqlCrl.conf();
+            if (conf == null) return;
+            String made = readable(conf);
+            if (made != null) LOGGER.info("[MysqlTlsConf] DONE: " + made);
+            if (!Shell.run(STATUS, "service", "mysql-server", "status").success()) return;
+            Map<String, String> want = settings(Files.readString(conf, StandardCharsets.UTF_8));
+            try (Connection c = org.daemoxcp.web.db.MysqlLocal.connect("root",
+                    org.daemoxcp.web.security.PanelSecrets.mysqlRootPassword(), "mysql", 5000)) {
+                String r = applyRunning(c, want);
+                if (r == null) return;
+                if (r.startsWith("NOT")) LOGGER.warning("[MysqlTlsConf] " + r);
+                else LOGGER.info("[MysqlTlsConf] DONE: " + r);
+            }
+        } catch (Throwable t) {
+            LOGGER.warning("[MysqlTlsConf] not checked at this start: " + t.getMessage());
+        }
+    }
+}

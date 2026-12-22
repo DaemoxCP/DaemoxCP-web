@@ -1,0 +1,22 @@
+# CLASS-SPLIT.md stage 3c: PhpConfigApi's helpers by what they handle; the two switches stay, their cases are a line or
+# two. Run: java tools/JavaSplit.java split <jar without org/daemoxcp> <this file>
+class   org.daemoxcp.web.handlers.php.PhpConfigApi
+mode    members
+
+group org.daemoxcp.web.handlers.php.PhpIni PHP_INI_PATH readPhpIni getQuickParams validatePhpIniSyntax savePhpIni saveQuickParams performSecurityCheck validateSecuritySettings
+doc   php.ini: read, its quick parameters, checked (syntax and the settings that weaken security) and saved.
+
+group org.daemoxcp.web.handlers.php.PhpFpm PHP_FPM_POOL_PATH PHP_FPM_LOG_PATH getPhpVersion checkPhpFpmRunning getFpmDetailedStatus restartPhpFpm reloadPhpFpm readWwwConf saveWwwConf
+doc   PHP-FPM: the version, whether it runs and its state, restart and reload, and its pool (www.conf) read and saved.
+
+group org.daemoxcp.web.handlers.php.PhpExtensions extJobs MANAGED_EXTS getPhpExtensions getPhpPkgPrefix pkgInstalled getManagedExtensions installPhpExtension ensureExtensionIni
+doc   PHP's extensions: those loaded, those the panel installs with pkg, the installation and its jobs.
+
+group org.daemoxcp.web.handlers.php.PhpOpcache getOpcacheStatus resetOpcache
+doc   OPcache: its state and its reset.
+
+group org.daemoxcp.web.handlers.php.PhpErrorLog PHP_ERROR_LOG_PATH ERROR_LOG_MAX_LINES readErrorLog clearErrorLog
+doc   PHP's error log: its last lines, and emptied.
+
+group org.daemoxcp.web.handlers.php.PhpBackups listBackups restoreBackup
+doc   The copies kept of php.ini and www.conf before each save: listed and restored.

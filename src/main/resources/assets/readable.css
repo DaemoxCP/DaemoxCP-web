@@ -1,0 +1,107 @@
+/*
+ * The panel's colours for text, readable in both themes: every text at least 4.5:1 against what is behind it, 3:1
+ * when large (WCAG 1.4.3, the minimum the template promises). Linked by every page after its own styles, the
+ * sign-in page included, and measured on every page in both themes by tests/contrast-browser-test.js.
+ *
+ * Bootstrap's own colours do not all get there: its info and warning used as text (2.0:1 and 1.6:1 on white), its
+ * pink for code on the tinted boxes, its grey on light grey, white on its info background. And its dark colours
+ * belong to data-bs-theme, which the panel does not use (it has its own data-theme): in the dark theme the texts
+ * Bootstrap paints with its secondary colour (form-text, text-body-secondary) stayed near black on the dark cards.
+ */
+:root {
+    /* Bootstrap's info as a background under white is 2.0:1: this one is 5.6:1. Its pink for code is 3.4:1 to 4.3:1
+       on the tinted boxes; this one is 5.2:1 or more. Grey #5c636a is 4.5:1 on the light grey boxes, #6c757d 4.4:1. */
+    --bs-info-rgb: 11, 114, 133;
+    --bs-code-color: #a61e5d;
+    --text-muted: #5c636a;
+    /* The panel's own red: as a background under white text (5.5:1, #e94560 is 3.8:1), and as text (6.4:1 on white) */
+    --accent-bg: #c42d47;
+    --accent-text: #b81f3b;
+}
+[data-theme="dark"] {
+    /* Bootstrap keeps these for data-bs-theme: without them the secondary text (form-text) is near black, links and
+       code dark on the dark cards */
+    --bs-secondary-color: #adb5bd;
+    --bs-link-color-rgb: 139, 185, 254;
+    --bs-link-hover-color-rgb: 181, 210, 254;
+    /* The same two as Bootstrap's plain values, which its .btn-link reads: without them a button drawn as a link stayed
+       #0d6efd, 2.9:1 on a dark row, #0a58ca under the pointer 2.0:1 (measured 18/12/2026 on the Updates page) */
+    --bs-link-color: #8bb9fe;
+    --bs-link-hover-color: #b5d2fe;
+    --bs-code-color: #f0a6c9;
+    --text-muted: #adb5bd;
+    --accent-text: #ff8fa2;
+}
+/* Text in a colour: the light theme's yellow and green darker, the dark theme's colours lighter. Bootstrap's green
+   #198754 is 4.5:1 on white only, 4.2:1 on the page's grey and on a striped row (measured 19/12/2026, a copy said
+   done on the databases page); #146c43 is 6.4:1 on white, 5.9:1 on the grey, 5.4:1 on
+   a row under the pointer. */
+.text-warning { color: #664d03 !important; }
+.text-success { color: #146c43 !important; }
+[data-theme="dark"] .text-primary { color: #8bb9fe !important; }
+[data-theme="dark"] .text-success { color: #8fd1b0 !important; }
+[data-theme="dark"] .text-danger { color: #f1aeb5 !important; }
+[data-theme="dark"] .text-warning { color: #ffda6a !important; }
+[data-theme="dark"] .text-info { color: #6edff6 !important; }
+[data-theme="dark"] .text-secondary { color: #adb5bd !important; }
+/* Under white text (text-white) on a coloured header, the dark theme's light grey for titles and paragraphs gives way
+   to the white: #e9ecef is 3.8:1 on Bootstrap's red, blue and green, white 4.5:1 */
+[data-theme="dark"] .text-white :is(h1, h2, h3, h4, h5, h6, p, strong, label) { color: inherit; }
+/* On a yellow background the text is black */
+.bg-warning, .badge.bg-warning, .bg-warning :is(strong, b, p, span, small, label, h1, h2, h3, h4, h5, h6, .modal-title, .text-muted):not(.btn, .btn *) { color: #000 !important; }
+/* Bootstrap's info background under dark text (text-dark) stays its own light one: the darker one is for white text */
+.bg-info.text-dark { --bs-info-rgb: 13, 202, 240; }
+/* The outlined buttons: their text darker in the light theme (#0a58ca, #5c636a, #146c43, #b02a37, #055160, #664d03),
+   lighter in the dark one, filled with the same colour on hover and when active; on a dark background (bg-dark) in
+   either theme they take the dark theme's */
+.btn-outline-primary { --bs-btn-color: #0a58ca; --bs-btn-border-color: #0a58ca; --bs-btn-hover-color: #fff; --bs-btn-hover-bg: #0a58ca; --bs-btn-hover-border-color: #0a58ca; --bs-btn-active-color: #fff; --bs-btn-active-bg: #0a58ca; --bs-btn-active-border-color: #0a58ca; --bs-btn-disabled-color: #0a58ca; --bs-btn-disabled-border-color: #0a58ca; }
+.btn-outline-secondary { --bs-btn-color: #5c636a; --bs-btn-border-color: #5c636a; --bs-btn-hover-color: #fff; --bs-btn-hover-bg: #5c636a; --bs-btn-hover-border-color: #5c636a; --bs-btn-active-color: #fff; --bs-btn-active-bg: #5c636a; --bs-btn-active-border-color: #5c636a; --bs-btn-disabled-color: #5c636a; --bs-btn-disabled-border-color: #5c636a; }
+.btn-outline-success { --bs-btn-color: #146c43; --bs-btn-border-color: #146c43; --bs-btn-hover-color: #fff; --bs-btn-hover-bg: #146c43; --bs-btn-hover-border-color: #146c43; --bs-btn-active-color: #fff; --bs-btn-active-bg: #146c43; --bs-btn-active-border-color: #146c43; --bs-btn-disabled-color: #146c43; --bs-btn-disabled-border-color: #146c43; }
+.btn-outline-danger { --bs-btn-color: #b02a37; --bs-btn-border-color: #b02a37; --bs-btn-hover-color: #fff; --bs-btn-hover-bg: #b02a37; --bs-btn-hover-border-color: #b02a37; --bs-btn-active-color: #fff; --bs-btn-active-bg: #b02a37; --bs-btn-active-border-color: #b02a37; --bs-btn-disabled-color: #b02a37; --bs-btn-disabled-border-color: #b02a37; }
+.btn-outline-info { --bs-btn-color: #055160; --bs-btn-border-color: #0b7285; --bs-btn-hover-color: #fff; --bs-btn-hover-bg: #055160; --bs-btn-hover-border-color: #055160; --bs-btn-active-color: #fff; --bs-btn-active-bg: #055160; --bs-btn-active-border-color: #055160; --bs-btn-disabled-color: #055160; --bs-btn-disabled-border-color: #0b7285; }
+.btn-outline-warning { --bs-btn-color: #664d03; --bs-btn-border-color: #997404; --bs-btn-hover-color: #000; --bs-btn-hover-bg: #ffc107; --bs-btn-hover-border-color: #ffc107; --bs-btn-active-color: #000; --bs-btn-active-bg: #ffc107; --bs-btn-active-border-color: #ffc107; --bs-btn-disabled-color: #664d03; --bs-btn-disabled-border-color: #997404; }
+[data-theme="dark"] .btn-outline-primary, .bg-dark .btn-outline-primary { --bs-btn-color: #8bb9fe; --bs-btn-border-color: #8bb9fe; --bs-btn-hover-color: #000; --bs-btn-hover-bg: #8bb9fe; --bs-btn-hover-border-color: #8bb9fe; --bs-btn-active-color: #000; --bs-btn-active-bg: #8bb9fe; --bs-btn-active-border-color: #8bb9fe; --bs-btn-disabled-color: #8bb9fe; --bs-btn-disabled-border-color: #8bb9fe; }
+[data-theme="dark"] .btn-outline-secondary, .bg-dark .btn-outline-secondary { --bs-btn-color: #adb5bd; --bs-btn-border-color: #6c757d; --bs-btn-hover-color: #000; --bs-btn-hover-bg: #adb5bd; --bs-btn-hover-border-color: #adb5bd; --bs-btn-active-color: #000; --bs-btn-active-bg: #adb5bd; --bs-btn-active-border-color: #adb5bd; --bs-btn-disabled-color: #adb5bd; --bs-btn-disabled-border-color: #6c757d; }
+[data-theme="dark"] .btn-outline-success, .bg-dark .btn-outline-success { --bs-btn-color: #8fd1b0; --bs-btn-border-color: #8fd1b0; --bs-btn-hover-color: #000; --bs-btn-hover-bg: #8fd1b0; --bs-btn-hover-border-color: #8fd1b0; --bs-btn-active-color: #000; --bs-btn-active-bg: #8fd1b0; --bs-btn-active-border-color: #8fd1b0; --bs-btn-disabled-color: #8fd1b0; --bs-btn-disabled-border-color: #8fd1b0; }
+[data-theme="dark"] .btn-outline-danger, .bg-dark .btn-outline-danger { --bs-btn-color: #f1aeb5; --bs-btn-border-color: #f1aeb5; --bs-btn-hover-color: #000; --bs-btn-hover-bg: #f1aeb5; --bs-btn-hover-border-color: #f1aeb5; --bs-btn-active-color: #000; --bs-btn-active-bg: #f1aeb5; --bs-btn-active-border-color: #f1aeb5; --bs-btn-disabled-color: #f1aeb5; --bs-btn-disabled-border-color: #f1aeb5; }
+[data-theme="dark"] .btn-outline-info, .bg-dark .btn-outline-info { --bs-btn-color: #6edff6; --bs-btn-border-color: #6edff6; --bs-btn-hover-color: #000; --bs-btn-hover-bg: #6edff6; --bs-btn-hover-border-color: #6edff6; --bs-btn-active-color: #000; --bs-btn-active-bg: #6edff6; --bs-btn-active-border-color: #6edff6; --bs-btn-disabled-color: #6edff6; --bs-btn-disabled-border-color: #6edff6; }
+[data-theme="dark"] .btn-outline-warning, .bg-dark .btn-outline-warning { --bs-btn-color: #ffda6a; --bs-btn-border-color: #ffda6a; --bs-btn-hover-color: #000; --bs-btn-hover-bg: #ffda6a; --bs-btn-hover-border-color: #ffda6a; --bs-btn-active-color: #000; --bs-btn-active-bg: #ffda6a; --bs-btn-active-border-color: #ffda6a; --bs-btn-disabled-color: #ffda6a; --bs-btn-disabled-border-color: #ffda6a; }
+/* The logs' boxes are dark in both themes (log-viewer): the empty log's green takes the dark theme's */
+.log-viewer .text-success { color: #8fd1b0 !important; }
+/*
+ * The code editor (CodeMirror): the colours of its themes that do not reach 4.5:1 on their own background, made to.
+ * Light (its default theme, the file manager): the line numbers on the grey gutter, quotes, the second strings
+ * (regular expressions, templates), rules, errors. Dark: dracula's comments and line numbers (php.ini, www.conf, my.cnf), material-darker's
+ * comments and line numbers (the file manager), #545454 on #212121 (2.1:1), and white on its error's pink (3.1:1).
+ */
+.CodeMirror.cm-s-default .CodeMirror-linenumber { color: #666; }
+.CodeMirror.cm-s-default .cm-quote { color: #007a00; }
+.CodeMirror.cm-s-default .cm-string-2 { color: #b33c00; }
+.CodeMirror.cm-s-default .cm-hr { color: #666; }
+.CodeMirror.cm-s-default .cm-error { color: #d00000; }
+.CodeMirror.cm-s-dracula .CodeMirror-linenumber { color: #a3b8b6; }
+.CodeMirror.cm-s-dracula span.cm-comment { color: #9aa6d1; }
+.CodeMirror.cm-s-material-darker :is(.CodeMirror-gutters, .CodeMirror-linenumber, .CodeMirror-guttermarker-subtle, .cm-comment) { color: #a0a0a0; }
+.CodeMirror.cm-s-material-darker .cm-error { background-color: #c4314b; }
+
+/* A button drawn as a link in the light theme: Bootstrap's blue #0d6efd is 4.5:1 on white only, 4.1:1 on the page's
+   grey and on a striped row (measured 19/12/2026, "How it connects" on the databases page); #0a58ca is 6.4:1 on white,
+   5.9:1 on the grey, #084298 under the pointer 8.6:1. The dark theme keeps its own link colours above. */
+:root:not([data-theme="dark"]) .btn-link {
+    --bs-btn-color: #0a58ca;
+    --bs-btn-hover-color: #084298;
+    --bs-btn-active-color: #084298;
+}
+/* A button drawn as a link on a tinted table row (a vulnerable package's red row on the Updates page): Bootstrap's blue
+   is 4.5:1 on white but 3.4:1 on the red tint (measured 18/12/2026), 3.6:1 to 4.1:1 on the others. This blue is 10:1 or
+   more on every light tint; in the dark theme the rows take the dark link colour above. */
+:root:not([data-theme="dark"]) :is(.table-danger, .table-warning, .table-success, .table-info, .table-primary, .table-secondary) .btn-link {
+    --bs-btn-color: #052c65;
+    --bs-btn-hover-color: #031633;
+    --bs-btn-active-color: #031633;
+}
+/* A link in a notice (.alert-link, Bootstrap's): the notice's own dark colour in the light theme (#664d03 on the warning
+   yellow is 8:1, the plain link blue 4.1:1, measured 20/12/2026 on the Home's sign-in notice). Bootstrap takes that
+   colour from data-bs-theme's light values: in the panel's dark theme it would be dark brown on the dark notice, so
+   there the link has the notice's text colour, readable on its background; bold and underlined, never by colour alone. */
+[data-theme="dark"] .alert .alert-link { color: inherit; }

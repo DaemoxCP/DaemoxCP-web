@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+{{HEAD:database-truncate}}
+    <title>{{t:truncate.title}}</title>
+</head>
+<body>
+    <input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
+
+{{LAYOUT:truncate_db}}
+    <main id="main" tabindex="-1" class="content container-fluid mt-4">
+        <h1 class="h2 mb-4"><i class="fas fa-eraser me-2" aria-hidden="true"></i>{{t:nav.truncateDb}}</h1>
+        <div class="row justify-content-center">
+            <div class="col-lg-8">
+                <!-- Warning Card -->
+                <div class="card mb-4">
+                    <div class="card-header bg-danger text-white">
+                        <h2 class="h5 mb-0"><i class="fas fa-exclamation-triangle me-2" aria-hidden="true"></i>{{t:truncate.heading}}</h2>
+                    </div>
+                    <div class="card-body">
+                        <div class="alert alert-danger">
+                            <i class="fas fa-radiation me-2" aria-hidden="true"></i>
+                            {{t:truncate.warning.html}}
+                        </div>
+
+                        <!-- Database Selection -->
+                        <div class="mb-4">
+                            <label class="form-label" for="databaseSelect"><i class="fas fa-database me-2" aria-hidden="true"></i>{{t:truncate.select}}</label>
+                            <select class="form-select form-select-lg" id="databaseSelect" data-on-change="updateConfirmText">
+                                <option value="">{{t:sqlImport.selectDbOption}}</option>
+                            </select>
+                        </div>
+
+                        <!-- Confirmation Zone -->
+                        <div id="confirmZone" class="danger-zone d-none">
+                            <div class="text-center mb-4">
+                                <i class="fas fa-skull-crossbones danger-icon" aria-hidden="true"></i>
+                                <h3 class="h4 mt-3 text-danger"><i class="fas fa-triangle-exclamation me-2" aria-hidden="true"></i>{{t:truncate.confirmTitle}}</h3>
+                            </div>
+
+                            <div class="mb-4">
+                                <p class="mb-2">{{t:truncate.confirmIntro}}</p>
+                                <div class="confirm-text text-center" id="confirmTextDisplay">
+                                    EMPTY DATABASE ... OF USER ...
+                                </div>
+                            </div>
+
+                            <div class="mb-4">
+                                <label class="form-label" for="confirmInput">{{t:truncate.confirmLabel}}</label>
+                                <input type="text" class="form-control form-control-lg" id="confirmInput"
+                                       placeholder="{{t:truncate.confirmPlaceholder}}"
+                                       data-on-input="checkConfirmation" autocomplete="off" aria-describedby="confirmFeedback">
+                                <div id="confirmFeedback" class="form-text text-muted">
+                                    <i class="fas fa-keyboard me-1" aria-hidden="true"></i>{{t:truncate.confirmHint}}
+                                </div>
+                            </div>
+
+                            <div class="d-grid">
+                                <button id="truncateBtn" class="btn btn-danger btn-lg" data-action="truncateDatabase" disabled>
+                                    <i class="fas fa-trash-alt me-2" aria-hidden="true"></i>{{t:truncate.button}}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Console Output -->
+                <div class="card">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <h2 class="h5 mb-0"><i class="fas fa-terminal me-2" aria-hidden="true"></i>{{t:sqlImport.console}}</h2>
+                        <button class="btn btn-sm btn-outline-secondary" data-action="clearConsole">
+                            <i class="fas fa-eraser me-1" aria-hidden="true"></i>{{t:sqlImport.clear}}
+                        </button>
+                    </div>
+                    <div class="card-body p-0">
+                        <div id="consoleOutput" class="console-output">
+<span class="warning">{{t:truncate.consoleTitle}}</span>
+<span class="warning">{{t:truncate.consoleWarning}}</span>
+<span class="info">{{t:truncate.consoleHint}}</span>
+</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+{{FOOTER}}
+
+<script src="{{ASSET:databases.js}}"></script>
+{{SCRIPTS:database-truncate}}
+</body>
+</html>

@@ -1,0 +1,34 @@
+# r26, 24/11/2026: the JSON keys of the versions and the package branch (SoftwareVersions, PkgBranch, /system_api
+# versions and branch_*, the Home versions table and the branch card), both sides. Together because the versions
+# answer carries the branch, and the two scripts read keys with the same names from both.
+acceso enabled
+aggiornabili upgradable
+avvisi warnings
+comeTorna howBack
+contenuto content
+da from
+a to
+verso to
+fileDopo fileAfter
+impronta fingerprint
+messaggio message
+motivo reason
+piuRecenti newer
+ramo branch
+ruolo role
+tipo type
+nome name
+altro other
+avviso warning
+chiave key
+dettaglio detail
+fonte source
+inEsecuzione running
+installato installed
+letteAlle readAt
+notaRiavvio restartNote
+pacchetto package
+riavvio restart
+servizi services
+versione version
+fresco fresh

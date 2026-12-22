@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+{{HEAD:database-add}}
+    <title>{{t:dbAdd.title}}</title>
+</head>
+<body>
+{{LAYOUT:mysql}}
+<main id="main" tabindex="-1" class="content container mt-4">
+    <div class="content-container">
+        <h1 class="h2 mb-4"><i class="fas fa-plus-circle me-2" aria-hidden="true"></i>{{t:dbAdd.heading}}</h1>
+        <form id="createMySQLForm">
+            <input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
+            <div class="mb-3">
+                <label for="databaseName" class="form-label">{{t:dbAdd.dbName}} <span class="badge bg-secondary ms-1 badge-auto"><i class="fas fa-wand-magic-sparkles me-1" aria-hidden="true"></i>{{t:dbAdd.auto}}</span></label>
+                <div class="input-group">
+                    <input type="text" class="form-control" id="databaseName" name="databaseName" readonly required>
+                    <button class="btn btn-outline-secondary" type="button" data-action="regenerateDbName" title="{{t:dbAdd.regenerate}}" aria-label="{{t:dbAdd.regenerate}}"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
+                </div>
+            </div>
+            <div class="mb-3">
+                <label for="username" class="form-label">{{t:dbAdd.username}} <span class="badge bg-secondary ms-1 badge-auto"><i class="fas fa-wand-magic-sparkles me-1" aria-hidden="true"></i>{{t:dbAdd.auto}}</span></label>
+                <div class="input-group">
+                    <input type="text" class="form-control" id="username" name="username" readonly required>
+                    <button class="btn btn-outline-secondary" type="button" data-action="regenerateUsername" title="{{t:dbAdd.regenerate}}" aria-label="{{t:dbAdd.regenerate}}"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
+                </div>
+            </div>
+            <div class="mb-3">
+                <label for="password" class="form-label">{{t:dbList.col.password}}</label>
+                <div class="input-group">
+                    <input type="text" class="form-control" id="password" name="password" required>
+                    <button class="btn btn-outline-secondary" type="button" id="generatePassword"><i class="fas fa-wand-magic-sparkles me-1" aria-hidden="true"></i>{{t:dbAdd.generate}}</button>
+                </div>
+            </div>
+            <div class="mb-3">
+                <label for="description" class="form-label">{{t:dbAdd.description}}</label>
+                <input type="text" class="form-control" id="description" name="description" maxlength="255" pattern="[a-zA-Z0-9.,!?\(\)_:\/\-]([a-zA-Z0-9 .,!?\(\)_:\/\-]{0,253}[a-zA-Z0-9.,!?\(\)_:\/\-])?" placeholder="{{t:dbAdd.descriptionPlaceholder}}" aria-describedby="descriptionHelp">
+                <small class="text-muted" id="descriptionHelp">{{t:dbAdd.descriptionHelp}}</small>
+            </div>
+            <div class="mb-3">
+                <label for="site" class="form-label">{{t:dbAdd.site.label}}</label>
+                <select class="form-select" id="site" name="site" aria-describedby="siteHelp"><option value="">{{t:dbSite.none}}</option></select>
+                <small class="text-muted" id="siteHelp">{{t:dbAdd.site.help}}</small>
+            </div>
+            <fieldset class="mb-3">
+                <legend class="form-label fs-6">{{t:dbAdd.where.legend}}</legend>
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="where" id="whereLocal" value="local" checked aria-describedby="whereHelp">
+                    <label class="form-check-label" for="whereLocal">{{t:dbAdd.where.local}}</label>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="where" id="whereOpen" value="open" aria-describedby="whereHelp">
+                    <label class="form-check-label" for="whereOpen">{{t:dbAdd.where.open}}</label>
+                </div>
+                <small id="whereHelp" class="text-muted">{{t:dbAdd.where.help}}</small>
+            </fieldset>
+            <div class="mt-4">
+                <button type="submit" class="btn btn-primary"><i class="fas fa-plus me-1" aria-hidden="true"></i>{{t:dbAdd.submit}}</button>
+                <a href="/list_mysql_user_db" class="btn btn-danger ms-2"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</a>
+            </div>
+        </form>
+    </div>
+</main>
+
+{{FOOTER}}
+<script src="{{ASSET:databases.js}}"></script>
+{{SCRIPTS:database-add}}
+</body>
+</html>

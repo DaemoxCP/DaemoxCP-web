@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+{{HEAD:sql-import}}
+    <title>{{t:sqlImport.title}}</title>
+</head>
+<body>
+    <input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
+
+{{LAYOUT:sql_import}}
+    <main id="main" tabindex="-1" class="content container-fluid mt-4">
+        <h1 class="h2 mb-4"><i class="fas fa-file-import me-2" aria-hidden="true"></i>{{t:nav.sqlImport}}</h1>
+        <div class="row">
+            <!-- Left Panel: File Selection -->
+            <div class="col-lg-5 mb-4">
+                <div class="card">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <h2 class="h5 mb-0"><i class="fas fa-file-code me-2" aria-hidden="true"></i>{{t:sqlImport.files}}</h2>
+                        <button class="btn btn-sm btn-outline-primary" data-action="loadFiles" aria-label="{{t:common.refresh}}">
+                            <i class="fas fa-sync-alt" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                    <div class="card-body">
+                        <div class="alert alert-info mb-3">
+                            <i class="fas fa-info-circle me-2" aria-hidden="true"></i>
+                            {{t:sqlImport.placeFiles}} <code id="sqlDir">./sql_imports/</code>
+                        </div>
+                        <div id="filesList" class="row g-3">
+                            <div class="no-files">
+                                <i class="fas fa-folder-open fa-3x mb-3" aria-hidden="true"></i>
+                                <p>{{t:sqlImport.loadingFiles}}</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Database Selection -->
+                <div class="card mt-4">
+                    <div class="card-header">
+                        <h2 class="h5 mb-0"><i class="fas fa-database me-2" aria-hidden="true"></i>{{t:sqlImport.target}}</h2>
+                    </div>
+                    <div class="card-body">
+                        <div class="mb-3">
+                            <label class="form-label" for="databaseSelect">{{t:sqlImport.selectDb}}</label>
+                            <select id="databaseSelect" class="form-select">
+                                <option value="">{{t:sqlImport.selectDbOption}}</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Import Button -->
+                <div class="d-grid mt-4">
+                    <button id="btnStartImport" class="btn btn-primary btn-lg" data-action="startImport" disabled>
+                        <i class="fas fa-play me-2" aria-hidden="true"></i>{{t:sqlImport.start}}
+                    </button>
+                </div>
+            </div>
+
+            <!-- Right Panel: Progress & Console -->
+            <div class="col-lg-7">
+                <!-- Import Status -->
+                <div id="importStatus" class="import-status d-none">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h2 class="h5 mb-0"><i class="fas fa-tasks me-2" aria-hidden="true"></i>{{t:sqlImport.status}}</h2>
+                        <span id="statusBadge" class="badge bg-primary">{{t:sqlImport.waiting}}</span>
+                    </div>
+
+                    <!-- Progress Bar -->
+                    <div class="progress mb-3 import-progress">
+                        <div id="progressBar" class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar">0%</div>
+                    </div>
+
+                    <!-- Stats Grid -->
+                    <div class="stats-grid mb-3">
+                        <div class="stat-item">
+                            <div class="stat-value" id="statProcessed">0 B</div>
+                            <div class="stat-label">{{t:sqlImport.processed}}</div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-value" id="statTotal">0 B</div>
+                            <div class="stat-label">{{t:sqlImport.total}}</div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-value" id="statSpeed">0 B/s</div>
+                            <div class="stat-label">{{t:sqlImport.speed}}</div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-value" id="statEta">--</div>
+                            <div class="stat-label">{{t:sqlImport.remaining}}</div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-value" id="statElapsed">0s</div>
+                            <div class="stat-label">{{t:sqlImport.elapsed}}</div>
+                        </div>
+                    </div>
+
+                    <!-- Cancel Button -->
+                    <div class="text-end">
+                        <button id="btnCancelImport" class="btn btn-danger" data-action="cancelImport">
+                            <i class="fas fa-stop me-2" aria-hidden="true"></i>{{t:sqlImport.cancel}}
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Console Output -->
+                <div class="card">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <h2 class="h5 mb-0"><i class="fas fa-terminal me-2" aria-hidden="true"></i>{{t:sqlImport.console}}</h2>
+                        <button class="btn btn-sm btn-outline-secondary" data-action="clearConsole">
+                            <i class="fas fa-eraser me-1" aria-hidden="true"></i>{{t:sqlImport.clear}}
+                        </button>
+                    </div>
+                    <div class="card-body p-0">
+                        <div id="consoleOutput" class="console-output">
+<span class="info">{{t:sqlImport.consoleTitle}}</span>
+<span class="info">{{t:sqlImport.consoleHint}}</span>
+<span class="info">{{t:sqlImport.consoleDir}}</span>
+</div>
+                    </div>
+                </div>
+
+                <!-- Job History -->
+                <div class="card mt-4">
+                    <div class="card-header">
+                        <h2 class="h5 mb-0"><i class="fas fa-history me-2" aria-hidden="true"></i>{{t:sqlImport.history}}</h2>
+                    </div>
+                    <div class="card-body">
+                        <div id="jobHistory" class="table-responsive">
+                            <table class="table table-cards table-sm">
+                                <caption class="visually-hidden">{{t:sqlImport.history}}</caption>
+                                <thead>
+                                    <tr>
+                                        <th scope="col">{{t:vhosts.diag.file}}</th>
+                                        <th scope="col">{{t:dbList.col.database}}</th>
+                                        <th scope="col">{{t:vhosts.diag.status}}</th>
+                                        <th scope="col">{{t:sqlImport.duration}}</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="jobHistoryBody">
+                                    <tr><td colspan="4" class="text-center text-muted">{{t:sqlImport.noRecent}}</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+<script src="{{ASSET:databases.js}}"></script>
+{{SCRIPTS:sql-import}}
+{{FOOTER}}
+</body>
+</html>

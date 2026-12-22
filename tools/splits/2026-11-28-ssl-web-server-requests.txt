@@ -1,0 +1,15 @@
+# CLASS-SPLIT.md stage 3d, second part: the request helpers out of SSLWebServer, to small classes of their own in the
+# same package. Run: java tools/JavaSplit.java split <jar without org/daemoxcp> <this file>
+class   org.daemoxcp.web.webserver.SSLWebServer
+mode    members
+
+group org.daemoxcp.web.webserver.RequestOrigin getUserAgent tcpPeer getRealIpAddress cleanIp
+doc   Who sent a request: the address that really connected, the visitor's address when it came through Cloudflare
+doc   (only from Cloudflare's addresses), and the browser's user agent.
+
+group org.daemoxcp.web.webserver.HostCheck check_host hostAllowed hostName literalIp localAddresses localAddressesRead WILDCARD_HOSTS isWildcardHost
+doc   The Host header of a request: the panel answers only for its own name or one of this machine's addresses.
+
+group org.daemoxcp.web.webserver.Responses STRICT_CSP addSecurityHeaders jsonError
+doc   What every answer of the panel carries: the security headers with the strict policy, and the JSON of an error in
+doc   the requester's language.

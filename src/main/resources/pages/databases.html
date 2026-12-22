@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+{{HEAD:databases}}
+    <title>{{t:dbList.title}}</title>
+</head>
+<body>
+{{LAYOUT:mysql}}
+<main id="main" tabindex="-1" class="content container mt-4">
+    <div class="content-container">
+        <h1 class="h2 mb-4"><i class="fas fa-database me-2" aria-hidden="true"></i>{{t:dbList.heading}}</h1>
+        <div class="mb-4"><a href="/add_mysql_user_db" class="btn btn-primary"><i class="fas fa-plus me-1" aria-hidden="true"></i> {{t:dbList.create}}</a></div>
+        <div id="handNotice" class="alert alert-warning text-long" hidden>
+            <i class="fas fa-triangle-exclamation me-1" aria-hidden="true"></i><span id="handNoticeText"></span>
+            <a href="/mysql_ssl#hand-accounts" class="alert-link ms-1"><i class="fas fa-lock me-1" aria-hidden="true"></i>{{t:dbList.connect.toSsl}}</a>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-cards table-hover">
+                <caption class="visually-hidden">{{t:dbList.heading}}</caption>
+                <thead class="table-light"><tr><th scope="col">{{t:dbList.col.description}}</th><th scope="col">{{t:dbList.col.database}}</th><th scope="col">{{t:dbList.col.user}}</th><th scope="col">{{t:dbList.col.site}}</th><th scope="col">{{t:dbList.col.access}}</th><th scope="col">{{t:dbList.col.cert}}</th><th scope="col">{{t:common.actions}}</th></tr></thead>
+                <tbody id="mysqlUsersTable"></tbody>
+            </table>
+        </div>
+    </div>
+</main>
+
+<!-- Deletion of database and user: the server checks the confirmation -->
+<div class="modal fade" id="deleteModal" tabindex="-1" aria-labelledby="deleteModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title h5 text-long me-2" id="deleteModalTitle"><i class="fas fa-trash me-2" aria-hidden="true"></i>{{t:common.delete}} <span id="databaseToDelete"></span></h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button>
+            </div>
+            <div class="modal-body">
+                <div id="dbLoading" class="text-center py-3" role="status">
+                    <div class="spinner-border text-danger" aria-hidden="true"></div>
+                    <p class="mt-2 mb-0">{{t:dbList.del.checking}}</p>
+                </div>
+                <div id="dbPreview" class="d-none">
+                    <h3 class="h6 text-risk"><i class="fas fa-minus-circle me-1" aria-hidden="true"></i>{{t:dbList.del.removed}}</h3>
+                    <ul class="mb-3">
+                        <li id="dbItemDatabase" class="text-long"></li>
+                        <li id="dbItemUser" class="text-long"></li>
+                    </ul>
+                    <div id="dbOthers" class="alert alert-warning d-none text-long" role="alert"></div>
+                    <div class="form-check mb-3" id="dbCopyBlock">
+                        <input class="form-check-input" type="checkbox" id="dbCopy" checked>
+                        <label class="form-check-label" for="dbCopy">{{t:dbList.del.backupFirst}}</label>
+                    </div>
+                    <div class="mb-3">
+                        <label for="dbTyped" class="form-label">{{t:dbList.del.typeName}} <code id="dbNameToType" class="text-long"></code></label>
+                        <input type="text" class="form-control" id="dbTyped" maxlength="64" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+                    </div>
+                    <div class="alert alert-info d-none mb-3" id="dbPasskeyBlock">
+                        <i class="fas fa-fingerprint me-2" aria-hidden="true"></i>{{t:dbList.del.passkey}}
+                    </div>
+                    <p class="small text-muted mb-0" id="dbExpiry" aria-live="polite"></p>
+                </div>
+                <div id="dbError" class="alert alert-danger d-none mt-3 mb-0 text-long" role="alert"></div>
+                <div id="dbResult" class="d-none text-long" role="status" aria-live="polite"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal" id="dbClose"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</button>
+                <button type="button" class="btn btn-danger" id="confirmDelete" disabled><i class="fas fa-trash me-1" aria-hidden="true"></i><span id="dbButton">{{t:dbList.del.confirm}}</span></button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Edit Description Modal -->
+<div class="modal fade" id="editDescModal" tabindex="-1" aria-labelledby="editDescModalTitle">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white"><h2 class="modal-title h5" id="editDescModalTitle"><i class="fas fa-edit me-2" aria-hidden="true"></i>{{t:dbList.desc.title}}</h2><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button></div>
+            <div class="modal-body">
+                <p class="text-muted mb-2">{{t:dbList.desc.database}} <strong id="editDescDb"></strong> | {{t:dbList.desc.user}} <strong id="editDescUser"></strong></p>
+                <div class="mb-3">
+                    <label for="newDescription" class="form-label">{{t:dbList.desc.new}}</label>
+                    <input type="text" class="form-control" id="newDescription" maxlength="255" pattern="[a-zA-Z0-9.,!?\(\)_:\/\-]([a-zA-Z0-9 .,!?\(\)_:\/\-]{0,253}[a-zA-Z0-9.,!?\(\)_:\/\-])?" placeholder="{{t:dbList.desc.placeholder}}" aria-describedby="newDescriptionHelp">
+                    <small class="text-muted" id="newDescriptionHelp">{{t:dbAdd.descriptionHelp}}</small>
+                </div>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</button><button type="button" class="btn btn-primary" id="confirmEditDesc"><i class="fas fa-save me-1" aria-hidden="true"></i>{{t:common.save}}</button></div>
+        </div>
+    </div>
+</div>
+
+<!-- How an account connects (MYSQL-ACCOUNT-CERTS.md 3.6): its certificate's state, and for a site's account the files and the lines -->
+<div class="modal fade" id="connectModal" tabindex="-1" aria-labelledby="connectModalTitle">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header"><h2 class="modal-title h5 text-long me-2" id="connectModalTitle"><i class="fas fa-plug me-2" aria-hidden="true"></i><span id="connectTitle"></span></h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button></div>
+            <div class="modal-body">
+                <h3 class="h6"><i class="fas fa-certificate me-2" aria-hidden="true"></i>{{t:dbList.connect.state}}</h3>
+                <p class="text-long" id="connectState"></p>
+                <div id="connectSite" class="d-none">
+                    <h3 class="h6"><i class="fas fa-circle-info me-2" aria-hidden="true"></i>{{t:dbList.connect.details}}</h3>
+                    <dl class="row small connect-details mb-2">
+                        <dt class="col-sm-4">{{t:dbList.connect.host}}</dt><dd class="col-sm-8"><code id="connectHost"></code></dd>
+                        <dt class="col-sm-4">{{t:dbList.connect.port}}</dt><dd class="col-sm-8"><code id="connectPort"></code></dd>
+                        <dt class="col-sm-4">{{t:dbList.connect.user}}</dt><dd class="col-sm-8"><code class="text-long" id="connectUser"></code></dd>
+                        <dt class="col-sm-4">{{t:dbList.connect.database}}</dt><dd class="col-sm-8"><code class="text-long" id="connectDatabase"></code></dd>
+                        <dt class="col-sm-4">{{t:dbList.connect.certFile}}</dt><dd class="col-sm-8"><code class="text-long" id="connectCertFile"></code></dd>
+                        <dt class="col-sm-4">{{t:dbList.connect.caFile}}</dt><dd class="col-sm-8"><code class="text-long" id="connectCaFile"></code></dd>
+                    </dl>
+                    <p class="small text-muted">{{t:dbList.connect.files}}</p>
+                    <h3 class="h6"><i class="fas fa-code me-2" aria-hidden="true"></i>{{t:dbList.connect.code}}</h3>
+                    <p class="small text-muted">{{t:dbList.connect.password}}</p>
+                    <div id="connectCode"></div>
+                </div>
+                <div id="connectNoSite" class="d-none">
+                    <p class="text-long" id="connectNoSiteText"></p>
+                    <a class="btn btn-outline-primary" href="/mysql_ssl"><i class="fas fa-lock me-1" aria-hidden="true"></i>{{t:dbList.connect.toSsl}}</a>
+                </div>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.close}}</button></div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="siteModal" tabindex="-1" aria-labelledby="siteModalTitle">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white"><h2 class="modal-title h5" id="siteModalTitle"><i class="fas fa-sitemap me-2" aria-hidden="true"></i>{{t:dbList.site.title}}</h2><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button></div>
+            <div class="modal-body">
+                <p class="text-muted mb-2">{{t:dbList.desc.database}} <strong id="siteDb"></strong> | {{t:dbList.desc.user}} <strong id="siteUser"></strong></p>
+                <div class="mb-3">
+                    <label for="newSite" class="form-label">{{t:dbAdd.site.label}}</label>
+                    <select class="form-select" id="newSite" aria-describedby="newSiteHelp"><option value="">{{t:dbSite.none}}</option></select>
+                    <small class="text-muted" id="newSiteHelp">{{t:dbList.site.help}}</small>
+                </div>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</button><button type="button" class="btn btn-primary" id="confirmSite"><i class="fas fa-save me-1" aria-hidden="true"></i>{{t:common.save}}</button></div>
+        </div>
+    </div>
+</div>
+
+{{FOOTER}}
+<input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
+<script src="{{ASSET:databases.js}}"></script>
+{{SCRIPTS:databases}}
+</body>
+</html>

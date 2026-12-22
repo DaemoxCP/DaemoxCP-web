@@ -1,0 +1,5 @@
+# r26, 25/11/2026: the keys of the catalog JSON (SystemStatus.dateCatalog), read only by the Java (catalogNote, the
+# periodic report) and its test: "eta" (età) and "data" (the date, not data). tools/JsonKeys.java, limited to the
+# catalog lines: the "eta" of the SQL import job is the English ETA and stays.
+eta age
+data date

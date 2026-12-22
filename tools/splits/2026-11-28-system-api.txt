@@ -1,0 +1,34 @@
+# CLASS-SPLIT.md stage 3b: SystemApi's 64 actions by group. Run: java tools/JavaSplit.java split <jar> <this file>
+class   org.daemoxcp.web.handlers.system.SystemApi
+method  handle
+answer  resp
+call    SystemCall
+action  SystemAction
+
+group org.daemoxcp.web.handlers.system.SystemPackages packages_status packages_overview packages_lock remove_leftover updates_status package_preflight package_update maintenance_preview maintenance_run updates_apply update_job_status versions
+doc   The packages: their state and overview, their locks, the leftovers, the updates (one package guided, the
+doc   maintenance, all of them) with their jobs; and the software's versions the Home shows.
+
+group org.daemoxcp.web.handlers.system.SystemMysql84 mycnf_validate mycnf_fix_84 mysql84_preflight mysql84_backups mysql84_upgrade mysql84_rollback mysql84_backup_delete
+doc   MySQL's move from 8.0 to 8.4: my.cnf checked and fixed, the checks before, the backups, the upgrade and the way
+doc   back.
+
+group org.daemoxcp.web.handlers.system.SystemBranch branch_status branch_preview branch_change
+doc   The packages' branch (quarterly or latest): its state, what a change would bring, the change.
+
+group org.daemoxcp.web.handlers.system.SystemRelease panel_release panel_release_check panel_release_auto
+doc   The panel's own release: the version running, the newest one published, the daily check.
+
+group org.daemoxcp.web.handlers.system.SystemReport report_status report_save report_password_clear report_test report_preview report_send
+doc   The periodic report by email: its settings, the SMTP password, a test of the server, a preview, a report sent now.
+
+group org.daemoxcp.web.handlers.system.SystemFreebsd system_summary os_versions os_instructions os_verify os_preflight os_patch_preview os_patch os_prepare jump_status jump_libraries jump_continue be_list be_delete
+doc   FreeBSD itself: the system's summary, its patches, the move to a new release (the checks, the preparation, the
+doc   steps, the continuation after the reboot, the libraries removed) and the boot environments, the way back.
+
+group org.daemoxcp.web.handlers.system.SystemServer reboot_preview reboot_now reboot_cancel rc_status rc_preview rc_install rc_remove_preview rc_remove f2b_status f2b_preview f2b_install
+doc   The machine the panel runs on: its restart, the panel's automatic start (rc.d), fail2ban.
+
+group org.daemoxcp.web.handlers.system.SystemNetwork proxy_status proxy_check proxy_accept panel_port_from http_redirect_status http_redirect addresses_status addresses_step ip_family
+doc   The network: the trusted proxy (Cloudflare's lists), whom the panel's port answers, port 80, the server's addresses
+doc   and the family the sites and the panel use.

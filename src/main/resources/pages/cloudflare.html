@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+{{HEAD:cloudflare}}
+    <title>{{t:cf.title}}</title>
+</head>
+<body>
+{{LAYOUT:cloudflare}}
+<main id="main" tabindex="-1" class="content container mt-4">
+    <div class="content-container">
+        <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+            <h1 class="h2 mb-0"><i class="fas fa-cloud me-2 cloudflare-icon" aria-hidden="true"></i>Cloudflare</h1>
+            <button class="btn btn-outline-secondary btn-sm" data-action="cfLoad"><i class="fas fa-sync" aria-hidden="true"></i> {{t:cf.reload}}</button>
+        </div>
+        <p class="text-muted">
+            {{t:cf.intro.html}}
+        </p>
+
+        <input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
+
+        <!-- Add/edit form -->
+        <div class="card mb-4">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h2 class="card-heading"><i class="fas fa-plus-circle me-2" aria-hidden="true"></i><span id="cfFormTitle">{{t:cf.addAccount}}</span></h2>
+                <button class="btn btn-sm btn-outline-secondary" id="cfCancelEdit" hidden data-action="cfResetForm"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:cf.cancelEdit}}</button>
+            </div>
+            <div class="card-body">
+                <input type="hidden" id="cfEditingId" value="0">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label" for="cfLabel">{{t:cf.label}} <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">{{t:common.required}}</span></label>
+                        <input type="text" class="form-control" id="cfLabel" required maxlength="60"
+                               pattern="[A-Za-z0-9](?:[A-Za-z0-9._\-]| (?=[A-Za-z0-9._\-])){0,59}" autocomplete="off" autocapitalize="off"
+                               spellcheck="false" autocorrect="off" placeholder="{{t:cf.labelPlaceholder}}" aria-describedby="cfLabelHelp">
+                        <small class="text-muted" id="cfLabelHelp">{{t:cf.labelHelp}}</small>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="cfEmail">{{t:cf.email}}</label>
+                        <input type="text" class="form-control" id="cfEmail" {{input:email:off}}
+                               placeholder="{{t:cf.emailPlaceholder}}" aria-describedby="cfEmailHelp">
+                        <small class="text-muted" id="cfEmailHelp">{{t:cf.emailHelp}}</small>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label" for="cfToken">{{t:cf.tokenLabel}} <span class="text-danger" aria-hidden="true" id="cfTokenStar">*</span><span class="visually-hidden" id="cfTokenRequired">{{t:common.required}}</span></label>
+                        <div class="input-group">
+                            <input type="password" class="form-control" id="cfToken" required maxlength="200" pattern="[A-Za-z0-9_\-]{20,200}"
+                                   autocomplete="off" autocapitalize="off" spellcheck="false" autocorrect="off" placeholder="{{t:cf.tokenPlaceholder}}"
+                                   aria-describedby="cfTokenHelp cfTokenHint">
+                            <button class="btn btn-outline-secondary" type="button" data-action="cfToggleToken" aria-label="{{t:cf.showToken}}" aria-pressed="false"><i class="fas fa-eye" aria-hidden="true" id="cfEye"></i></button>
+                            <button class="btn btn-outline-info" type="button" data-action="cfTest"><i class="fas fa-vial me-1" aria-hidden="true"></i>{{t:cf.testToken}}</button>
+                        </div>
+                        <small class="text-muted d-block" id="cfTokenHelp">{{t:cf.tokenHelp}}</small>
+                        <small class="text-muted" id="cfTokenHint" hidden>{{t:cf.tokenHint}}</small>
+                        <div id="cfTestResult" class="mt-2" aria-live="polite"></div>
+                    </div>
+                </div>
+                <div class="mt-3">
+                    <button class="btn btn-primary" data-action="cfSave"><i class="fas fa-save me-1" aria-hidden="true"></i><span id="cfSaveLabel">{{t:cf.save}}</span></button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Account list -->
+        <div class="card mb-4">
+            <div class="card-header"><h2 class="card-heading"><i class="fas fa-key me-2" aria-hidden="true"></i>{{t:cf.accounts}}</h2></div>
+            <div class="card-body">
+                <div id="cfAccountsBox"><p class="text-muted mb-0"><i class="fas fa-spinner fa-spin me-1" aria-hidden="true"></i>{{t:common.loading}}</p></div>
+            </div>
+        </div>
+
+        <!-- Help -->
+        <div class="card cf-help">
+            <div class="card-header"><h2 class="card-heading"><i class="fas fa-circle-question me-2" aria-hidden="true"></i>{{t:cf.howTo}}</h2></div>
+            <div class="card-body small">
+                <ol class="mb-2">
+                    <li>{{t:cf.howTo1.html}}</li>
+                    <li>{{t:cf.howTo2.html}}</li>
+                    <li>{{t:cf.howTo3.html}}</li>
+                    <li>{{t:cf.howTo4.html}}</li>
+                    <li>{{t:cf.howTo5}}</li>
+                </ol>
+                <div class="alert alert-warning py-2 mb-0"><i class="fas fa-shield-halved me-1" aria-hidden="true"></i>{{t:cf.tokenWarning}}</div>
+            </div>
+        </div>
+    </div>
+</main>
+
+{{FOOTER}}
+{{SCRIPTS:cloudflare}}
+</body>
+</html>

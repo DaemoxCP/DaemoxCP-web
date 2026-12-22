@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+{{HEAD:vhost-add}}
+    <title>{{t:vhostAdd.title}}</title>
+</head>
+<body>
+{{LAYOUT:vhosts}}
+<main id="main" tabindex="-1" class="content container mt-4">
+    <div class="content-container">
+        <h1 class="h2 mb-4"><i class="fas fa-plus-circle me-2" aria-hidden="true"></i>{{t:vhosts.create}}</h1>
+        <form id="createVirtualHostForm">
+            <input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
+            <div class="mb-3">
+                <label for="domain" class="form-label">{{t:vhostAdd.domain}} <span class="text-danger">*</span></label>
+                <input type="text" class="form-control" id="domain" name="domain" required placeholder="www.example.com">
+                <small class="text-muted">{{t:vhostAdd.domainHelp}}<br>
+                <i class="fas fa-lightbulb me-1 text-warning" aria-hidden="true"></i>{{t:vhostAdd.subdomainHelp.html}}</small>
+                <div id="domainError" class="invalid-feedback">{{t:vhostAdd.domainInvalid}}</div>
+            </div>
+            <div id="subdomainBanner" class="alert alert-info py-2 d-none">
+                <i class="fas fa-sitemap me-1" aria-hidden="true"></i>
+                {{t:vhostAdd.subdomainOf}} <strong><span id="subdomainParent"></span></strong>:
+                {{t:vhostAdd.subdomainPrefill}}
+                <button type="button" class="btn btn-sm btn-primary ms-2" id="useParentCertsBtn">
+                    <i class="fas fa-wand-magic-sparkles me-1" aria-hidden="true"></i>{{t:vhostAdd.useParentCerts}} <span id="subdomainParent2"></span>
+                </button>
+            </div>
+            <div id="cfDnsBanner" class="alert alert-warning py-2 d-none">
+                <div>
+                    <i class="fas fa-cloud me-1 cloudflare-icon" aria-hidden="true"></i>
+                    {{t:vhostAdd.cfManaged.html}} (account <strong><span id="cfAccLabel"></span></strong>, {{t:vhostAdd.cfZone}} <code><span id="cfZoneName"></span></code>).
+                    {{t:vhostAdd.cfCanCreate}}
+                </div>
+                <div id="cfExistsWarn" class="text-danger small mt-1 d-none"><i class="fas fa-exclamation-triangle me-1" aria-hidden="true"></i>{{t:vhostAdd.cfExists}}</div>
+                <div class="form-check mt-2">
+                    <input class="form-check-input" type="checkbox" id="cfAutoDns" checked data-on-change="cfToggleAuto">
+                    <label class="form-check-label" for="cfAutoDns"><strong>{{t:vhostAdd.cfAuto}}</strong></label>
+                </div>
+                <div id="cfDnsOptions" class="mt-2 ms-4">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="cfSameIp" checked data-on-change="cfToggleSameIp">
+                        <label class="form-check-label" for="cfSameIp">{{t:vhostAdd.cfSameIp}} (<code><span id="cfParentIp">-</span></code>)</label>
+                    </div>
+                    <div id="cfCustomIpWrap" class="mt-2 d-none">
+                        <label class="form-label small mb-1" for="cfCustomContent">{{t:vhostAdd.cfIp}}</label>
+                        <input type="text" class="form-control form-control-sm" id="cfCustomContent" placeholder="{{t:vhostAdd.cfIpPlaceholder}}">
+                    </div>
+                    <div id="cfProxyNote" class="small text-muted mt-1"></div>
+                </div>
+            </div>
+            <div id="cfUnknownBanner" class="alert alert-warning py-2 d-none" role="status">
+                <i class="fas fa-triangle-exclamation me-1" aria-hidden="true"></i><span id="cfUnknownText"></span>
+            </div>
+            <div class="mb-3">
+                <label for="aliases" class="form-label">{{t:vhostAdd.aliases}}</label>
+                <input type="text" class="form-control" id="aliases" name="aliases" placeholder="alias1.com, alias2.com">
+                <small class="text-muted">{{t:vhostAdd.aliasesHelp}}</small>
+            </div>
+            <div class="mb-3">
+                <label for="phpChoice" class="form-label">{{t:vhostAdd.php}}</label>
+                <select class="form-select" id="phpChoice" aria-describedby="phpChoiceHelp"><option value="default">{{t:common.loading}}</option></select>
+                <small id="phpChoiceHelp" class="text-muted">{{t:vhostAdd.phpHelp}}</small>
+            </div>
+            <fieldset class="mb-3">
+                <legend class="h4 mt-4 mb-3">{{t:vhostAdd.certs}}</legend>
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="certSource" id="sourceLe" value="letsencrypt" data-on-change="sourceChanged" aria-describedby="sourceLeHelp">
+                    <label class="form-check-label" for="sourceLe">{{t:vhostAdd.sourceLe}}</label>
+                    <div id="sourceLeHelp" class="form-text">{{t:vhostMod.cert.leHelp}}</div>
+                </div>
+                <div class="alert alert-warning py-2 small mt-2" id="acmeMissing" role="status" hidden>
+                    <p class="mb-2">{{t:vhostMod.cert.noAcme}}</p>
+                    <button type="button" class="btn btn-sm btn-primary" data-action="installAcme" id="installAcme"><i class="fas fa-download me-1" aria-hidden="true"></i>{{t:vhostMod.cert.installAcme}}</button>
+                    <div id="acmeInstallLog" class="mt-2" aria-live="polite"></div>
+                </div>
+                <div class="form-check mt-2">
+                    <input class="form-check-input" type="radio" name="certSource" id="sourcePaste" value="certificate" data-on-change="sourceChanged" checked>
+                    <label class="form-check-label" for="sourcePaste">{{t:vhostAdd.sourcePaste}}</label>
+                </div>
+            </fieldset>
+            <div id="pasteFields">
+                <div class="mb-3">
+                    <label for="certificate" class="form-label">{{t:vhosts.diag.certificate}} <span class="text-danger">*</span></label>
+                    <textarea class="form-control" id="certificate" name="certificate" rows="5" required></textarea>
+                </div>
+                <div class="mb-3">
+                    <label for="certificateKey" class="form-label">{{t:vhostAdd.certKey}} <span class="text-danger">*</span></label>
+                    <textarea class="form-control" id="certificateKey" name="certificateKey" rows="5" required></textarea>
+                    <div id="certificateKeyParent" class="form-text d-none">{{t:vhostAdd.parentKeyKept}}</div>
+                </div>
+                <div class="mb-3">
+                    <label for="caCertificate" class="form-label">{{t:vhostAdd.certCa}}</label>
+                    <textarea class="form-control" id="caCertificate" name="caCertificate" rows="5"></textarea>
+                </div>
+            </div>
+            <div class="mt-4">
+                <button type="submit" class="btn btn-primary"><i class="fas fa-plus me-1" aria-hidden="true"></i>{{t:vhostAdd.submit}}</button>
+                <a href="/virtualhosts" class="btn btn-danger ms-2"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</a>
+            </div>
+            <div id="makeStatus" class="mt-3" aria-live="polite"></div>
+        </form>
+    </div>
+</main>
+
+{{FOOTER}}
+{{SCRIPTS:vhost-add}}
+</body>
+</html>

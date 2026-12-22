@@ -1,0 +1,104 @@
+# DaemoxCP Web: the Updates page made like the mail panel's (plan)
+
+The owner's words of 20/12/2026 (translated): «the web panel lacks Update the server, to update everything
+together», then «make the updates part as in the mail panel», then «I think I told you to make something simple, and
+in the mail panel you managed it; I am not saying I do not want package protection and everything else, but in the
+backend, so to speak, while the user must be able to update everything easily, in complete calm, exactly as in the
+mail panel».
+
+So: the page the administrator sees is the mail panel's, card for card and word for word where the words fit a web
+server; every protection the web panel has today stays, and more come from the mail panel, but they run behind the one
+button, never as a step the administrator must take.
+
+## 1. What the administrator sees (the mail panel's page)
+
+Top to bottom, as in DaemoxCP Mail 1.0.4 (`update-center-card.html`, `panel-release-card.html`, `branch-card.html`):
+
+1. **The restart strip**, on every page of the panel, only when FreeBSD's patches ask for a restart (the kernel
+   installed is not the one running) or advise one (new libraries), with "Restart now..." (in 1, 5 or 15 minutes, a
+   scheduled restart can be cancelled).
+2. **Updates and protection**: the title and one sentence (the panel checks whether this update would break this web
+   server, and blocks the ones that would).
+3. **A notice after an interrupted job**: the packages still unprotected, or the job the panel completed.
+4. **Update the server**: "Reread" and "Check for updates" (downloads the lists: packages, vulnerabilities, FreeBSD
+   patches, the PHP jails' catalogues; installs nothing), the job in progress whoever started it, then the rows:
+   - **Update everything**: the list of the steps, in order, and ONE button; one confirmation that lists them; the
+     job's progress and outcome under the row, its log collapsed.
+   - **FreeBSD (the base system)**: the patches ready (installed as a step of "Update everything"), the restart left
+     when there is one; a newer release as a four-step guide inside the row.
+   - **Packages**: how many, how they are updated (steps of "Update everything"), the vulnerabilities; collapsed below,
+     the packages one by one (versions, security, protection).
+   - **The PHP versions' jails** (the web's own): what each jail has to update; their updates are steps of "Update
+     everything", after FreeBSD.
+   - **MySQL 8.4** (a special procedure), only when MySQL is older: "Prepare", its checks, its plan, one button.
+   - **Restart**: "Not needed", or why and "Restart now...".
+5. **DaemoxCP Web version**: as today (it is already the mail panel's card).
+6. **Package branch**: as in the mail panel, at the bottom.
+
+The cards of today that go: "System status" (its facts move into the rows), "Packages" with its row buttons and its
+five bulk buttons, "Upgrading to a new FreeBSD release" with its five buttons (into the FreeBSD row), "The PHP
+versions' jails" card (into its row), "MySQL 8.0 → 8.4 migration" card (into its row). Nothing they did is lost: it
+runs inside "Update everything" or inside its row.
+
+## 2. What "Update everything" does behind the button
+
+The order: `os` (the host's FreeBSD patches), `plain` (the packages nobody protects, one signed plan), `package` (each
+protected family: nginx, php<N> with its extensions, mysql<N>-server with its client, Kafka...), `jails` (each PHP
+jail: its FreeBSD patches and its packages, a ZFS snapshot first). The panel's own JDK stays held back with its reason,
+as today.
+
+Around the whole job, each time:
+
+- **One job at a time** (the package turn): the job is refused while another package or FreeBSD job runs, and the
+  page says who holds the turn and what it is doing.
+- **A way back before the first step**: a boot environment `packages-before-<UTC>-update-everything`; removed at the
+  end if nothing changed, otherwise the oldest pruned (three kept). If it cannot be made, nothing is touched.
+- **The plans are signed**: each step runs only the plan the administrator confirmed (signature, or every change in
+  the approved list); a plan that removes or downgrades a package is refused; the catalogue downloaded again just
+  before installing, and if the plan grew the step stops.
+- **Protection kept**: the protected packages are unlocked one family at a time, the list written to disk before, and
+  locked again always, after an error too; at the start the panel finishes or relocks a job that died half way.
+- **Services checked**: before and after each step, which services run and listen; for each service of a family its
+  configuration test first (nginx -t, php-fpm -t, MySQL), then the restart, then the check that it came back with a new
+  process. A service that fell is an error, and the job stops at the first step that does not go well, saying which
+  steps did not start.
+- **The log on disk** (0600, the last 200 jobs), and the page says "running" until the job's last line is written.
+- **The sites keep answering**: the jails' updates roll back to their snapshot when php-fpm does not come back.
+
+## 3. Stages, each its own pull request, each tested on the VM
+
+1. **The job and its way back** (no visible change), in two pull requests:
+   - **1a**: one job model with the visible status of the mail panel (running until the end line) and the log on
+     disk (`UpdateJob`, `JobJournal`); the package turn across processes (an fcntl lock, the running job's trace with
+     packages and services at its start, who wrote the list), and the startup relock that waits for it; the boot
+     environment before a package job, removed when nothing changed (`PackageWayBack`); `elapsedSeconds` in seconds
+     in every job. The steps of stage 2 are built on these.
+   - **1b**: the interrupted job completed by the running panel (the mail panel's `InterruptedJobRecovery`: what
+     changed compared with the trace, `pkg check -s`, each service of the changed packages tested and restarted or
+     started, then verified) and its notice on disk, which the actions of stage 4 show and dismiss.
+2. **Signed plans for the packages**: the `plain` step from the mail panel (plan, signature, approved, no removals or
+   downgrades, fetch and recheck, outcome and inventory checked, services before and after); the `package` step out of
+   `PackageUpgrade.runGuidedUpgrade` (the same checks, no end of job of its own), which the one-package upgrade of
+   today already runs, on the new job with its way back. The `family` of each package in the overview moves to stage
+   4, where "Update everything" makes its steps from the overview.
+3. **FreeBSD and the jails as steps**: the host's patches on the turn, with the mail panel's checks (free space, no
+   other freebsd-update, `bectl check`, up to three install rounds, the restart state on disk); each jail after the
+   host.
+4. **The actions**: `update_everything` (its checks of the steps, the `family` of each package in the overview),
+   `updates_search`, `package_turn`, `reboot_state`,
+   `interruption_status` and `interruption_dismiss`; system.manage with the recent identity confirmation, refused while
+   a restart is scheduled.
+5. **The page**: the cards of section 1, the restart strip on every page, the texts in English and Italian, the old
+   cards removed.
+6. **The whole on the VM**: a real "Update everything" with packages and patches waiting, on a clone of the bench and
+   on a clone of a server moved from the old panel; an interrupted job; a step that fails; the browser tests (layout,
+   contrast, touch, keyboard, screen-reader names) in both languages and themes.
+
+## 4. Where it stands
+
+- Stages 1 to 5: merged (pull requests #266 to #271).
+- Stage 5c, the old update actions removed, and stage 6, the real runs on the VM: one pull request. The real runs found
+  two bugs, fixed there: a job killed halfway was never completed after the restart (the Updates page's catalog
+  refresh wrote its trace over the dead job's), and a step that pkg stopped before changing anything said "Upgrade
+  done". The test kit's `prep6.sh` builds the local package repository these runs need, and its
+  `stage6-real.js` runs them (`MODE=fail`, `interrupt`, `moved`).

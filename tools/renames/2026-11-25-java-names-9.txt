@@ -1,0 +1,10 @@
+# r26, 25/11/2026: the last small Java names. NAME_PATTERN and PATH_PATTERN were not patterns but the service name and
+# the path of its rc.d script; writed is not English (the scripts only set it). One pass of tools/JavaRename.java.
+member:org.daemoxcp.web.system.RcService#NAME_PATTERN SERVICE_NAME
+member:org.daemoxcp.web.system.RcService#PATH_PATTERN SCRIPT_PATH
+member:org.daemoxcp.web.scripts.KafkaScript#writed written
+member:org.daemoxcp.web.scripts.Services#writed written
+member:org.daemoxcp.web.scripts.NginxScript#writed written
+member:org.daemoxcp.web.scripts.SetTimeOnSystem#writed written
+member:org.daemoxcp.web.scripts.MysqlScript#writed written
+member:org.daemoxcp.web.scripts.Nginx_VhostScript#writed written

@@ -1,0 +1,29 @@
+/* Kafka: the broker, Connect, the topics, the connectors (Debezium), the presets, the migration. */
+/*
+ * Same accent as the rest of the panel (.welcome-banner, .stat-card): with Bootstrap's
+ * blue the Kafka page looked taken from another application.
+ */
+.kafka-banner { background-color: var(--accent-bg); color: #ffffff; padding: 20px; border-radius: 10px; margin-bottom: 30px; }
+.service-card { border-left: 4px solid #e94560; }
+.port-info { font-family: monospace; background-color: var(--bg-input); padding: 0.2rem 0.5rem; border-radius: 0.25rem; }
+pre { background-color: var(--table-stripe); color: var(--text-primary); padding: 1rem; border-radius: 0.5rem; border: 1px solid var(--border-color); max-height: 200px; overflow-y: auto; }
+.topic-badge { background-color: var(--accent-bg); color: white; }
+/* Hidden until the script shows them (style.display = 'block'). */
+#mig-log, #mig-upgrade-log, #kafka-uninstall-log, #remoteSection, #cleanupProgress { display: none; }
+#mig-log, #mig-upgrade-log { max-height: 320px; overflow: auto; white-space: pre-wrap; }
+#activity-log { max-height: 420px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+#presetSaveName { max-width: 170px; }
+#cleanupProgressBar { width: 0%; }
+.clickable { cursor: pointer; }
+.progress.progress-20 { height: 20px; }
+.progress.progress-8 { height: 8px; }
+.progress.progress-6 { height: 6px; }
+.col-tight { width: 1%; }
+.col-30 { width: 30%; }
+.col-40 { width: 40%; }
+.break-all { word-break: break-all; }
+.scroll-240 { max-height: 240px; overflow: auto; }
+.log-240 { max-height: 240px; overflow: auto; white-space: pre-wrap; }
+.log-200 { max-height: 200px; overflow: auto; white-space: pre-wrap; }
+.log-180 { max-height: 180px; overflow: auto; white-space: pre-wrap; }
+.icon-small { font-size: 0.75em; }

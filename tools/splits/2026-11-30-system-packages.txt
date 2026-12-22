@@ -1,0 +1,18 @@
+# CLASS-SPLIT.md stage 4c: SystemPackages (the packages' actions of the System pages) by what each part does.
+# SystemPackages keeps the packages' overview, their locks and the leftovers, and what the parts share.
+# Run: java tools/JavaSplit.java split <jar without org/daemoxcp> <this file>
+class   org.daemoxcp.web.handlers.system.SystemPackages
+mode    members
+stage   4
+
+group org.daemoxcp.web.handlers.system.PackageUpdates actionUpdatesStatus actionUpdatesApply actionUpdateJobStatus updatesStatus significantJump versionPrefix advisoryFor UPGRADE_ADVISORIES VERSION_DEPTH LockedUpdates lockedUpdates runUpdateJob
+doc   The packages' updates: which there are, the advice for a big jump, the locked ones held back, all applied in a job.
+
+group org.daemoxcp.web.handlers.system.PackageMaintenance actionMaintenancePreview actionMaintenanceRun maintenancePlan maintenancePreview runMaintenanceJob
+doc   The guided maintenance: its plan, signed, previewed, and run in a job with the services stopped and started again.
+
+group org.daemoxcp.web.handlers.system.PackageUpgrade actionPackagePreflight actionPackageUpdate packagePreflight runGuidedUpgrade
+doc   One package upgraded on its own: the checks before, then the guided upgrade in a job.
+
+group org.daemoxcp.web.handlers.system.SystemVersions actionVersions mysqlVersion sqliteVersion
+doc   The software's versions the pages show, kept for thirty seconds.

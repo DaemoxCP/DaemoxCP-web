@@ -1,0 +1,18 @@
+/* The sites' backups: a new one (as the site's user), the list, download and deletion. */
+.backup-card { transition: all 0.3s ease; }
+.backup-card:hover { transform: translateY(-2px); box-shadow: 0 4px 15px var(--shadow-color); }
+.domain-select { cursor: pointer; }
+.domain-select:hover { background-color: var(--table-hover); }
+.backup-item { border-left: 3px solid #198754; }
+.backup-size { font-family: monospace; }
+.progress-container { display: none; }
+.progress-container.active { display: block; }
+.progress-bar.progress-full { width: 100%; }
+.card-body.scroll-500 { max-height: 500px; overflow-y: auto; }
+/* Hidden until the script shows it (style.display = 'block'). */
+#backupResult { display: none; }
+/* A backup's row: its name, then its buttons; side by side where there is room, the buttons under it on a narrow screen. */
+.backup-row { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: space-between; align-items: center; }
+.backup-name { min-width: 0; overflow-wrap: anywhere; }
+.backup-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.backup-actions .btn { min-height: 44px; min-width: 44px; }

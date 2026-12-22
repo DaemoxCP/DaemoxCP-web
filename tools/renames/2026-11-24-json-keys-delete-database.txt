@@ -1,0 +1,18 @@
+# r26, 24/11/2026: the JSON keys of deleting a database (DeleteDatabase, /delete_mysql_user, the confirmation window
+# of the databases list), both sides.
+altriDatabase otherDatabases
+copia copy
+dimensione size
+esiste exists
+fase phase
+finito finished
+lavoro job
+messaggio message
+riuscito succeeded
+scadeTraSecondi expiresInSeconds
+servePasskey needsPasskey
+tabelle tables
+utente user
+passkeyCredenziale passkeyCredential
+passkeyRichiesta passkeyRequest
+digitato typed

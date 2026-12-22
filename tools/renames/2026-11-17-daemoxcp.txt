@@ -1,0 +1,16 @@
+# The name DaemoxCP Web everywhere, 17/11/2026 (branch mac/daemoxcp-web-everywhere), on main at 69aae29.
+# Each round checked by tools/JavaRename.java (ported from the mail panel).
+
+# --- round 1: the package (package mode)
+package org.web_panel org.daemoxcp.web
+
+# --- round 2: the fields of the configuration menu (the SQLite columns are renamed apart)
+member:org.daemoxcp.web.gui.ModifyData#wb_panel_port panelPort
+member:org.daemoxcp.web.gui.ModifyData#wb_panel_host panelHost
+member:org.daemoxcp.web.gui.ModifyData#wb_panel_ssl_cert panelSslCert
+member:org.daemoxcp.web.gui.ModifyData#wb_panel_ssl_cert_key panelSslCertKey
+member:org.daemoxcp.web.gui.ModifyData#wb_panel_ssl_origin_cert panelSslOriginCert
+member:org.daemoxcp.web.gui.ModifyData#wb_panel_session_prefix panelSessionPrefix
+member:org.daemoxcp.web.gui.ModifyData#wb_panel_username panelUsername
+member:org.daemoxcp.web.gui.ModifyData#wb_panel_admin_email panelAdminEmail
+member:org.daemoxcp.web.gui.ModifyData#wb_panel_mysql_root_password panelMysqlRootPassword

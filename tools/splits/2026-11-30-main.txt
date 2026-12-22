@@ -1,0 +1,22 @@
+# CLASS-SPLIT.md stage 4: Main by part. The work part's and the web part's processes, the commands typed on the
+# server's terminal, and root's start; Main keeps the shared state, main() and its menu.
+# Run: java tools/JavaSplit.java split <jar without org/daemoxcp> <this file>
+class   org.daemoxcp.web.Main
+mode    members
+stage   4
+
+group org.daemoxcp.web.WorkPartMain runWorkPart
+doc   The work part's process (ROOT-REDUCTION.md): daemoxcp_work, started by the root part with --work-part, its database,
+doc   its secrets, its routes and the root part's internal calls.
+
+group org.daemoxcp.web.WebPartMain runWebPart
+doc   The web part's process (PRIVILEGE-SEPARATION.md): daemoxcp_web, started by the root part with --web-part, the port,
+doc   TLS and the pages, everything else forwarded to the root part.
+
+group org.daemoxcp.web.ConsoleCommands printAccessCode setIpFamily setPanelPort chooseConsoleLanguage useAdminLanguage useConsoleLanguage consoleLanguage consoleLanguageAsked accessCode ConsoleResult emergencyAccess warnIfNoLogin changeRootPassword
+doc   What the server's terminal does without the web: the one-time access code, the address family, the panel's port
+doc   from Cloudflare or everyone, the console's language, the emergency access and MySQL's root password from the menu.
+
+group org.daemoxcp.web.RootPartStart runAsRootPart startWorkPart workStart awaitWorkPart startWebServer startCommon bootRepairs writeInstallScripts
+doc   The root part's start: the panel's database and the repairs of every start, the work part and the web part
+doc   started, the web server (one process, or the root part of the separated panel).

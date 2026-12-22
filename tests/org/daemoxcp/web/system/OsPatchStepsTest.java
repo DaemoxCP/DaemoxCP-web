@@ -1,0 +1,271 @@
+package org.daemoxcp.web.system;
+
+import org.daemoxcp.web.i18n.I18n;
+import org.json.JSONObject;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Instant;
+import java.util.List;
+
+/**
+ * FreeBSD's patches as a step of a job (UPDATES-LIKE-MAIL.md, stage 3; DaemoxCP Mail's OsPatchTest for the decisions).
+ *
+ * <ol>
+ *   <li>The decisions with no system underneath: the target from freebsd-update's tag, its outputs (nothing to fetch,
+ *   nothing to install, restart then install again), the restart state, the configuration with CreateBootEnv no, the
+ *   kernel files in its lists, the free space from df.</li>
+ *   <li>The steps for real, through UpdateJob and the shell, with small shell scripts in place of freebsd-update,
+ *   bectl, freebsd-version, uname, df, pgrep and pkg: every refusal touches nothing and makes no boot environment,
+ *   nothing to install makes none either, the way back is made before the install and checked, the install runs with
+ *   the panel's configuration, at most three rounds, the restart state written for root only.</li>
+ * </ol>
+ *
+ * Usage: java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.OsPatchStepsTest
+ */
+public class OsPatchStepsTest {
+
+    static int failed = 0;
+    static Path d;
+
+    static void check(String what, boolean ok) {
+        System.out.println((ok ? "  ok   " : "  NO   ") + what);
+        if (!ok) failed++;
+    }
+
+    static void put(String name, String text) throws Exception {
+        Files.writeString(d.resolve(name), text);
+    }
+
+    static String get(String name) {
+        try { return Files.readString(d.resolve(name)); } catch (Exception e) { return ""; }
+    }
+
+    static void script(String name, String body) throws Exception {
+        Path p = d.resolve(name);
+        Files.writeString(p, "#!/bin/sh\nD='" + d + "'\n" + body);
+        Files.setPosixFilePermissions(p, PosixFilePermissions.fromString("rwx------"));
+    }
+
+    /** A machine at 15.1-RELEASE-p2 with p3 to install, enough space, nothing else running, boot environments working. */
+    static void machine() throws Exception {
+        for (String f : List.of("calls", "bes", "install.code", "install.out", "install.newkernel", "ready.left", "fetch.code",
+                "fetch.out", "pgrep.code", "check.code", "create.code", "pkg.out", "df.out", "userland", "kernel", "running"))
+            Files.deleteIfExists(d.resolve(f));
+        Files.deleteIfExists(OsPatchSteps.state);
+        Files.deleteIfExists(OsPatchSteps.config);
+        put("userland", "15.1-RELEASE-p2\n");
+        put("kernel", "15.1-RELEASE-p2\n");
+        put("running", "15.1-RELEASE-p2\n");
+        put("fetch.code", "0");
+        put("fetch.out", "The following files will be updated as part of updating to\n15.1-RELEASE-p3:\n/bin/sh\n");
+        put("ready.left", "1");
+        put("install.code", "0");
+        put("install.out", "Installing updates... done.\n");
+        put("pgrep.code", "1");
+        put("check.code", "0");
+        put("create.code", "0");
+        put("pkg.out", "nginx\nphp84\n");
+        put("df.out", "Filesystem 1024-blocks Used Avail Capacity Mounted on\nzroot/ROOT/default 30000000 5000000 25000000 17% /\n");
+        put("bes", "default\n");
+    }
+
+    static UpdateJob run(String id) {
+        UpdateJob j = UpdateJob.create(id, "os_patch", "test");
+        OsPatchSteps.steps(j);
+        j.finish();
+        return j;
+    }
+
+    static String log(UpdateJob j) {
+        return j.toJson().getString("consoleLog");
+    }
+
+    static long count(String calls, String what) {
+        return calls.lines().filter(l -> l.startsWith(what)).count();
+    }
+
+    public static void main(String[] args) throws Exception {
+        I18n.setProcessLanguage("en");
+
+        System.out.println("== 1. The decisions ==");
+        check("target: p6 from a real tag", OsPatch.target("freebsd-update|arm64|15.1-RELEASE|6|3b46c9fe530b8e80e7cc977d7619a523ace29a3ec12a38238635fb1d6fb1fa3c|1806537600")
+                .equals("15.1-RELEASE-p6"));
+        check("target: level 0 is the release itself", OsPatch.target("freebsd-update|amd64|14.3-RELEASE|0|abc|1806537600").equals("14.3-RELEASE"));
+        check("target: a tag of another shape gives nothing", OsPatch.target("something else").isEmpty() && OsPatch.target(null).isEmpty()
+                && OsPatch.target("freebsd-update|arm64|15.1-RELEASE|x|abc|1").isEmpty());
+        check("nothing to fetch", OsPatch.nothingToFetch("src component not installed, skipped\nNo updates needed to update system to 15.1-RELEASE-p6.")
+                && !OsPatch.nothingToFetch("The following files will be updated as part of updating to\n15.1-RELEASE-p6:"));
+        check("nothing to install", OsPatch.nothingToInstall("src component not installed, skipped\nNo updates are available to install.")
+                && !OsPatch.nothingToInstall("There are updates available to install."));
+        check("restart then install again", OsPatch.asksRebootFirst(
+                "Installing updates...\nKernel updates have been installed.  Please reboot and run\n'/usr/sbin/freebsd-update install' again to finish installing updates."));
+        check("  an ordinary patch does not ask for it", !OsPatch.asksRebootFirst("Creating snapshot of existing boot environment... done.\nInstalling updates... done."));
+        Instant boot = Instant.parse("2026-12-21T06:00:00Z");
+        long before = boot.getEpochSecond() - 3600, after = boot.getEpochSecond() + 600;
+        check("restart needed: the installed kernel is not the running one",
+                OsPatch.rebootState("15.1-RELEASE-p6", "15.1-RELEASE", after, boot, "15.1-RELEASE-p6").getString("state").equals("needed"));
+        check("  even without patches from the panel", OsPatch.rebootState("15.1-RELEASE-p6", "15.1-RELEASE-p3", 0, boot, "").getString("state").equals("needed"));
+        check("restart advised: patches installed after the boot, the right kernel",
+                OsPatch.rebootState("15.1-RELEASE-p6", "15.1-RELEASE-p6", after, boot, "15.1-RELEASE-p6").getString("state").equals("advised"));
+        JSONObject done = OsPatch.rebootState("15.1-RELEASE-p6", "15.1-RELEASE-p6", before, boot, "15.1-RELEASE-p6");
+        check("no restart: patches installed before the boot, and it says which", done.getString("state").equals("none")
+                && done.optString("done").equals("15.1-RELEASE-p6"));
+        check("unreadable versions: no restart made up", OsPatch.rebootState("", "15.1-RELEASE", 0, null, "").getString("state").equals("none"));
+        String conf = OsPatch.installConfig("KeyPrint 800651ef4b4c71c27e60786d7b487188970f4b4169cc055784e21eb71d410cc5\nServerName update.FreeBSD.org\n"
+                + "Components src world kernel\n# CreateBootEnv yes\nCreateBootEnv yes\n");
+        check("the configuration keeps the key, the server and the components", conf.contains("KeyPrint 800651ef")
+                && conf.contains("ServerName update.FreeBSD.org") && conf.contains("Components src world kernel") && conf.contains("# CreateBootEnv yes"));
+        check("  with CreateBootEnv no, exactly once (freebsd-update refuses duplicates)",
+                conf.lines().filter(l -> l.trim().startsWith("CreateBootEnv")).toList().equals(List.of("CreateBootEnv no")));
+        check("kernel files in freebsd-update's list", OsPatch.kernelFiles("/bin/sh|f|0|0|0555|0|abc|\n/boot/kernel/kernel|f|0|0|0555|0|def|\n") == 1
+                && OsPatch.kernelFiles("/bin/sh|f|0|0|0555|0|abc|\n/boot/kernel.old/kernel|f|x\n") == 0 && OsPatch.kernelFiles(null) == 0);
+        check("free space from df -k /", OsPatchSteps.freeKb("Filesystem 1024-blocks Used Avail Capacity Mounted on\nzroot/ROOT/default 30000000 5000000 25000000 17% /\n") == 25_000_000L
+                && OsPatchSteps.freeKb("") == -1 && OsPatchSteps.freeKb("header\nbroken line") == -1);
+
+        System.out.println("\n== 2. The steps, with scripts in place of the system's programs ==");
+        d = Files.createTempDirectory("os-patch-steps");
+        JobJournal.dir = d.resolve("jobs");
+        OsPatchSteps.systemConfig = d.resolve("freebsd-update.conf.system");
+        put("freebsd-update.conf.system", "KeyPrint 800651ef4b4c71c27e60786d7b487188970f4b4169cc055784e21eb71d410cc5\nServerName update.FreeBSD.org\nCreateBootEnv yes\n");
+        OsPatchSteps.workDir = d.resolve("fu");
+        Files.createDirectories(OsPatchSteps.workDir.resolve("abc-install"));
+        Files.writeString(OsPatchSteps.workDir.resolve("tag"), "freebsd-update|arm64|15.1-RELEASE|3|abc|1806537600\n");
+        Files.writeString(OsPatchSteps.workDir.resolve("abc-install/INDEX-NEW"), "/bin/sh|f|0|0|0555|0|abc|\n");
+        OsPatchSteps.config = d.resolve("data/freebsd-update.conf");
+        OsPatchSteps.state = d.resolve("data/os-patch.json");
+        script("freebsd-update", """
+                echo "freebsd-update $*" >> "$D/calls"
+                case "$*" in
+                  *fetch*) cat "$D/fetch.out"; exit $(cat "$D/fetch.code") ;;
+                  *updatesready*) n=$(cat "$D/ready.left"); if [ "$n" -gt 0 ]; then echo "There are updates available to install."; exit 0; fi
+                                  echo "No updates are available to install."; exit 2 ;;
+                  *install*) cat "$D/install.out"; c=$(cat "$D/install.code")
+                             if [ "$c" = 0 ]; then n=$(cat "$D/ready.left"); [ "$n" -gt 0 ] && echo $((n - 1)) > "$D/ready.left"
+                                [ -e "$D/install.newkernel" ] && cp "$D/install.newkernel" "$D/kernel"; fi
+                             exit $c ;;
+                esac
+                exit 9
+                """);
+        script("bectl", """
+                echo "bectl $*" >> "$D/calls"
+                case "$1" in
+                  check) exit $(cat "$D/check.code") ;;
+                  create) c=$(cat "$D/create.code"); [ "$c" = 0 ] && echo "$2" >> "$D/bes"; exit $c ;;
+                  list) while read -r b; do printf '%s\\t-\\t-\\t1G\\t2026-12-21 06:00\\n' "$b"; done < "$D/bes"; exit 0 ;;
+                esac
+                exit 9
+                """);
+        script("freebsd-version", "case \"$1\" in -u) cat \"$D/userland\" ;; -k) cat \"$D/kernel\" ;; esac\n");
+        script("uname", "cat \"$D/running\"\n");
+        script("df", "cat \"$D/df.out\"\n");
+        script("pgrep", "exit $(cat \"$D/pgrep.code\")\n");
+        script("pkg", "cat \"$D/pkg.out\"\n");
+        OsPatchSteps.freebsdUpdate = d.resolve("freebsd-update").toString();
+        OsPatchSteps.bectl = d.resolve("bectl").toString();
+        OsPatchSteps.freebsdVersion = d.resolve("freebsd-version").toString();
+        OsPatchSteps.uname = d.resolve("uname").toString();
+        OsPatchSteps.df = d.resolve("df").toString();
+        OsPatchSteps.pgrep = d.resolve("pgrep").toString();
+        OsPatchSteps.pkg = d.resolve("pkg").toString();
+
+        // The refusals: each says why, makes no boot environment, installs nothing
+        record Refusal(String what, String file, String value, String says) {}
+        List<Refusal> refusals = List.of(
+                new Refusal("not a release", "userland", "15.1-STABLE\n", "is not a release"),
+                new Refusal("packaged base", "pkg.out", "FreeBSD-runtime\nnginx\n", "pkgbase"),
+                new Refusal("not enough space on /", "df.out", "Filesystem 1024-blocks Used Avail Capacity Mounted on\nzroot/ROOT/default 3000000 2500000 500000 83% /\n", "Only 488 MB free"),
+                new Refusal("another freebsd-update running", "pgrep.code", "0", "Another freebsd-update is running"),
+                new Refusal("bectl check failing", "check.code", "1", "bectl check failed"),
+                new Refusal("the download failing", "fetch.code", "1", "fetch failed (code 1)"));
+        int n = 0;
+        for (Refusal r : refusals) {
+            machine();
+            put(r.file(), r.value());
+            UpdateJob j = run("os-refuse-" + (++n));
+            String calls = get("calls");
+            check(r.what() + ": refused, and it says why", "error".equals(j.status) && j.errorMessage.contains(r.says()));
+            check("  no boot environment made, nothing installed", count(calls, "bectl create") == 0 && !calls.contains(" install"));
+        }
+
+        machine();
+        put("ready.left", "0");
+        UpdateJob upToDate = run("os-uptodate");
+        String calls = get("calls");
+        check("nothing to install: completed, \"has all its patches\"", "completed".equals(upToDate.status)
+                && upToDate.outcome.contains("has all its patches"));
+        check("  no boot environment made, no install, no state written", count(calls, "bectl create") == 0
+                && !calls.contains(" install") && !Files.exists(OsPatchSteps.state));
+        check("  the download ran without a pager waiting", calls.contains("--not-running-from-cron fetch"));
+
+        machine();
+        put("create.code", "1");
+        UpdateJob noBe = run("os-nobe");
+        check("the boot environment not made: refused before the install", "error".equals(noBe.status)
+                && noBe.errorMessage.contains("could not be made") && !get("calls").contains(" install"));
+
+        machine();
+        UpdateJob ok = run("os-ok");
+        calls = get("calls");
+        String okLog = log(ok);
+        check("patches to install: completed, a restart advised (the same kernel)", "completed".equals(ok.status)
+                && ok.outcome.contains("restart of the server is advised"));
+        check("  the boot environment made before the install, and checked in the list",
+                calls.indexOf("bectl create before-patches-") >= 0 && calls.indexOf("bectl create before-patches-") < calls.indexOf(" install")
+                        && calls.contains("bectl list -H"));
+        check("  the install with the panel's configuration, once (nothing left after)", count(calls, "freebsd-update -f " + OsPatchSteps.config + " install") == 1);
+        String conf2 = get("data/freebsd-update.conf");
+        check("  that configuration: CreateBootEnv no, exactly once, and root only", conf2.lines().filter(l -> l.trim().startsWith("CreateBootEnv")).toList()
+                .equals(List.of("CreateBootEnv no")) && PosixFilePermissions.toString(Files.getPosixFilePermissions(OsPatchSteps.config)).equals("rw-------"));
+        check("  the log names the target and the way back", okLog.contains("to install: 15.1-RELEASE-p3") && okLog.contains("The way back: bectl activate before-patches-"));
+        check("  freebsd-update's list of files counted, not written line by line", okLog.contains("freebsd-update listed 1 file:")
+                && !okLog.contains("  /bin/sh") && okLog.contains("will be updated as part of updating to"));
+        JSONObject st = new JSONObject(get("data/os-patch.json"));
+        check("  the restart state on disk, root only: from, to, kernel, when, the boot environment",
+                st.optString("from").equals("15.1-RELEASE-p2") && st.optString("to").equals("15.1-RELEASE-p2")
+                        && st.optLong("installedAt") > 0 && st.optString("bootEnvironment").startsWith("before-patches-")
+                        && !st.optBoolean("continueAfterReboot")
+                        && PosixFilePermissions.toString(Files.getPosixFilePermissions(OsPatchSteps.state)).equals("rw-------"));
+
+        machine();
+        put("install.newkernel", "15.1-RELEASE-p3\n");
+        Files.writeString(OsPatchSteps.workDir.resolve("abc-install/INDEX-NEW"), "/boot/kernel/kernel|f|0|0|0555|0|def|\n");
+        UpdateJob kernel = run("os-kernel");
+        check("a new kernel: completed, the restart needed and said", "completed".equals(kernel.status)
+                && kernel.outcome.contains("starts with a restart") && kernel.outcome.contains("15.1-RELEASE-p3"));
+        check("  and the log said it before installing", log(kernel).contains("a restart will be needed"));
+        Files.writeString(OsPatchSteps.workDir.resolve("abc-install/INDEX-NEW"), "/bin/sh|f|0|0|0555|0|abc|\n");
+
+        machine();
+        put("install.out", "Kernel updates have been installed.  Please reboot and run\n'/usr/sbin/freebsd-update install' again to finish installing updates.\n");
+        put("ready.left", "5");
+        UpdateJob first = run("os-rebootfirst");
+        check("restart before going on: one install round, the restart needed, said what to do after",
+                "completed".equals(first.status) && count(get("calls"), "freebsd-update -f") == 1
+                        && first.outcome.contains("starts with a restart") && log(first).contains("install the patches again")
+                        && new JSONObject(get("data/os-patch.json")).optBoolean("continueAfterReboot"));
+
+        machine();
+        put("ready.left", "9");
+        run("os-rounds");
+        check("still something ready after each round: at most three rounds", count(get("calls"), "freebsd-update -f") == 3);
+
+        machine();
+        put("install.code", "1");
+        put("install.out", "freebsd-update: something went wrong\n");
+        UpdateJob broken = run("os-broken");
+        check("the install failing: an error that names the way back", "error".equals(broken.status)
+                && broken.errorMessage.contains("install failed (code 1)") && broken.errorMessage.contains("bectl activate before-patches-")
+                && !Files.exists(OsPatchSteps.state));
+
+        machine();
+        put("install.code", "2");
+        put("install.out", "No updates are available to install.\n");
+        UpdateJob two = run("os-code2");
+        check("install's code 2 (nothing left to install) is an answer, not a failure", "completed".equals(two.status));
+
+        System.out.println(failed == 0 ? "\nALL OK" : "\n" + failed + " FAILED");
+        System.exit(failed == 0 ? 0 : 1);
+    }
+}

@@ -1,0 +1,35 @@
+# Class split, stage 1, pass 1 (27/11/2026): SSLWebServer's handlers get English names in Java's form (r26)
+# before they move into files of their own (pass 2, tools/JavaMove.java). One pass of tools/JavaRename.java.
+type:org.daemoxcp.web.webserver.SSLWebServer$Service_action ServiceAction
+type:org.daemoxcp.web.webserver.SSLWebServer$insert_vhost CreateVhost
+type:org.daemoxcp.web.webserver.SSLWebServer$get_vhosts ListVhosts
+type:org.daemoxcp.web.webserver.SSLWebServer$vhost_parent_certs VhostParentCertificates
+type:org.daemoxcp.web.webserver.SSLWebServer$System_API SystemApi
+type:org.daemoxcp.web.webserver.SSLWebServer$Cloudflare_API CloudflareApi
+type:org.daemoxcp.web.webserver.SSLWebServer$Files_API FilesApi
+type:org.daemoxcp.web.webserver.SSLWebServer$FileManagerUtil ExchangeHelpers
+type:org.daemoxcp.web.webserver.SSLWebServer$delete_vhost DeleteVhost
+type:org.daemoxcp.web.webserver.SSLWebServer$vhost_users VhostUsers
+type:org.daemoxcp.web.webserver.SSLWebServer$vhost_cf_sync VhostCloudflareSync
+type:org.daemoxcp.web.webserver.SSLWebServer$cron_api CronApi
+type:org.daemoxcp.web.webserver.SSLWebServer$Modify_Virtual_Host EditVhostPage
+type:org.daemoxcp.web.webserver.SSLWebServer$modify_vhost UpdateVhost
+type:org.daemoxcp.web.webserver.SSLWebServer$insert_mysql_user_db CreateMysqlUserDatabase
+type:org.daemoxcp.web.webserver.SSLWebServer$delete_mysql_user DeleteMysqlUser
+type:org.daemoxcp.web.webserver.SSLWebServer$change_mysql_user ChangeMysqlUserPassword
+type:org.daemoxcp.web.webserver.SSLWebServer$update_mysql_description UpdateMysqlDescription
+type:org.daemoxcp.web.webserver.SSLWebServer$get_list_db_user_mysql ListMysqlUsersDatabases
+type:org.daemoxcp.web.webserver.SSLWebServer$PrimaryKeys_API PrimaryKeysApi
+type:org.daemoxcp.web.webserver.SSLWebServer$Kafka_API KafkaApi
+type:org.daemoxcp.web.webserver.SSLWebServer$Kafka_SSE KafkaEventStream
+type:org.daemoxcp.web.webserver.SSLWebServer$Vhost_PHP_Settings_API VhostPhpSettingsApi
+type:org.daemoxcp.web.webserver.SSLWebServer$PHP_Config_API PhpConfigApi
+type:org.daemoxcp.web.webserver.SSLWebServer$MySQL_Config_API MysqlConfigApi
+type:org.daemoxcp.web.webserver.SSLWebServer$ThemeAPI ThemeApi
+type:org.daemoxcp.web.webserver.SSLWebServer$FixPermissionsAPI FixPermissionsApi
+type:org.daemoxcp.web.webserver.SSLWebServer$VhostCachingAPI VhostCachingApi
+type:org.daemoxcp.web.webserver.SSLWebServer$VhostRegenerateAPI VhostRegenerateApi
+type:org.daemoxcp.web.webserver.SSLWebServer$VhostCheckerAPI VhostCheckerApi
+type:org.daemoxcp.web.webserver.SSLWebServer$SSLDiagnosticsAPI SslDiagnosticsApi
+type:org.daemoxcp.web.webserver.SSLWebServer$FixAllSSLPermissionsAPI FixAllSslPermissionsApi
+type:org.daemoxcp.web.webserver.SSLWebServer$NginxHealthAPI NginxHealthApi

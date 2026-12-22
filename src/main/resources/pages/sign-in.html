@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="/vendor/favicon.svg">
+    <link rel="apple-touch-icon" href="/vendor/apple-touch-icon.png">
+    <title>{{t:login.title}} - {{t:brand.name}}</title>
+    <script src="/i18n/{{lang}}.js?v={{i18nVersion}}"></script>
+    <script src="{{ASSET:theme.js}}"></script>
+    <link href="/vendor/bootstrap.min.css" rel="stylesheet">
+    <link href="/fa/css/all.min.css" rel="stylesheet">
+    <link href="{{ASSET:pages/sign-in.css}}" rel="stylesheet">
+    <link href="{{ASSET:readable.css}}" rel="stylesheet">
+    <link href="{{ASSET:frame.css}}" rel="stylesheet">
+    <link href="{{ASSET:touch-and-motion.css}}" rel="stylesheet">
+    <script src="{{ASSET:panel.js}}"></script>
+</head>
+<body>
+    <div class="login-tools">
+        {{LANGUAGE_SWITCH}}
+        <button type="button" class="theme-toggle-login" data-action="toggleLoginTheme" title="{{t:layout.theme}}" aria-label="{{t:layout.theme}}">
+            <i class="fas fa-sun" id="themeIconLogin" aria-hidden="true"></i>
+        </button>
+    </div>
+    <main class="content">
+        <div class="container">
+            <div class="login-container">
+                <div class="login-logo"><img src="/vendor/mark.svg" alt="" class="brand-mark" width="72" height="72"></div>
+                <h1 class="h2 text-center mb-4" data-icon-above>{{t:brand.name}}</h1>
+                <div class="alert alert-success d-none" id="successAlert" role="status" aria-live="polite"></div>
+                <div class="alert alert-danger d-none" id="errorAlert" role="alert"><span id="errorMessage"></span></div>
+                <input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
+
+                <!-- Login with a passkey, or a code by email -->
+                <div id="step-start" class="step active">
+                    <div class="passkey-prompt">
+                        <div class="passkey-badge"><i class="fas fa-fingerprint" aria-hidden="true"></i></div>
+                        <h2 class="h5" data-icon-above>{{t:login.passkey.title}}</h2>
+                        <p class="text-muted mb-3">{{t:login.passkey.text}}</p>
+                        <button type="button" class="btn btn-passkey w-100" id="btnPasskey">
+                            <i class="fas fa-right-to-bracket" aria-hidden="true"></i><span>{{t:login.passkey.button}}</span>
+                        </button>
+                    </div>
+                    <div class="divider"><span>{{t:login.or}}</span></div>
+                    <form id="emailForm" novalidate>
+                        <label for="email" class="form-label">{{t:login.email}}</label>
+                        <div class="input-group">
+                            <span class="input-group-text"><i class="fas fa-envelope" aria-hidden="true"></i></span>
+                            <input type="text" class="form-control" id="email" {{input:email}} aria-describedby="emailHint">
+                        </div>
+                        <div class="char-hint" id="emailHint">{{t:login.email.hint}}</div>
+                        <div class="d-grid mt-3">
+                            <button type="submit" class="btn btn-outline-secondary" id="btnSendCode">
+                                <i class="fas fa-paper-plane me-2" aria-hidden="true"></i><span>{{t:login.code.send}}</span>
+                            </button>
+                        </div>
+                    </form>
+                    <p class="text-center small mt-3 mb-0"><button type="button" class="login-link" id="linkConsole"><i class="fas fa-terminal me-1" aria-hidden="true"></i>{{t:login.console.link}}</button></p>
+                </div>
+
+                <!-- The code that arrived by email -->
+                <div id="step-code" class="step">
+                    <p class="text-muted" id="codeSentText">{{t:login.code.sentText}}</p>
+                    <form id="codeForm" novalidate>
+                        <label for="emailCode" class="form-label">{{t:login.code.label}}</label>
+                        <input type="text" class="form-control text-center code-input" id="emailCode" maxlength="6"
+                               inputmode="numeric" autocomplete="one-time-code" placeholder="000000">
+                        <div class="d-grid mt-3">
+                            <button type="submit" class="btn btn-panel btn-lg text-white" id="btnVerifyCode"><i class="fas fa-check me-2" aria-hidden="true"></i>{{t:login.verify}}</button>
+                        </div>
+                    </form>
+                    <div class="login-links"><button type="button" class="login-link" data-back><i class="fas fa-arrow-left me-1" aria-hidden="true"></i>{{t:login.back}}</button><button type="button" class="login-link" id="linkResend"><i class="fas fa-rotate-right me-1" aria-hidden="true"></i>{{t:login.code.resend}}</button></div>
+                </div>
+
+                <!-- The code generated on the server console -->
+                <div id="step-console" class="step">
+                    <p class="text-muted">{{t:login.console.text.html}}</p>
+                    <form id="consoleForm" novalidate>
+                        <label for="consoleCode" class="form-label">{{t:login.console.label}}</label>
+                        <input type="text" class="form-control text-center code-input" id="consoleCode" maxlength="14"
+                               inputmode="numeric" autocomplete="one-time-code" placeholder="0000 0000 0000">
+                        <div class="d-grid mt-3">
+                            <button type="submit" class="btn btn-panel btn-lg text-white" id="btnConsole"><i class="fas fa-right-to-bracket me-2" aria-hidden="true"></i>{{t:login.submit}}</button>
+                        </div>
+                    </form>
+                    <div class="login-links"><button type="button" class="login-link" data-back><i class="fas fa-arrow-left me-1" aria-hidden="true"></i>{{t:login.back}}</button></div>
+                </div>
+            </div>
+        </div>
+    </main>
+{{FOOTER}}
+    <script src="/vendor/bootstrap.bundle.min.js"></script>
+    <script src="{{ASSET:pages/sign-in.js}}"></script>
+</body>
+</html>

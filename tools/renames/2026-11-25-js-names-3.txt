@@ -1,0 +1,5 @@
+# r26, 25/11/2026: `via` (Italian: "go", "away") meant two things in two page functions, so one pass each with --lines:
+#   getBranchJs, the button that switches the branch:          via goButton
+#   getVhostDeletionScript, the Cloudflare records removed:    via removedRecords
+via goButton
+via removedRecords

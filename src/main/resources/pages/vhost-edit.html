@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+{{HEAD:vhost-edit}}
+    <title>{{t:vhostMod.title}}</title>
+</head>
+<body>
+{{LAYOUT:vhosts}}
+<main id="main" tabindex="-1" class="content container mt-4">
+    <div class="content-container">
+        <h1 class="h2 mb-4"><i class="fas fa-edit me-2" aria-hidden="true"></i>{{t:vhostMod.heading}}</h1>
+
+        <!-- The site's PHP version, each version in a jail of its own (PHP-JAILS.md) -->
+        <div class="card mb-4" id="phpVersionSection">
+            <div class="card-header bg-dark text-white">
+                <h2 class="card-heading"><i class="fas fa-layer-group me-2" aria-hidden="true"></i>{{t:vhostMod.phpVersion.title}}
+                <span class="badge bg-secondary ms-2" id="phpVersionWhere">{{t:common.loading}}</span></h2>
+            </div>
+            <div class="card-body">
+                <p class="text-muted small mb-3">{{t:vhostMod.phpVersion.hint}}</p>
+                <div class="row g-2 align-items-end">
+                    <div class="col-md-6">
+                        <label for="phpVersionChoice" class="form-label">{{t:vhostMod.phpVersion.label}}</label>
+                        <select id="phpVersionChoice" class="form-select"></select>
+                    </div>
+                    <div class="col-md-3">
+                        <button type="button" class="btn btn-primary w-100" data-action="applyPhpVersion"><i class="fas fa-exchange-alt me-1" aria-hidden="true"></i>{{t:vhostMod.phpVersion.apply}}</button>
+                    </div>
+                </div>
+                <div id="phpVersionLog" class="mt-3" aria-live="polite" hidden></div>
+            </div>
+        </div>
+
+        <!-- PHP Error Settings Section -->
+        <div class="card mb-4 php-section" id="phpSettingsSection">
+            <div class="card-header bg-dark text-white">
+                <h2 class="card-heading"><i class="fas fa-code me-2" aria-hidden="true"></i>{{t:vhostMod.php.title}}
+                <span class="badge bg-secondary ms-2" id="currentPresetBadge">{{t:common.loading}}</span></h2>
+            </div>
+            <div class="card-body">
+                <p class="text-muted mb-3">{{t:vhostMod.php.intro}}</p>
+
+                <div class="row mb-4">
+                    <div class="col-md-4">
+                        <div class="card preset-card preset-production" data-preset="production">
+                            <div class="card-body text-center">
+                                <div class="preset-icon"><i class="fas fa-shield-alt" aria-hidden="true"></i></div>
+                                <h3 class="h5 card-title" id="presetTitleProduction"><i class="fas fa-shield-halved me-2" aria-hidden="true"></i>{{t:vhostMod.php.production}}</h3>
+                                <p class="card-text small text-muted">{{t:vhostMod.php.productionHelp}}</p>
+                                <ul class="list-unstyled small text-start">
+                                    <li><i class="fas fa-times text-danger me-1" aria-hidden="true"></i>display_errors = Off</li>
+                                    <li><i class="fas fa-check text-success me-1" aria-hidden="true"></i>log_errors = On</li>
+                                </ul>
+                                <button type="button" class="btn btn-sm btn-outline-primary mt-2" id="presetUseProduction" data-action="selectPreset" data-preset="production" aria-pressed="false" aria-labelledby="presetUseProduction presetTitleProduction"><i class="fas fa-check me-1" aria-hidden="true"></i>{{t:vhostMod.php.use}}</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="card preset-card preset-development" data-preset="development">
+                            <div class="card-body text-center">
+                                <div class="preset-icon"><i class="fas fa-code" aria-hidden="true"></i></div>
+                                <h3 class="h5 card-title" id="presetTitleDevelopment"><i class="fas fa-code me-2" aria-hidden="true"></i>{{t:vhostMod.php.development}}</h3>
+                                <p class="card-text small text-muted">{{t:vhostMod.php.developmentHelp}}</p>
+                                <ul class="list-unstyled small text-start">
+                                    <li><i class="fas fa-check text-success me-1" aria-hidden="true"></i>display_errors = On</li>
+                                    <li><i class="fas fa-check text-success me-1" aria-hidden="true"></i>log_errors = On</li>
+                                    <li><i class="fas fa-check text-success me-1" aria-hidden="true"></i>error_reporting = E_ALL</li>
+                                </ul>
+                                <button type="button" class="btn btn-sm btn-outline-primary mt-2" id="presetUseDevelopment" data-action="selectPreset" data-preset="development" aria-pressed="false" aria-labelledby="presetUseDevelopment presetTitleDevelopment"><i class="fas fa-check me-1" aria-hidden="true"></i>{{t:vhostMod.php.use}}</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="card preset-card preset-debug" data-preset="debug">
+                            <div class="card-body text-center">
+                                <div class="preset-icon"><i class="fas fa-bug" aria-hidden="true"></i></div>
+                                <h3 class="h5 card-title" id="presetTitleDebug"><i class="fas fa-bug me-2" aria-hidden="true"></i>{{t:vhostMod.php.debug}}</h3>
+                                <p class="card-text small text-muted">{{t:vhostMod.php.debugHelp}}</p>
+                                <ul class="list-unstyled small text-start">
+                                    <li><i class="fas fa-check text-success me-1" aria-hidden="true"></i>display_errors = On</li>
+                                    <li><i class="fas fa-check text-success me-1" aria-hidden="true"></i>display_startup_errors = On</li>
+                                    <li><i class="fas fa-check text-success me-1" aria-hidden="true"></i>html_errors = On</li>
+                                </ul>
+                                <button type="button" class="btn btn-sm btn-outline-primary mt-2" id="presetUseDebug" data-action="selectPreset" data-preset="debug" aria-pressed="false" aria-labelledby="presetUseDebug presetTitleDebug"><i class="fas fa-check me-1" aria-hidden="true"></i>{{t:vhostMod.php.use}}</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="phpSettingsMessage" class="alert d-none"></div>
+            </div>
+        </div>
+
+        <!-- Static Files Caching Section -->
+        <div class="card mb-4 card-note-info">
+            <div class="card-header bg-dark text-white">
+                <h2 class="card-heading"><i class="fas fa-tachometer-alt me-2" aria-hidden="true"></i>{{t:vhostMod.cache.title}}
+                <span class="badge bg-secondary ms-2" id="cachingStatusBadge">{{t:common.loading}}</span></h2>
+            </div>
+            <div class="card-body">
+                <p class="text-muted mb-3">{{t:vhostMod.cache.intro}}</p>
+
+                <div class="row align-items-center">
+                    <div class="col-md-4">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" id="cachingEnabled" data-on-change="toggleCaching">
+                            <label class="form-check-label" for="cachingEnabled">{{t:vhostMod.cache.enable}}</label>
+                        </div>
+                    </div>
+                    <div class="col-md-4" id="cachingDaysContainer" hidden>
+                        <div class="input-group">
+                            <span class="input-group-text"><i class="fas fa-calendar-alt" aria-hidden="true"></i></span>
+                            <input type="number" class="form-control" id="cachingDays" min="1" max="365" value="30" aria-label="{{t:vhostMod.cache.daysLabel}}">
+                            <span class="input-group-text">{{t:vhostMod.cache.days}}</span>
+                        </div>
+                    </div>
+                    <div class="col-md-4" id="cachingSaveContainer" hidden>
+                        <button type="button" class="btn btn-primary" data-action="saveCachingSettings">
+                            <i class="fas fa-save me-1" aria-hidden="true"></i>{{t:common.save}}
+                        </button>
+                    </div>
+                </div>
+
+                <div id="cachingMessage" class="alert d-none mt-3"></div>
+
+                <small class="text-muted d-block mt-3">
+                    <i class="fas fa-info-circle me-1" aria-hidden="true"></i>{{t:vhostMod.cache.help.html}}
+                </small>
+            </div>
+        </div>
+
+        <!-- HTTPS: HSTS always, the other headers each switchable (VHOST-OVERHAUL.md stage 3) -->
+        <div class="card mb-4" id="httpsSection">
+            <div class="card-header bg-dark text-white">
+                <h2 class="card-heading"><i class="fas fa-lock me-2" aria-hidden="true"></i>{{t:vhostMod.https.title}}
+                <span class="badge bg-secondary ms-2" id="httpsStatusBadge" aria-live="polite">{{t:common.loading}}</span></h2>
+            </div>
+            <div class="card-body">
+                <p class="text-muted mb-2">{{t:vhostMod.https.intro}}</p>
+                <p class="small mb-3"><i class="fas fa-shield-alt me-1" aria-hidden="true"></i>{{t:vhostMod.https.hsts.html}}</p>
+                <fieldset>
+                    <legend class="visually-hidden">{{t:vhostMod.https.title}}</legend>
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" id="httpsNoSniff" aria-describedby="httpsNoSniffHelp">
+                        <label class="form-check-label" for="httpsNoSniff"><code>X-Content-Type-Options: nosniff</code></label>
+                        <div class="form-text" id="httpsNoSniffHelp">{{t:vhostMod.https.noSniffHelp}}</div>
+                    </div>
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" id="httpsReferrer" aria-describedby="httpsReferrerHelp">
+                        <label class="form-check-label" for="httpsReferrer"><code>Referrer-Policy: strict-origin-when-cross-origin</code></label>
+                        <div class="form-text" id="httpsReferrerHelp">{{t:vhostMod.https.referrerHelp}}</div>
+                    </div>
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" id="httpsFrames" aria-describedby="httpsFramesHelp">
+                        <label class="form-check-label" for="httpsFrames"><code>X-Frame-Options: SAMEORIGIN</code></label>
+                        <div class="form-text" id="httpsFramesHelp">{{t:vhostMod.https.framesHelp}}</div>
+                    </div>
+                    <div class="form-check form-switch mb-3">
+                        <input class="form-check-input" type="checkbox" id="httpsPreload" aria-describedby="httpsPreloadHelp">
+                        <label class="form-check-label" for="httpsPreload">{{t:vhostMod.https.preload}}</label>
+                        <div class="form-text" id="httpsPreloadHelp"><i class="fas fa-exclamation-triangle text-warning me-1" aria-hidden="true"></i>{{t:vhostMod.https.preloadHelp}}</div>
+                    </div>
+                </fieldset>
+                <button type="button" class="btn btn-primary" data-action="saveHttpsSettings">
+                    <i class="fas fa-save me-1" aria-hidden="true"></i>{{t:common.save}}
+                </button>
+                <div id="httpsMessage" class="alert d-none mt-3" role="status"></div>
+            </div>
+        </div>
+
+        <!-- The certificate in use, and Let's Encrypt through Cloudflare's DNS renewed by the panel (VHOST-OVERHAUL.md stage 4) -->
+        <div class="card mb-4" id="certificateSection">
+            <div class="card-header bg-dark text-white">
+                <h2 class="card-heading"><i class="fas fa-certificate me-2" aria-hidden="true"></i>{{t:vhostMod.cert.title}}
+                <span class="badge bg-secondary ms-2" id="certSourceBadge" aria-live="polite">{{t:common.loading}}</span></h2>
+            </div>
+            <div class="card-body">
+                <dl class="row mb-3 small" id="certInUse">
+                    <dt class="col-sm-3">{{t:vhostMod.cert.until}}</dt><dd class="col-sm-9" id="certUntil">-</dd>
+                    <dt class="col-sm-3">{{t:vhostMod.cert.issuer}}</dt><dd class="col-sm-9" id="certIssuer">-</dd>
+                    <dt class="col-sm-3">{{t:vhostMod.cert.names}}</dt><dd class="col-sm-9 text-long" id="certNames">-</dd>
+                </dl>
+                <p class="text-muted small mb-2" id="certLeHelp">{{t:vhostMod.cert.leHelp}}</p>
+                <p class="small mb-2" id="certLast" hidden></p>
+                <div class="alert alert-warning py-2 small" id="certNoAcme" role="status" hidden>
+                    <i class="fas fa-box-open me-1" aria-hidden="true"></i>{{t:vhostMod.cert.noAcme}}
+                    <button type="button" class="btn btn-sm btn-outline-dark ms-2" data-action="installAcme"><i class="fas fa-download me-1" aria-hidden="true"></i>{{t:vhostMod.cert.installAcme}}</button>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-primary" data-action="issueCertificate" id="certIssue" hidden>
+                        <i class="fas fa-magic me-1" aria-hidden="true"></i><span id="certIssueText">{{t:vhostMod.cert.getLe}}</span>
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary" data-action="stopCertificate" id="certStop" hidden>
+                        <i class="fas fa-hand-paper me-1" aria-hidden="true"></i>{{t:vhostMod.cert.stopLe}}
+                    </button>
+                </div>
+                <div id="certLog" class="mt-3" aria-live="polite" hidden></div>
+            </div>
+        </div>
+
+        <!-- Domain Info Section -->
+        <form id="editVirtualHostForm">
+            <input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
+            <div class="row mb-3">
+                <div class="col-md-6">
+                    <label for="domain" class="form-label"><i class="fas fa-globe me-1" aria-hidden="true"></i>{{t:vhostAdd.domain}}</label>
+                    <input type="text" class="form-control" id="domain" name="domain" value="{vhost}" readonly>
+                </div>
+                <div class="col-md-6">
+                    <label for="aliases" class="form-label"><i class="fas fa-link me-1" aria-hidden="true"></i>{{t:vhostMod.aliases}}</label>
+                    <input type="text" class="form-control" id="aliases" name="aliases" value="{aliases}" placeholder="{{t:vhostMod.aliasesPlaceholder}}">
+                    <small class="text-muted">{{t:vhostMod.aliasesHelp}}</small>
+                </div>
+            </div>
+            <div class="row mb-3">
+                <div class="col-12">
+                    <label class="form-label" for="documentRoot"><i class="fas fa-folder me-1" aria-hidden="true"></i>Document Root</label>
+                    <div class="input-group">
+                        <span class="input-group-text"><i class="fas fa-folder-open" aria-hidden="true"></i></span>
+                        <input type="text" class="form-control bg-light" id="documentRoot" value="{document_root}" readonly>
+                    </div>
+                    <small class="text-muted">{{t:vhostMod.docRootHelp}}</small>
+                </div>
+            </div>
+            <h2 class="h4 mt-4 mb-3"><i class="fas fa-certificate me-2" aria-hidden="true"></i>{{t:vhostMod.certs}}</h2>
+            <p class="text-muted small">{{t:vhostMod.cert.pasteHelp}}</p>
+            <div class="mb-3">
+                <label for="certificate" class="form-label">{{t:vhosts.diag.certificate}} <span class="text-danger">*</span></label>
+                <textarea class="form-control" id="certificate" name="certificate" rows="5" required>{cert}</textarea>
+            </div>
+            <div class="mb-3">
+                <label for="certificateKey" class="form-label">{{t:vhostAdd.certKey}}</label>
+                <textarea class="form-control" id="certificateKey" name="certificateKey" rows="5" autocomplete="off" spellcheck="false"
+                          aria-describedby="certificateKeyHelp"></textarea>
+                <small id="certificateKeyHelp" class="text-muted d-block">{{t:vhostMod.key.kept}}</small>
+                <button type="button" class="btn btn-outline-secondary btn-sm mt-2" id="showKeyBtn">
+                    <i class="fas fa-key me-1" aria-hidden="true"></i>{{t:vhostMod.key.show}}</button>
+                <div id="showKeyStatus" class="small mt-1" role="status" aria-live="polite"></div>
+            </div>
+            <div class="mb-3">
+                <label for="caCertificate" class="form-label">{{t:vhostMod.certCa}}</label>
+                <textarea class="form-control" id="caCertificate" name="caCertificate" rows="5">{ca}</textarea>
+            </div>
+            <div class="mt-4">
+                <button type="submit" class="btn btn-primary"><i class="fas fa-save me-1" aria-hidden="true"></i>{{t:vhostMod.saveCerts}}</button>
+                <a href="/virtualhosts" class="btn btn-secondary ms-2"><i class="fas fa-arrow-left me-1" aria-hidden="true"></i>{{t:vhostMod.backToList}}</a>
+            </div>
+        </form>
+
+        <!-- Regenerate Config Section -->
+        <div class="card mt-4 card-note-accent">
+            <div class="card-header bg-dark text-white">
+                <h3 class="card-heading"><i class="fas fa-sync-alt me-2" aria-hidden="true"></i>{{t:vhostMod.regen.title}}</h3>
+            </div>
+            <div class="card-body">
+                <p class="text-muted mb-3">{{t:vhostMod.regen.intro}}</p>
+                <div class="alert alert-warning mb-3">
+                    <i class="fas fa-exclamation-triangle me-2" aria-hidden="true"></i>
+                    {{t:vhostMod.regen.warning.html}}
+                </div>
+                <button type="button" class="btn btn-warning" data-action="regenerateConfig">
+                    <i class="fas fa-sync-alt me-1" aria-hidden="true"></i>{{t:vhostMod.regen.title}}
+                </button>
+                <div id="regenerateMessage" class="alert d-none mt-3"></div>
+            </div>
+        </div>
+    </div>
+</main>
+
+{{FOOTER}}
+{{SCRIPTS:vhost-edit}}
+</body>
+</html>

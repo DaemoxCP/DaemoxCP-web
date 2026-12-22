@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+{{HEAD:mysql-ssl}}
+    <title>{{t:nav.mysqlSsl}} - {{t:brand.name}}</title>
+</head>
+<body>
+{{LAYOUT:mysql_ssl}}
+    <main id="main" tabindex="-1" class="content container mt-4">
+        <div class="content-container">
+            <h1 class="h2 mb-3"><i class="fas fa-lock me-2" aria-hidden="true"></i>{{t:nav.mysqlSsl}}</h1>
+            <div id="mysqlConfigSection">
+                <h2 class="h3 mt-4"><i class="fas fa-shield-alt me-2" aria-hidden="true"></i>{{t:sslPage.title}}</h2>
+                <div class="table-responsive">
+                    <table class="table table-hover">
+                        <caption class="visually-hidden">{{t:sslPage.title}}</caption>
+                        <tbody>
+                            <tr>
+                                <th scope="row">{{t:sslPage.host}}</th>
+                                <td>
+                                    <span id="mysql-ip-masked" class="font-monospace">••••••••••</span>
+                                    <span id="mysql-ip-value" class="font-monospace" hidden></span>
+                                </td>
+                                <td>
+                                    <button class="btn btn-outline-secondary btn-sm me-1" title="{{t:sslPage.toggleIp}}" aria-label="{{t:sslPage.toggleIp}}" data-action="toggleMysqlIp"><i class="fas fa-eye" aria-hidden="true" id="toggle-mysql-ip-icon"></i></button>
+                                    <button class="btn btn-outline-primary btn-sm" title="{{t:sslPage.copyIp}}" aria-label="{{t:sslPage.copyIp}}" data-action="copyMysqlIp"><i class="fas fa-copy" aria-hidden="true"></i></button>
+                                </td>
+                            </tr>
+                            <tr><th scope="row">{{t:sslPage.sslOnServer}}</th><td id="mysqlSslEnabled"><span class="badge bg-secondary">-</span></td></tr>
+                            <tr><th scope="row">{{t:sslPage.rootAccess}}</th><td><span class="badge bg-success">{{t:sslPage.localOnly}}</span></td></tr>
+                            <tr><th scope="row">{{t:sslPage.otherAccess}}</th><td><span class="badge bg-success">{{t:sslPage.remoteSsl}}</span></td></tr>
+                            <tr><th scope="row">{{t:sslPage.panelConnection}}</th><td id="mysqlPanelConnection"><span class="badge bg-secondary">-</span></td></tr>
+                            <tr><th scope="row">{{t:sslPage.caCert}}</th><td id="mysqlCaCert"><span class="badge bg-secondary">-</span></td></tr>
+                            <tr><th scope="row">{{t:sslPage.serverCert}}</th><td id="mysqlServerCert"><span class="badge bg-secondary">-</span></td></tr>
+                            <tr><th scope="row">{{t:sslPage.cipher}}</th><td id="mysqlCipher"><span class="badge bg-secondary">-</span></td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <!-- SSL Management Card -->
+                <div class="card mt-3">
+                    <div class="card-header d-flex justify-content-between align-items-center py-2">
+                        <h3 class="card-heading"><i class="fas fa-lock me-2" aria-hidden="true"></i>{{t:sslPage.manage}}</h3>
+                        <button class="btn btn-sm btn-outline-primary" data-bs-toggle="collapse" data-bs-target="#mysqlSslPanel">
+                            <i class="fas fa-cog me-1" aria-hidden="true"></i>{{t:sslPage.configure}}
+                        </button>
+                    </div>
+                    <div class="card-body py-2">
+                        <div class="d-flex flex-wrap gap-2 mb-2">
+                            <span class="badge bg-secondary" id="ssl-badge-mode">SSL: -</span>
+                            <span class="badge bg-secondary" id="ssl-badge-verify">-</span>
+                            <span class="badge bg-secondary" id="ssl-badge-client">-</span>
+                            <span class="badge bg-info" id="ssl-badge-port">-</span>
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-md-5">
+                                <small class="text-muted fw-semibold">{{t:sslPage.caCert}}</small>
+                                <div id="ssl-ca-info" class="small text-truncate">-</div>
+                                <div id="ssl-ca-expiry" class="small text-muted">-</div>
+                                <button class="btn btn-outline-primary btn-sm mt-1" data-action="downloadMysqlCa" id="ssl-ca-download" disabled>
+                                    <i class="fas fa-download me-1" aria-hidden="true"></i>{{t:sslPage.caDownload}}
+                                </button>
+                            </div>
+                            <div class="col-md-5">
+                                <small class="text-muted fw-semibold">{{t:sslPage.serverCert}}</small>
+                                <div id="ssl-server-info" class="small text-truncate">-</div>
+                                <div id="ssl-server-expiry" class="small text-muted">-</div>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- Collapsible config panel -->
+                    <div class="collapse" id="mysqlSslPanel">
+                        <div class="card-body border-top">
+                            <h4 class="h6 mb-3"><i class="fas fa-sliders me-2" aria-hidden="true"></i>{{t:sslPage.options}}</h4>
+                            <div class="row g-3 mb-3">
+                                <div class="col-sm-3">
+                                    <label class="form-label small mb-1" for="ssl-opt-mode">SSL</label>
+                                    <select id="ssl-opt-mode" class="form-select form-select-sm">
+                                        <option value="required">{{t:sslPage.required}}</option>
+                                        <option value="optional">{{t:sslPage.optional}}</option>
+                                    </select>
+                                </div>
+                                <div class="col-sm-3">
+                                    <label class="form-label small mb-1" for="ssl-opt-verify">{{t:sslPage.verifyServer}}</label>
+                                    <select id="ssl-opt-verify" class="form-select form-select-sm">
+                                        <option value="0">{{t:sslPage.verifyOptional}}</option>
+                                        <option value="1">{{t:sslPage.verifyRequired}}</option>
+                                    </select>
+                                </div>
+                                <div class="col-sm-3">
+                                    <label class="form-label small mb-1" for="ssl-opt-client">{{t:sslPage.clientCerts}}</label>
+                                    <select id="ssl-opt-client" class="form-select form-select-sm">
+                                        <option value="0">{{t:sslPage.notRequired}}</option>
+                                        <option value="1">{{t:sslPage.requiredPl}}</option>
+                                    </select>
+                                </div>
+                                <div class="col-sm-3">
+                                    <label class="form-label small mb-1" for="ssl-opt-port">{{t:sslPage.port}}</label>
+                                    <input id="ssl-opt-port" type="text" class="form-control form-control-sm" value="3306" inputmode="numeric" pattern="[1-9][0-9]{0,4}" maxlength="5" autocomplete="off" spellcheck="false">
+                                </div>
+                            </div>
+                            <div class="row g-3 mb-3">
+                                <div class="col-md-7">
+                                    <label class="form-label small mb-1" for="ssl-opt-host">{{t:sslPage.publicHost}} <span class="text-muted">{{t:sslPage.publicHostHint}}</span></label>
+                                    <input id="ssl-opt-host" type="text" class="form-control form-control-sm" placeholder="mysql.example.com" maxlength="253" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+                                </div>
+                            </div>
+                            <button class="btn btn-primary btn-sm mb-3" data-action="saveMysqlSslOptions">
+                                <i class="fas fa-save me-1" aria-hidden="true"></i>{{t:sslPage.saveOptions}}
+                            </button>
+                            <hr>
+                            <h4 class="h6 mb-3"><i class="fas fa-certificate me-2" aria-hidden="true"></i>{{t:sslPage.certs}}</h4>
+                            <div id="cp-selfsigned">
+                                <p class="text-muted small mb-2">{{t:sslPage.selfHint}}</p>
+                                <p class="text-muted small mb-2">{{t:sslPage.panelCaOnly}}</p>
+                                <button class="btn btn-warning btn-sm" data-action="generateSelfsignedSsl">
+                                    <i class="fas fa-redo me-1" aria-hidden="true"></i>{{t:sslPage.generateSelf}}
+                                </button>
+                            </div>
+                            <hr>
+                            <h4 class="h6 mb-2"><i class="fas fa-id-card me-1" aria-hidden="true"></i>{{t:sslPage.clientCerts}}</h4>
+                            <p class="text-muted small mb-2">{{t:sslPage.clientHint.html}}</p>
+                            <label class="form-label small mb-1" for="client-cert-user">{{t:sslPage.account}}</label>
+                            <div class="input-group input-group-sm client-cert-name">
+                                <select id="client-cert-user" class="form-select" aria-describedby="client-cert-key-once"></select>
+                                <button id="client-cert-make" class="btn btn-outline-primary" data-action="generateClientCert">
+                                    <i class="fas fa-file-archive me-1" aria-hidden="true"></i>{{t:sslPage.generateSave}}
+                                </button>
+                            </div>
+                            <div id="client-cert-no-accounts" class="text-muted small mt-1" hidden>{{t:sslPage.noAccounts}}</div>
+                            <div id="client-cert-key-once" class="text-muted small mt-1">{{t:sslPage.serverOnly}}</div>
+                            <div class="mt-2">
+                                <button class="btn btn-outline-info btn-sm" data-action="verifyClientCert">
+                                    <i class="fas fa-shield-alt me-1" aria-hidden="true"></i>{{t:sslPage.verifyCerts}}
+                                </button>
+                                <button class="btn btn-outline-primary btn-sm ms-1" data-action="loadSslDiagnostics" title="{{t:sslPage.diagTitle}}">
+                                    <i class="fas fa-stethoscope me-1" aria-hidden="true"></i>{{t:sslPage.diag}}
+                                </button>
+                                <div id="client-cert-info" class="mt-2 small" hidden></div>
+                                <div id="ssl-diagnostics" class="mt-2 small" hidden></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <!-- MySQL accounts made outside the panel (MYSQL-ACCOUNT-CERTS.md 3.1): bound to a certificate of their own here -->
+                <section class="card mt-3" id="hand-accounts" aria-labelledby="hand-accounts-title">
+                    <div class="card-header py-2">
+                        <h3 class="card-heading" id="hand-accounts-title"><i class="fas fa-user-gear me-2" aria-hidden="true"></i>{{t:sslPage.hand.title}}</h3>
+                    </div>
+                    <div class="card-body py-2">
+                        <p class="text-muted small mb-2">{{t:sslPage.hand.hint}}</p>
+                        <div id="hand-accounts-box" class="small"></div>
+                    </div>
+                </section>
+                <!-- SSL operation log -->
+                <div id="mysql-ssl-log" class="mt-2" role="status" aria-live="polite" hidden>
+                    <div id="mysql-ssl-log-box" class="alert alert-info mb-0 py-2">
+                        <pre id="mysql-ssl-log-text" class="mb-0 small"></pre>
+                    </div>
+                </div>
+                <!-- Connection info (dynamic) -->
+                <div class="alert alert-info mt-2 py-2">
+                    <small>
+                        <strong>{{t:sslPage.howToConnect}}</strong>
+                        <ul class="mb-1">
+                            <li>{{t:sslPage.infoClient}} <span id="info-client">-</span></li>
+                            <li>SSL: <span id="info-mode">-</span></li>
+                            <li>{{t:sslPage.infoVerify}} <span id="info-verify">-</span></li>
+                            <li>{{t:sslPage.infoPort}} <span id="info-port">3306</span></li>
+                        </ul>
+                        <strong>JDBC:</strong>
+                        <code id="jdbc-str-masked">jdbc:mysql://••••••••••:3306/DATABASE?useSSL=true&amp;requireSSL=true</code>
+                        <code id="jdbc-str" hidden>jdbc:mysql://SERVER:3306/DATABASE?useSSL=true&amp;requireSSL=true</code>
+                        <button class="btn btn-outline-secondary btn-sm py-0 px-1 ms-1" title="{{t:sslPage.toggleJdbc}}" aria-label="{{t:sslPage.toggleJdbc}}" data-action="toggleJdbc" type="button"><i class="fas fa-eye" aria-hidden="true" id="toggle-jdbc-icon"></i></button>
+                        <button class="btn btn-outline-primary btn-sm py-0 px-1" title="{{t:sslPage.copyJdbc}}" aria-label="{{t:sslPage.copyJdbc}}" data-action="copyJdbc" type="button"><i class="fas fa-copy" aria-hidden="true"></i></button>
+                    </small>
+                </div>
+            </div>
+
+        </div>
+    </main>
+{{FOOTER}}
+    <input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
+{{SCRIPTS:mysql-ssl}}
+</body>
+</html>

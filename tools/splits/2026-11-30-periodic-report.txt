@@ -1,0 +1,13 @@
+# CLASS-SPLIT.md stage 4: PeriodicReport (the report by email) between what it gathers and how it writes it, the two
+# sections its file already had ("the data", "the text"). PeriodicReport keeps its scheduler, the settings, the
+# schedule, the preview and the send (one at a time, its lock with it).
+# Run: java tools/JavaSplit.java split <jar without org/daemoxcp> <this file>
+class   org.daemoxcp.web.system.PeriodicReport
+mode    members
+stage   4
+
+group org.daemoxcp.web.system.ReportData reportData addToDo certificate tableDate releaseOlderThanDays sinceText cloudflareReason shorten OLD_CATALOG_HOURS OLD_VULN_HOURS
+doc   What the report says, gathered: above all what there is to do, each measurement that failed as something that could not be checked, the panel's certificate, the dates of the support table, Cloudflare's lists.
+
+group org.daemoxcp.web.system.ReportText compose catalogLines packageLine wrap line
+doc   The report's email written from what was gathered: what there is to do at the top, then the state, in lines of a fixed width.

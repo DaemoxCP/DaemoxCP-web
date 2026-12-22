@@ -1,0 +1,3 @@
+# r26, 25/11/2026: two names of the page scripts the check could not see while the same words stood in English texts.
+attiva enabledNow
+nomi nameList

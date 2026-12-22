@@ -1,0 +1,22 @@
+# r26, 25/11/2026: the keys of the page scripts' own objects (never sent to nor read from the server), in English
+# (tools/json_keys_js.py; checked with tools/js-rename-check.js on the generated pages before and after).
+# The cron page state, the cron form, the PHP extension install outcome, the database deletion window.
+dati data
+scarto clockOffset
+modifica editing
+timerSpiega explainTimer
+timerNotizia noticeTimer
+contaVar varCount
+elimina deleting
+esegui running
+giro followTimer
+espressione expression
+giorni days
+giorno dayOfMonth
+minuto minute
+ogni every
+orario time
+ancora stillRunning
+codice statusCode
+scade expiresAt
+iniettato injected

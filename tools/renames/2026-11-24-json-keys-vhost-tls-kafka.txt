@@ -1,0 +1,46 @@
+# r26, 24/11/2026: the JSON keys of deleting a virtual host and its Cloudflare sync (VirtualHost, /vhost_delete,
+# /vhost_cf_sync, the deletion window and the switch of the Virtual hosts page), of MySQL's TLS state
+# (MysqlTlsStatus and the two handlers that pass it on), and of Kafka's orphan topics (the Kafka page), both sides.
+# Also "abilitato" of the services (RcService, SystemStatus, the System pages), which the System slice had missed.
+# The DNS records file written on deletion is never read back by the panel: new files get the new names.
+tipo type
+nome name
+contenuto content
+zona zone
+puntaQui pointsHere
+nota note
+togli remove
+motivo reason
+saltati skipped
+altri others
+nonGestiti unmanaged
+errori errors
+indirizzi addresses
+tipi types
+archivio archive
+cartella folder
+cartellaEsiste folderExists
+utenteSito siteUser
+nomi names
+sincronizza cloudflareSync
+attiva enabled
+messaggio message
+eliminati_utc deleted_utc
+ricarica reload
+restano remaining
+notaDns dnsNote
+notaPool poolNote
+errore error
+notaRipiego fallbackNote
+tlsAttivo tlsEnabled
+fonte source
+origineValore valueOrigin
+sslNonMisurato sslNotMeasured
+sslFonte sslSource
+sslOrigineValore sslValueOrigin
+have_ssl_derivato have_ssl_derived
+orfani orphans
+vivi live
+eliminati deleted
+falliti failed
+abilitato enabled

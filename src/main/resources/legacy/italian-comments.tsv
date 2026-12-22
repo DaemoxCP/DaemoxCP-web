@@ -1,0 +1,103 @@
+// The comment lines the panel wrote in Italian in the server's files until 25/11/2026 (r26), each next to its
+// English line, separated by a tab. Read by system.EnglishComments: a comment line of a panel file that matches the
+// first column, ignoring the spaces in front, becomes the second; {1}, {2}... match any text and are carried over.
+// The old texts are kept here and not in the code. Lines starting with // are notes.
+# Metadati gestiti da KRaft: nessun servizio esterno, il controller vive nello	# Metadata managed by KRaft: no external service, the controller lives in the
+# stesso processo del broker (process.roles=broker,controller).	# same process as the broker (process.roles=broker,controller).
+# La log dir deve essere vuota prima della formattazione: meta.properties di un	# The log dir must be empty before formatting: a new cluster does not accept
+# cluster precedente non viene accettato da un cluster nuovo.	# the meta.properties of an earlier cluster.
+# I pacchetti possono essere volutamente lockedPackages (pkg lock) per impedire che un	# The packages may be locked on purpose (pkg lock), so that an upgrade cannot
+# upgrade porti via il broker. In tal caso pkg install fallisce e, con set -e,	# take the broker away. In that case pkg install fails and, with set -e, it
+# abortirebbe la migrazione. Installiamo solo cio' che manca davvero, sbloccando	# would abort the migration. Only what is really missing gets installed, unlocking
+# per il tempo strettamente necessario e ripristinando il lock subito dopo.	# for the shortest time needed and putting the lock back right after.
+#   Kafka 3.x   -> Debezium 2.5.x (costruita contro Connect 3.6)	#   Kafka 3.x   -> Debezium 2.5.x (built against Connect 3.6)
+#   Kafka 4.0-4.2 -> Debezium 3.5.x (costruita contro Connect 4.1.2)	#   Kafka 4.0-4.2 -> Debezium 3.5.x (built against Connect 4.1.2)
+#   Kafka 4.3+  -> Debezium 3.6.x (costruita e testata contro Connect 4.3.0)	#   Kafka 4.3+  -> Debezium 3.6.x (built and tested against Connect 4.3.0)
+# Attraversare il confine 3.x/4.x non funziona, e restare indietro di una minor	# Crossing the 3.x/4.x boundary does not work, and staying one minor version
+# su Connect e' comunque un disallineamento evitabile.	# behind on Connect is still a mismatch that can be avoided.
+# Ripristina il lock se c'era: la protezione non deve dipendere dal ricordarsene.	# Put the lock back if there was one: the protection must not depend on remembering it.
+# Compressione dei producer scelta dal pannello. Sta in un file separato apposta:	# Producer compression chosen in the panel. It lives in a separate file on purpose:
+# cosi' sopravvive alle reinstallazioni, che riscrivono connect-distributed.properties.	# that way it survives reinstallations, which rewrite connect-distributed.properties.
+# Con schemas.enable=true lo schema JSON e' ripetuto in ogni messaggio, quindi comprime	# With schemas.enable=true the JSON schema is repeated in every message, so it compresses
+# molto bene. E' trasparente ai consumer, purche' il loro client supporti l'algoritmo.	# very well. It is transparent to consumers, as long as their client supports the algorithm.
+# Check 2: storage formattato (meta.properties deve avere version=1)	# Check 2: storage formatted (meta.properties must have version=1)
+# Quale versione si installa lo decide lo script qui sotto, non questa riga:	# Which version gets installed is decided by the script below, not by this line:
+# scriverci un numero significa che prima o poi dira' il falso.	# writing a number here means that sooner or later it will be wrong.
+# La versione di MySQL non e' cablata: se ce n'e' gia' una installedVersion la si rispetta	# The MySQL version is not hard-coded: if one is already installed it is kept
+# (sostituirla qui vorrebbe dire disinstallare il database sotto i piedi), altrimenti	# (replacing it here would mean removing the database from under the server), otherwise
+# per le installazioni nuove si usa la 8.4, che e' LTS. La 8.0 e' EOL: il port sparisce	# new installations get 8.4, which is LTS. 8.0 is EOL: the port goes away
+# dopo il 2026-12-31.	# after 2026-12-31.
+# Authentication. default_authentication_plugin e' stato RIMOSSO in MySQL 8.4:	# Authentication. default_authentication_plugin was REMOVED in MySQL 8.4:
+# lasciarlo impedisce l'avvio del server. authentication_policy lo sostituisce ed	# leaving it in stops the server from starting. authentication_policy replaces it and
+# esiste dalla 8.0.27, quindi vale su entrambe le versioni.	# exists since 8.0.27, so it works on both versions.
+# expire_logs_days e' stato RIMOSSO in MySQL 8.2: impedisce l'avvio. Il sostituto	# expire_logs_days was REMOVED in MySQL 8.2: it stops the server from starting. Its replacement
+# binlog_expire_logs_seconds esiste dalla 8.0.1. 604800 = 7 giorni.	# binlog_expire_logs_seconds exists since 8.0.1. 604800 = 7 days.
+# La stessa cartella in cui il pannello scrive i virtual host (VirtualHost.VHOSTS): prima qui c'era	# The same folder where the panel writes the virtual hosts (VirtualHost.VHOSTS): before, this was
+# /home/panel/admin/vhosts, e nginx non caricava nessuno dei siti creati dal pannello.	# /home/panel/admin/vhosts, and nginx loaded none of the sites created by the panel.
+# .NET sta su una riga sua, e un suo fallimento non ferma l'installazione.	# .NET is on a line of its own, and if it fails the installation does not stop.
+# Due difetti in una riga sola, trovati su FreeBSD 15.1 arm64 il 15/10/2026:	# Two defects in a single line, found on FreeBSD 15.1 arm64 on 15/10/2026:
+#  - stando sulla stessa riga degli altri, il nome inesistente faceva fallire il	#  - being on the same line as the others, the name that does not exist made the
+#    command INTERO, quindi check_command fermava lo script e il server restava	#    WHOLE command fail, so check_command stopped the script and the server was left
+#    senza nginx e senza PHP: cioe' senza quasi tutto	#    without nginx and without PHP: that is, without almost everything
+# .NET serve soltanto alla voce dell'elenco versioni (SoftwareVersions): se il ramo	# .NET is needed only by its entry in the versions list (SoftwareVersions): if the package
+# dei pacchetti non lo ha, il pannello deve installarsi comunque.	# branch does not have it, the panel must install anyway.
+# Controlla se sono stati forniti tutti i parametri necessari	# Check that all the required parameters were given
+# Costruisci server_name con dominio principale e alias	# Build server_name from the main domain and the aliases
+# Verifica se il file di configurazione del virtualhost esiste già	# Check whether the virtual host configuration file already exists
+# Crea le directory necessarie e imposta i permessi	# Create the needed directories and set the permissions
+# Certificati gia' scritti da Java, verifica solo che esistano	# Certificates already written by Java: only check that they exist
+# Imposta i permessi corretti sui certificati	# Set the right permissions on the certificates
+# CRITICAL: nginx corre come utente 'www', deve poter leggere i certificati	# CRITICAL: nginx runs as user 'www', it must be able to read the certificates
+# Imposta permessi CA se esiste	# Set the CA permissions if it exists
+# Crea il file di configurazione Nginx	# Create the Nginx configuration file
+# Percorsi ai certificati SSL	# Paths to the SSL certificates
+# Aggiungi il certificato CA se esiste il file	# Add the CA certificate if the file exists
+# Configurazione SSL	# SSL configuration
+# Aggiungi sicurezza HSTS (opzionale, raccomandato)	# HSTS security (optional, recommended)
+# Cartella root per il sito web (HTTPS)	# Root folder of the website (HTTPS)
+# Gestione del traffico verso l'host (compatibile CMS/Framework)	# Traffic to the host (works with CMSs and frameworks)
+# Configurazione PHP	# PHP configuration
+# Configurazione per file statici	# Static files
+# Logging degli errori e degli accessi	# Error and access logs
+# Crea una pagina di esempio	# Create a sample page
+# Solo in una cartella nuova: se il sito c'e' gia' (virtual host eliminato	# Only in a new folder: if the site is already there (virtual host deleted
+# e ricreato, la cartella resta), la sua home non si tocca.	# and created again, the folder stays), its home page is left alone.
+# Crea pagine di errore	# Create the error pages
+#[spento]	#[off]
+# Non c'e' nessuna regola di blocco: pf senza regole lascia passare	# There is no blocking rule: pf without rules lets everything through,
+# tutto, quindi questo file non chiude fuori nessuno. Le uniche	# so this file locks nobody out. The only rules that count are the ones
+# regole che valgono sono quelle che fail2ban mette nell'anchor.	# fail2ban puts in the anchor.
+# finche' la sezione esiste il pannello non la tocca piu'.	# as long as the section exists, the panel does not touch it again.
+# Chi non si blocca mai, qualunque cosa faccia: la macchina stessa.	# Never blocked, whatever it does: the machine itself.
+# actiontype=<allports>: si bloccano TUTTE le porte, non solo quella del	# actiontype=<allports>: ALL the ports are blocked, not only the panel's.
+# pannello. Chi e' stato colto a tirare a indovinare sulle credenziali di	# Whoever was caught guessing the administration credentials has nothing
+# amministrazione non ha niente da fare nemmeno sulle altre porte. Il prezzo e'	# to do on the other ports either. The price is that an hour of blocking
+# che un'ora di blocco toglie anche SSH, a chiunque: per limitarlo alla sola	# takes SSH away too, from anyone: to limit it to the panel's port only,
+# porta del pannello basta cambiare questa riga in	# change this line to
+# Scritto dal pannello	# Written by the panel
+# pkg legge i file di questa cartella in ordine alfabetico e per ogni campo vale	# pkg reads the files of this folder in alphabetical order, and for every field the
+# l'ultimo: per questo il nome comincia con "zz". Cambia solo l'indirizzo dei	# last one wins: that is why the name starts with "zz". It changes only the address
+# repository ufficiali; il resto della configurazione resta quello di	# of the official repositories; the rest of the configuration stays the one of
+# /etc/pkg/FreeBSD.conf e degli altri file. Si cambia dal pannello	# /etc/pkg/FreeBSD.conf and the other files. It is changed from the panel (Package
+# (Ramo dei pacchetti); cancellando questo file si torna al ramo di serie.	# branch); deleting this file goes back to the default branch.
+# corretto dal pannello: default_authentication_plugin e' rimosso in MySQL 8.4	# fixed by the panel: default_authentication_plugin is removed in MySQL 8.4
+# corretto dal pannello: expire_logs_days e' rimosso in MySQL 8.2 (	# fixed by the panel: expire_logs_days is removed in MySQL 8.2 (
+# corretto dal pannello: skip_host_cache e' rimosso in MySQL 8.4	# fixed by the panel: skip_host_cache is removed in MySQL 8.4
+# corretto dal pannello: language e' rimosso in MySQL 8.4	# fixed by the panel: language is removed in MySQL 8.4
+# corretto dal pannello: group_replication_ip_whitelist e' rimosso in MySQL 8.4	# fixed by the panel: group_replication_ip_whitelist is removed in MySQL 8.4
+# disattivata dal pannello durante la migrazione a 8.4: mysqld non la riconosce piu'	# disabled by the panel during the move to 8.4: mysqld no longer recognizes it
+# {1}: scritto dal pannello, letto da fail2ban	# {1}: written by the panel, read by fail2ban
+# Le regole di fail2ban (jail {1}): aggiunto dal pannello.	# The fail2ban rules (jail {1}): added by the panel.
+# Il pannello scrive su {1} righe cosi':	# The panel writes lines like this to {1}:
+# Prova:  fail2ban-regex {1}	# Test:  fail2ban-regex {1}
+# Abilitazione:  sysrc {1}	# Enable:  sysrc {1}
+# disattivato dal pannello: {1} e' rimosso in MySQL 8.4 ed era senza valore	# disabled by the panel: {1} is removed in MySQL 8.4 and had no value
+# corretto dal pannello: {1} e' rimosso in MySQL 8.4, il nome attuale e' {2}	# fixed by the panel: {1} is removed in MySQL 8.4, the current name is {2}
+# disattivato dal pannello: {1} e' rimosso in MySQL 8.4 e non ha sostituto	# disabled by the panel: {1} is removed in MySQL 8.4 and has no replacement
+# corretto dal pannello: expire_logs_days e' rimosso in MySQL 8.2 ({1} giorni = {2} secondi)	# fixed by the panel: expire_logs_days is removed in MySQL 8.2 ({1} days = {2} seconds)
+# aggiunta dal pannello: nella 8.4 il plugin mysql_native_password non e' piu' attivo di default e senza questa riga gli account che lo usano non riuscirebbero piu' a entrare	# added by the panel: in 8.4 the mysql_native_password plugin is no longer on by default, and without this line the accounts that use it could no longer sign in
+# Scritto dal pannello il {1}/{2}/{3} alle {4} (UTC): ramo "{5}" dei pacchetti.	# Written by the panel on {3}-{2}-{1} at {4} (UTC): package branch "{5}".
+# Scritto dal pannello per far valere i blocchi di fail2ban.	# Written by the panel to enforce fail2ban's blocks.
+# I pacchetti possono essere volutamente bloccati (pkg lock) per impedire che un	# The packages may be locked on purpose (pkg lock), so that an upgrade cannot
+# La versione di MySQL non e' cablata: se ce n'e' gia' una installata la si rispetta	# The MySQL version is not hard-coded: if one is already installed it is kept
+#    comando INTERO, quindi check_command fermava lo script e il server restava	#    WHOLE command fail, so check_command stopped the script and the server was left

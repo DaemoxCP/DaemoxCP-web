@@ -1,0 +1,19 @@
+# CLASS-SPLIT.md stage 4e: MysqlTlsActions (the MySQL SSL page's actions) by the certificate each part deals with.
+# MysqlTlsActions keeps the configuration and its options, what writes it to my.cnf and to the users, the Let's Encrypt
+# jobs the restart waits for (its static initializer), and the checks the parts share.
+# Run: java tools/JavaSplit.java split <jar without org/daemoxcp> <this file>
+class   org.daemoxcp.web.handlers.mysql.MysqlTlsActions
+mode    members
+stage   4
+
+group org.daemoxcp.web.handlers.mysql.MysqlTlsServerCert actionMysqlSslGenerateSelfsigned actionMysqlSslImport generateMysqlSelfsignedSsl importMysqlSslCerts
+doc   The server's certificate: made self-signed, or imported from PEM files, then put in the configuration.
+
+group org.daemoxcp.web.handlers.mysql.MysqlTlsLetsEncrypt actionMysqlSslLeStart actionMysqlSslLeConfirm actionMysqlSslLeStatus actionMysqlSslLeCancel startLetsEncryptManual confirmLetsEncryptManual
+doc   The server's certificate from Let's Encrypt with a DNS record: started, confirmed in a job the page follows, cancelled.
+
+group org.daemoxcp.web.handlers.mysql.MysqlTlsClientCert actionMysqlSslGenerateClientCert actionMysqlSslFixClientCertPerms actionMysqlSslClientCertDownload actionMysqlSslClientCertInfo generateMysqlClientCert fixClientCertPerms checkClientCertPerms pathHasPerm posixMode mysqlClientCertInfo
+doc   The client's certificate: made, its rights checked and fixed, downloaded, described.
+
+group org.daemoxcp.web.handlers.mysql.MysqlTlsDiagnostics actionMysqlSslDiagnostics mysqlSslDiagnostics mysqlSslServerVars
+doc   The diagnostics of MySQL's TLS: the files, the certificates, what the running server says.

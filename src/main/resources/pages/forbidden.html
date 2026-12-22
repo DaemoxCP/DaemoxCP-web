@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+{{HEAD:forbidden}}
+    <title>{{t:access.title}} - {{t:brand.name}}</title>
+</head>
+<body>
+{{LAYOUT:forbidden}}
+    <main id="main" tabindex="-1" class="content container mt-4">
+        <div class="content-container">
+            <div class="text-center py-5">
+                <i class="fas fa-ban fa-3x text-danger mb-3" aria-hidden="true"></i>
+                <h1 class="h2">{{t:access.title}}</h1>
+                <p class="text-muted mx-auto mw-36rem">{{t:access.text}}</p>
+                <a class="btn btn-primary mt-2" href="/home"><i class="fas fa-gauge-high me-1" aria-hidden="true"></i>{{t:access.home}}</a>
+            </div>
+        </div>
+    </main>
+{{FOOTER}}
+    <input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
+{{SCRIPTS:forbidden}}
+</body>
+</html>

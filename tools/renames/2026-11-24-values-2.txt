@@ -1,0 +1,22 @@
+# r26, 24/11/2026: the last Italian code values. The category of a PHP extension (the PHP page), the names of the
+# jobs on the package queue (shown in "busy with ..."), the names of the panel's threads, the job parameter of
+# /delete_mysql_user, the state of a service in the jump's inventory and after the reboot, and (by hand, in the
+# Cron page only) the values of the frequency list. The inventory written before a jump is read with its old
+# state names too (SystemUpgrade, servizi-prima.txt).
+essenziale essential
+consigliata recommended
+opzionale optional
+aggiornamento-pacchetti package-update
+manutenzione maintenance
+ramo-pacchetti package-branch
+salto version-jump
+elimina-database delete-database
+cron-esegui-ora cron-run-now
+cron-esegui-ora-ferma cron-run-now-stop
+cron-esegui-ora-uscita cron-run-now-output
+mysqldump-errori mysqldump-errors
+lavoro job
+attivo active
+fermo stopped
+spento stopped
+sparito gone

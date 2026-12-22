@@ -1,0 +1,3 @@
+/* A new database and its user: the names the panel chooses, shown read-only. */
+.badge-auto { font-size: 0.7em; }
+#databaseName, #username { background: var(--bg-input); cursor: default; }

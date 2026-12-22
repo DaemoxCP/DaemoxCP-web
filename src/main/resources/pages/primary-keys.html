@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+{{HEAD:primary-keys}}
+    <title>{{t:pk.title}}</title>
+    <meta name="csrf-token" content="{{CSRF_TOKEN}}">
+</head>
+<body>
+{{LAYOUT:primary_keys}}
+<main id="main" tabindex="-1" class="content container mt-4">
+    <div class="content-container">
+        <div class="pk-banner">
+            <h1 class="h2"><i class="fas fa-key me-2" aria-hidden="true"></i>{{t:pk.heading}}</h1>
+            <p class="mb-0">{{t:pk.intro}}</p>
+        </div>
+
+        <div class="row mb-4">
+            <div class="col-md-6">
+                <div class="card">
+                    <div class="card-header bg-dark text-white"><h2 class="card-heading"><label for="database-select" class="mb-0"><i class="fas fa-database me-2" aria-hidden="true"></i>{{t:sqlImport.selectDb}}</label></h2></div>
+                    <div class="card-body">
+                        <div class="row">
+                            <div class="col-md-8">
+                                <select class="form-select" id="database-select">
+                                    <option value="">{{t:sqlImport.selectDbOption}}</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <button class="btn btn-panel w-100" data-action="analyzeTables">
+                                    <span class="loading-spinner spinner-border spinner-border-sm me-1"></span>
+                                    <i class="fas fa-search" aria-hidden="true"></i> {{t:pk.analyze}}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="card">
+                    <div class="card-header bg-dark text-white"><h2 class="card-heading"><i class="fas fa-sync-alt me-2" aria-hidden="true"></i>{{t:common.actions}}</h2></div>
+                    <div class="card-body">
+                        <button class="btn btn-outline-secondary me-2" data-action="loadDatabases">
+                            <i class="fas fa-sync-alt" aria-hidden="true"></i> {{t:pk.reloadDbs}}
+                        </button>
+                        <button class="btn btn-outline-info" data-action="exportReport">
+                            <i class="fas fa-download" aria-hidden="true"></i> {{t:pk.exportReport}}
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row mb-4" id="stats-row">
+            <div class="col-md-3"><div class="stats-card"><div class="stats-number text-info" id="stat-total">0</div><div class="stats-label">{{t:pk.totalTables}}</div></div></div>
+            <div class="col-md-3"><div class="stats-card"><div class="stats-number text-success" id="stat-with-pk">0</div><div class="stats-label">{{t:pk.withPk}}</div></div></div>
+            <div class="col-md-3"><div class="stats-card"><div class="stats-number text-danger" id="stat-without-pk">0</div><div class="stats-label">{{t:pk.withoutPk}}</div></div></div>
+            <div class="col-md-3"><div class="stats-card"><div class="stats-number text-warning" id="stat-percentage">0%</div><div class="stats-label">{{t:pk.coverage}}</div></div></div>
+        </div>
+
+        <div class="row mb-3" id="filter-row">
+            <div class="col-12">
+                <div class="btn-group me-3" role="group">
+                    <button type="button" class="btn btn-outline-secondary filter-btn active" data-filter="all" data-action="filterTables"><i class="fas fa-list" aria-hidden="true"></i> {{t:pk.filterAll}}</button>
+                    <button type="button" class="btn btn-outline-success filter-btn" data-filter="with-pk" data-action="filterTables"><i class="fas fa-check-circle" aria-hidden="true"></i> {{t:pk.filterWith}}</button>
+                    <button type="button" class="btn btn-outline-danger filter-btn" data-filter="without-pk" data-action="filterTables"><i class="fas fa-times-circle" aria-hidden="true"></i> {{t:pk.filterWithout}}</button>
+                </div>
+                <input type="text" class="form-control d-inline-block" id="search-input" placeholder="{{t:pk.search}}" aria-label="{{t:pk.search}}" data-on-input="searchTables">
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
+                <h2 class="card-heading"><i class="fas fa-table me-2" aria-hidden="true"></i>{{t:pk.tables}}</h2>
+                <span class="badge bg-secondary" id="table-count">{{t:pk.zeroTables}}</span>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-cards table-hover mb-0" id="pk-table">
+                        <caption class="visually-hidden">{{t:pk.tables}}</caption>
+                        <thead class="table-dark">
+                            <tr><th scope="col">#</th><th scope="col">{{t:pk.col.table}}</th><th scope="col">Primary Key</th><th scope="col">{{t:pk.col.pkColumns}}</th><th scope="col">{{t:pk.col.rows}}</th><th scope="col">Engine</th><th scope="col">Debezium</th></tr>
+                        </thead>
+                        <tbody id="tables-body">
+                            <tr><td colspan="7" class="text-center text-muted py-4"><i class="fas fa-info-circle" aria-hidden="true"></i> {{t:pk.hint}}</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="card mt-4" id="fix-suggestions">
+            <div class="card-header bg-warning text-dark"><h2 class="card-heading"><i class="fas fa-lightbulb me-2" aria-hidden="true"></i>{{t:pk.suggestions}}</h2></div>
+            <div class="card-body">
+                <p class="text-muted small">{{t:pk.suggestionsIntro.html}}</p>
+                <pre id="sql-suggestions"></pre>
+                <button class="btn btn-outline-warning btn-sm" data-action="copySqlSuggestions"><i class="fas fa-clipboard" aria-hidden="true"></i> {{t:pk.copySql}}</button>
+            </div>
+        </div>
+    </div>
+</main>
+
+{{FOOTER}}
+
+{{SCRIPTS:primary-keys}}
+</body>
+</html>

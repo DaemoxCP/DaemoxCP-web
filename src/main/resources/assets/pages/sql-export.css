@@ -1,0 +1,19 @@
+.console-output {
+    background: #1e1e1e; color: #00ff00; font-family: 'Courier New', monospace;
+    font-size: 12px; padding: 15px; border-radius: 8px; height: 250px;
+    overflow-y: auto; white-space: pre-wrap; word-wrap: break-word;
+}
+.console-output .error { color: #ff6b6b; }
+.console-output .success { color: #00ff00; }
+.console-output .info { color: #54a0ff; }
+.export-status { padding: 15px; border-radius: 8px; margin-bottom: 15px; }
+.export-status.running { background: rgba(13, 110, 253, 0.1); border: 1px solid #0d6efd; }
+.export-status.completed { background: rgba(25, 135, 84, 0.1); border: 1px solid #198754; }
+.export-status.error { background: rgba(220, 53, 69, 0.1); border: 1px solid #dc3545; }
+.file-card { transition: all 0.2s; border: 2px solid transparent; }
+.file-card:hover { border-color: var(--primary-color); transform: translateY(-2px); }
+/* In the file's heading, as every heading of the panel has its icon (icons-browser-test). */
+.file-icon { font-size: 1.1rem; color: var(--primary-color); }
+.file-size { font-size: 0.9rem; color: var(--text-muted); }
+.file-date { font-size: 0.8rem; color: var(--text-secondary); }
+.no-files { text-align: center; padding: 40px; color: var(--text-muted); }

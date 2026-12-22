@@ -1,0 +1,16 @@
+/* The virtual hosts: the list, the checker, the SSL diagnosis, nginx's health. */
+.spinner-border.spinner-large { width: 3rem; height: 3rem; }
+#sslDiagErrors { max-height: 200px; overflow-y: auto; }
+.ssl-output { max-height: 150px; overflow: auto; }
+.status-col { width: 160px; }
+/* Hidden until the script shows them (style.display = 'block'). */
+#fixPermissionsResult, #nginxHealthResults, #nginxHealthIssuesBox, #nginxAutofixResults, #vhostCheckerDetails, #vhostFixResult,
+#sslDiagResults { display: none; }
+/* The list as a table (from 992px, where it stops being cards): a site's name whole up to 20 characters, a usual
+   name (a longer one still wraps), and the user's badge, "PHP 8.4", the HTTPS words and the three buttons each on one line; the
+   certificate's words wrap instead. Before, in Italian, "site1.rehearsal.test" broke in two and the buttons went on two
+   lines while the certificate's column had room (21/12/2026). */
+@media (min-width: 992px) {
+    #vhostsTableBody td:first-child { min-width: 20ch; }
+    #vhostsTableBody td.vh-nowrap, #vhostsTableBody td.vh-nowrap .badge { white-space: nowrap; }
+}

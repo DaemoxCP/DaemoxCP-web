@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+{{HEAD:sql-export}}
+    <title>{{t:sqlExport.title}}</title>
+</head>
+<body>
+    <input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
+
+{{LAYOUT:sql_export}}
+    <main id="main" tabindex="-1" class="content container-fluid mt-4">
+        <h1 class="h2 mb-4"><i class="fas fa-file-export me-2" aria-hidden="true"></i>{{t:nav.sqlExport}}</h1>
+        <div class="row">
+            <!-- Left Panel: Export Form -->
+            <div class="col-lg-5 mb-4">
+                <div class="card">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <h2 class="h5 mb-0"><i class="fas fa-file-export me-2" aria-hidden="true"></i>{{t:sqlExport.new}}</h2>
+                    </div>
+                    <div class="card-body">
+                        <div class="alert alert-info mb-3">
+                            <i class="fas fa-info-circle me-2" aria-hidden="true"></i>
+                            {{t:sqlExport.savedIn}} <code id="exportDir">./sql_exports/</code>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label" for="databaseSelect">{{t:sqlImport.selectDb}}</label>
+                            <select class="form-select" id="databaseSelect">
+                                <option value="">{{t:common.loading}}</option>
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label" for="outputFileName">{{t:sqlExport.fileName}}</label>
+                            <input type="text" class="form-control bg-light" id="outputFileName" readonly aria-describedby="outputFileNameHelp">
+                            <small class="text-muted" id="outputFileNameHelp">{{t:sqlExport.fileNameHelp}}</small>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Export Button -->
+                <div class="d-grid mt-4">
+                    <button id="exportBtn" class="btn btn-primary btn-lg" data-action="startExport">
+                        <i class="fas fa-download me-2" aria-hidden="true"></i>{{t:sqlExport.start}}
+                    </button>
+                </div>
+
+                <!-- Exported Files List -->
+                <div class="card mt-4">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <h2 class="h5 mb-0"><i class="fas fa-folder-open me-2" aria-hidden="true"></i>{{t:sqlExport.files}}</h2>
+                        <button class="btn btn-sm btn-outline-primary" data-action="loadExportedFiles" aria-label="{{t:common.refresh}}">
+                            <i class="fas fa-sync-alt" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                    <div class="card-body">
+                        <div id="filesList" class="row g-3">
+                            <div class="no-files">
+                                <i class="fas fa-folder-open fa-3x mb-3" aria-hidden="true"></i>
+                                <p>{{t:sqlImport.loadingFiles}}</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Panel: Progress & Console -->
+            <div class="col-lg-7">
+                <!-- Export Status -->
+                <div id="exportStatus" class="export-status d-none">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h2 class="h5 mb-0"><i class="fas fa-tasks me-2" aria-hidden="true"></i>{{t:sqlExport.status}}</h2>
+                        <span id="statusBadge" class="badge bg-primary">{{t:sqlImport.waiting}}</span>
+                    </div>
+
+                    <div class="d-flex justify-content-between mb-2">
+                        <span><strong>{{t:dbList.desc.database}}</strong> <span id="exportDatabase">-</span></span>
+                        <span><strong>{{t:sqlExport.time}}</strong> <span id="elapsedTime">0s</span></span>
+                    </div>
+                </div>
+
+                <!-- Console Output -->
+                <div class="card">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <h2 class="h5 mb-0"><i class="fas fa-terminal me-2" aria-hidden="true"></i>{{t:sqlImport.console}}</h2>
+                        <button class="btn btn-sm btn-outline-secondary" data-action="clearConsole">
+                            <i class="fas fa-eraser me-1" aria-hidden="true"></i>{{t:sqlImport.clear}}
+                        </button>
+                    </div>
+                    <div class="card-body p-0">
+                        <div id="consoleOutput" class="console-output">
+<span class="info">{{t:sqlExport.consoleTitle}}</span>
+<span class="info">{{t:sqlExport.consoleHint}}</span>
+<span class="info">{{t:sqlExport.consoleDir}}</span>
+</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+{{FOOTER}}
+
+<script src="{{ASSET:databases.js}}"></script>
+{{SCRIPTS:sql-export}}
+</body>
+</html>

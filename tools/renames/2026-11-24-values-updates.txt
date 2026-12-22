@@ -1,0 +1,79 @@
+# r26, 24/11/2026: the code values of the updates, the packages and the FreeBSD jump, in English on both sides:
+# the levels of a check or of an advisory, the verdicts on a vulnerability and the remedy, the kinds of change in a
+# pkg plan and of a VuXML range, the phases of the jump and what freebsd-update asks, the direction of the jump,
+# the kinds of repository and of branch, and the ids of the checks. Renamed in the Java with tools/StringValues.java
+# (whole string literals only), in the pages with tools/json_keys_js.py --values. The phases and the asks saved in
+# version-jump.json are read under their new names too (SystemUpgrade.fromLegacyJumpState).
+# levels
+attendi wait
+verifica check
+blocca block
+# verdicts on a vulnerability, and the remedy
+si-risolve-aggiornando fixed-by-upgrade
+aggiornamento-non-basta upgrade-not-enough
+correzione-fuori-dal-ramo fix-outside-branch
+nessuna-correzione no-fix
+correzione-non-indicata fix-not-stated
+non-so unknown
+forse maybe
+sconosciuto unknown
+# kinds of change in a pkg plan
+aggiorna upgrade
+retrocede downgrade
+rimuove remove
+installa install
+reinstalla reinstall
+protetto locked
+scarica fetch
+gruppo group
+# kinds of VuXML range
+vulnerabile-fino-a vulnerable-up-to
+corretta-da fixed-from
+solo-questa-versione only-this-version
+senza-limite no-limit
+# phases of the jump, and what freebsd-update asks
+attende-riavvio awaiting-reboot
+finito finished
+chiede-ricostruzione needs-rebuild
+troppi-giri too-many-rounds
+ricostruisci rebuild
+riavvia reboot
+ancora again
+# direction of the jump
+minore minor
+maggiore major
+indietro backward
+stessa same
+illeggibile unreadable
+# kinds of repository and of branch
+pacchetti packages
+moduli kmods
+esterno external
+misti mixed
+altro other
+nessuno none
+# ids of the checks
+ambienti environments
+pannello panel
+pubblicata published
+ramo branch
+riavvio reboot
+servizi services
+spazio space
+versione version
+avvertenza advisory
+dipendenze dependencies
+famiglia family
+installato installed
+inventario inventory
+piano plan
+piano-dipendenze plan-dependencies
+piano-errori plan-errors
+piano-fermo plan-stopped
+piano-impedimento plan-blocked
+piano-retrocede plan-downgrades
+piano-rimozioni plan-removals
+piano-vulnerabili plan-vulnerable
+protezione lock
+riservate reserved
+stato state

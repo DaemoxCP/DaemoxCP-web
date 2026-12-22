@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+{{HEAD:home}}
+    <title>{{t:nav.home}} - {{t:brand.name}}</title>
+</head>
+<body>
+{{LAYOUT:home}}
+    <main id="main" tabindex="-1" class="content container mt-4">
+        <div class="content-container">
+            <div class="welcome-banner">
+                <h1 class="h2"><i class="fas fa-user-circle me-2" aria-hidden="true"></i>{{t:home.welcome}}</h1>
+                <p class="mb-0">{{t:brand.name}}</p>
+            </div>
+
+            <!-- A program still running the code from before its update: its fixes, security ones included, do not apply
+                 until it restarts, so it is said as an emergency, first on the page, with a red button for each program
+                 the panel can restart. Hidden until the versions say so (home.js, showRestartAlert). -->
+            <div class="alert alert-danger mt-4 start-hidden restart-alert" id="restartAlert">
+                <h2 class="h5"><i class="fas fa-triangle-exclamation me-2" aria-hidden="true"></i>{{t:home.restartAlert.title}}</h2>
+                <p class="mb-2">{{t:home.restartAlert.text}}</p>
+                <ul class="list-unstyled mb-0" id="restartAlertList" aria-live="polite"></ul>
+            </div>
+
+            <!-- The signed-in administrator's ways to sign in (20/12/2026): an account with no email gets no code by
+                 email, and the sign-in page cannot say so; a passkey works only on the address it was made for. Said
+                 here, where the administrator can fix it. Hidden until /api/account says so (home.js, checkSignIn). -->
+            <div class="alert alert-warning mt-4 start-hidden" id="signInAlert">
+                <h2 class="h5"><i class="fas fa-key me-2" aria-hidden="true"></i>{{t:home.signIn.title}}</h2>
+                <p class="mb-2">{{t:home.signIn.text}}</p>
+                <ul class="mb-0" id="signInAlertList"></ul>
+            </div>
+
+            <h2 class="h3"><i class="fas fa-chart-line me-2" aria-hidden="true"></i>{{t:home.overview}}</h2>
+            <div class="row">
+                <div class="col-md-4 mb-3">
+                    <div class="card"><div class="card-body"><h3 class="h5 card-title"><i class="fas fa-database me-2" aria-hidden="true"></i>{{t:home.card.databases}}</h3><p class="card-text" id="dbCount">-</p></div></div>
+                </div>
+                <div class="col-md-4 mb-3">
+                    <div class="card"><div class="card-body"><h3 class="h5 card-title"><i class="fas fa-users me-2" aria-hidden="true"></i>{{t:home.card.users}}</h3><p class="card-text" id="userCount">-</p></div></div>
+                </div>
+                <div class="col-md-4 mb-3">
+                    <div class="card"><div class="card-body"><h3 class="h5 card-title"><i class="fas fa-globe me-2" aria-hidden="true"></i>{{t:home.card.vhosts}}</h3><p class="card-text" id="vhostCount">-</p></div></div>
+                </div>
+            </div>
+
+            <div id="notInstalledSection" class="start-hidden">
+                <div class="alert alert-warning mt-4">
+                    <h3 class="h5"><i class="fas fa-exclamation-triangle me-2" aria-hidden="true"></i>{{t:home.notInstalled.title}}</h3>
+                    <p>{{t:home.notInstalled.text}}</p>
+                    <ul class="mb-0" id="notInstalledList"></ul>
+                </div>
+            </div>
+
+            <div class="d-flex justify-content-between align-items-center mt-4 mb-1">
+                <h2 class="h3 mb-0"><i class="fas fa-info-circle me-2" aria-hidden="true"></i>{{t:home.services}}</h2>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="versionsReload" data-action="loadVersions" data-fresh="true"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:home.services.reload}}</button>
+            </div>
+            <p class="small text-muted mb-2" id="versionsStatus" role="status">{{t:home.services.reading}}</p>
+            <div class="table-responsive">
+                <table class="table table-hover table-cards" aria-label="{{t:home.services.table}}">
+                    <thead class="table-light"><tr><th scope="col">{{t:home.col.service}}</th><th scope="col">{{t:home.col.version}}</th><th scope="col">{{t:home.col.status}}</th><th scope="col">{{t:home.col.actions}}</th></tr></thead>
+                    <tbody>
+                        <tr>
+                            <td data-label="{{t:home.col.service}}" class="text-nowrap">NGINX</td>
+                            <td data-label="{{t:home.col.version}}" id="ver-nginx"><span class="small text-muted">{{t:home.ver.reading}}</span></td>
+                            <td data-label="{{t:home.col.status}}"><span class="badge bg-secondary" id="nginx-status">-</span></td>
+                            <td data-label="{{t:home.col.actions}}" class="text-nowrap">
+                                <button type="button" class="btn btn-success action-btn" data-action="serviceAction" data-service="1" data-op="1" aria-label="{{t:home.action.start}} NGINX" title="{{t:home.action.start}} NGINX"><i class="fas fa-play" aria-hidden="true"></i></button>
+                                <button type="button" class="btn btn-primary action-btn" data-action="serviceAction" data-service="1" data-op="2" aria-label="{{t:home.action.restart}} NGINX" title="{{t:home.action.restart}} NGINX"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
+                                <button type="button" class="btn btn-warning action-btn" data-action="serviceAction" data-service="1" data-op="3" aria-label="{{t:home.action.reload}} NGINX" title="{{t:home.action.reload}} NGINX"><i class="fas fa-redo" aria-hidden="true"></i></button>
+                                <button type="button" class="btn btn-danger action-btn" data-action="serviceAction" data-service="1" data-op="4" aria-label="{{t:home.action.stop}} NGINX" title="{{t:home.action.stop}} NGINX"><i class="fas fa-stop" aria-hidden="true"></i></button>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td data-label="{{t:home.col.service}}" class="text-nowrap">PHP-FPM</td>
+                            <td data-label="{{t:home.col.version}}" id="ver-php"><span class="small text-muted">{{t:home.ver.reading}}</span></td>
+                            <td data-label="{{t:home.col.status}}"><span class="badge bg-secondary" id="php-status">-</span></td>
+                            <td data-label="{{t:home.col.actions}}" class="text-nowrap">
+                                <button type="button" class="btn btn-success action-btn" data-action="serviceAction" data-service="2" data-op="1" aria-label="{{t:home.action.start}} PHP-FPM" title="{{t:home.action.start}} PHP-FPM"><i class="fas fa-play" aria-hidden="true"></i></button>
+                                <button type="button" class="btn btn-primary action-btn" data-action="serviceAction" data-service="2" data-op="2" aria-label="{{t:home.action.restart}} PHP-FPM" title="{{t:home.action.restart}} PHP-FPM"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
+                                <button type="button" class="btn btn-warning action-btn" data-action="serviceAction" data-service="2" data-op="3" aria-label="{{t:home.action.reload}} PHP-FPM" title="{{t:home.action.reload}} PHP-FPM"><i class="fas fa-redo" aria-hidden="true"></i></button>
+                                <button type="button" class="btn btn-danger action-btn" data-action="serviceAction" data-service="2" data-op="4" aria-label="{{t:home.action.stop}} PHP-FPM" title="{{t:home.action.stop}} PHP-FPM"><i class="fas fa-stop" aria-hidden="true"></i></button>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td data-label="{{t:home.col.service}}" class="text-nowrap">MySQL</td>
+                            <td data-label="{{t:home.col.version}}" id="ver-mysql"><span class="small text-muted">{{t:home.ver.reading}}</span></td>
+                            <td data-label="{{t:home.col.status}}"><span class="badge bg-secondary" id="mysql-status">-</span></td>
+                            <td data-label="{{t:home.col.actions}}" class="text-nowrap">
+                                <button type="button" class="btn btn-success action-btn" data-action="serviceAction" data-service="3" data-op="1" aria-label="{{t:home.action.start}} MySQL" title="{{t:home.action.start}} MySQL"><i class="fas fa-play" aria-hidden="true"></i></button>
+                                <button type="button" class="btn btn-primary action-btn" data-action="serviceAction" data-service="3" data-op="2" aria-label="{{t:home.action.restart}} MySQL" title="{{t:home.action.restart}} MySQL"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
+                                <button type="button" class="btn btn-danger action-btn" data-action="serviceAction" data-service="3" data-op="3" aria-label="{{t:home.action.stop}} MySQL" title="{{t:home.action.stop}} MySQL"><i class="fas fa-stop" aria-hidden="true"></i></button>
+                            </td>
+                        </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <h2 class="h3 mt-4"><i class="fas fa-cubes me-2" aria-hidden="true"></i>{{t:home.otherSoftware}}</h2>
+        <div class="table-responsive">
+            <table class="table table-hover table-cards" aria-label="{{t:home.otherSoftware.table}}">
+                <thead class="table-light"><tr><th scope="col">{{t:home.col.software}}</th><th scope="col">{{t:home.col.purpose}}</th><th scope="col">{{t:home.col.version}}</th></tr></thead>
+                <tbody id="otherSoftwareRows"><tr><td colspan="3" class="text-muted small">{{t:home.services.reading}}</td></tr></tbody>
+            </table>
+        </div>
+
+    </div>
+</main>
+
+{{FOOTER}}
+
+<input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
+{{SCRIPTS:home:system-api.js}}
+</body>
+</html>

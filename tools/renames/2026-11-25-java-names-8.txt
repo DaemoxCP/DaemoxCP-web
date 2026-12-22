@@ -1,0 +1,2 @@
+# r26, 25/11/2026: a Java local the checks missed (da = from), found while renaming the catalog keys.
+local:src/main/java/org/daemoxcp/web/system/SystemStatus.java:307:daPkg fromPkg

@@ -1,0 +1,39 @@
+# r26, 25/11/2026: Java names in Italian that the check could not see because the same word stood in an English text
+# ("attiva" quoted in a message, /tmp/rimosse in a command, tmux new -s salto). Those texts are fixed in the same change;
+# with them clean, the check finds these. One pass of tools/JavaRename.java.
+member:org.daemoxcp.web.system.PackageCatalogTest#nomi names
+local:src/main/java/org/daemoxcp/web/system/Cron.java:158:nomi names
+local:src/main/java/org/daemoxcp/web/system/Cron.java:179:nomi names
+local:src/main/java/org/daemoxcp/web/system/Cron.java:206:nomi names
+local:src/main/java/org/daemoxcp/web/system/Cron.java:250:nomi namesByField
+local:src/main/java/org/daemoxcp/web/system/Cron.java:517:salto transition
+local:src/main/java/org/daemoxcp/web/system/Cron.java:563:nomi names
+local:src/main/java/org/daemoxcp/web/system/CronManagement.java:610:nuove newLines
+local:src/main/java/org/daemoxcp/web/system/CronManagement.java:611:nomi names
+local:src/main/java/org/daemoxcp/web/system/PeriodicReport.java:503:nomi names
+local:src/main/java/org/daemoxcp/web/system/SystemStatus.java:277:nomi names
+local:src/main/java/org/daemoxcp/web/system/SystemStatus.java:766:nomi names
+local:src/main/java/org/daemoxcp/web/system/SystemUpgrade.java:211:nessunaPatch noPatch
+local:src/main/java/org/daemoxcp/web/system/SystemUpgrade.java:1553:vecchie oldLibraries
+local:src/main/java/org/daemoxcp/web/system/SystemUpgrade.java:1554:nuove newLibraries
+local:src/main/java/org/daemoxcp/web/system/SystemUpgrade.java:1563:rimosse removedLibraries
+local:src/main/java/org/daemoxcp/web/system/SystemUpgrade.java:1587:servono neededLibraries
+local:src/main/java/org/daemoxcp/web/system/VirtualHost.java:121:nomi names
+local:src/main/java/org/daemoxcp/web/system/VirtualHost.java:151:nomi names
+local:src/main/java/org/daemoxcp/web/system/VirtualHost.java:164:nomi names
+local:src/main/java/org/daemoxcp/web/system/VirtualHost.java:259:nomi names
+local:src/main/java/org/daemoxcp/web/system/VirtualHost.java:496:nomi names
+local:src/main/java/org/daemoxcp/web/webserver/SSLWebServer.java:2585:nomi names
+local:src/main/java/org/daemoxcp/web/webserver/SSLWebServer.java:2608:salto bigJump
+local:src/main/java/org/daemoxcp/web/webserver/SSLWebServer.java:2786:nuove newLines
+local:src/main/java/org/daemoxcp/web/webserver/SSLWebServer.java:2906:nuove newLines
+local:src/main/java/org/daemoxcp/web/webserver/SSLWebServer.java:2975:rimosse removedIn84
+local:src/main/java/org/daemoxcp/web/webserver/SSLWebServer.java:3204:rimosse removed
+local:src/main/java/org/daemoxcp/web/webserver/SSLWebServer.java:3248:servonoKb neededKb
+local:src/main/java/org/daemoxcp/web/webserver/SSLWebServer.java:3295:nuove newReserved
+local:src/main/java/org/daemoxcp/web/webserver/SSLWebServer.java:3391:nuove newLines
+local:src/main/java/org/daemoxcp/web/webserver/SSLWebServer.java:3423:nuove newLines
+local:src/main/java/org/daemoxcp/web/webserver/SSLWebServer.java:4882:nessuna none
+local:src/main/java/org/daemoxcp/web/webserver/SSLWebServer.java:6227:attiva enabled
+local:tests/org/daemoxcp/web/system/VhostDeletionTest.java:113:nomi names
+local:tests/org/daemoxcp/web/system/VhostDeletionTest.java:207:nomi names

@@ -1,0 +1,38 @@
+# r26, 25/11/2026: the last Java names in Italian, the ones the first check could not see (Italian words that the
+# system dictionary also holds, like "visto", or two short parts, like "nonSo"). Found with the words of the old
+# Italian comments in the history of both panels. Two passes of tools/JavaRename.java, each checked.
+# --- pass 1: types
+type:org.daemoxcp.web.system.TrustedProxy$Filtrate Filtered
+# --- pass 2: members and variables
+member:org.daemoxcp.web.system.SystemStatus#eta age
+member:org.daemoxcp.web.system.PeriodicReport#imp setting
+member:org.daemoxcp.web.system.PeriodicReport#impSet saveSetting
+local:src/main/java/org/daemoxcp/web/system/Cron.java:448:linea rawLine
+local:src/main/java/org/daemoxcp/web/system/CronManagement.java:588:linea entryLine
+local:src/main/java/org/daemoxcp/web/system/Cron.java:634:frase sentence
+local:src/main/java/org/daemoxcp/web/system/PeriodicReport.java:719:frase sentence
+local:src/main/java/org/daemoxcp/web/system/PeriodicReport.java:719:largo width
+local:src/main/java/org/daemoxcp/web/system/PeriodicReport.java:693:largo width
+local:src/main/java/org/daemoxcp/web/system/DeleteDatabase.java:193:minima earliest
+local:src/main/java/org/daemoxcp/web/system/Fail2ban.java:122:cella hasJail
+local:src/main/java/org/daemoxcp/web/system/Fail2ban.java:163:cella hasJail
+local:src/main/java/org/daemoxcp/web/system/Fail2ban.java:368:ric reload
+local:src/main/java/org/daemoxcp/web/system/VirtualHost.java:387:termini terms
+local:src/main/java/org/daemoxcp/web/system/VirtualHost.java:432:visto seen
+local:src/main/java/org/daemoxcp/web/system/VirtualHost.java:432:nonSo unknown
+local:src/main/java/org/daemoxcp/web/system/VirtualHost.java:228:ind addresses
+local:src/main/java/org/daemoxcp/web/system/SystemUpgrade.java:1508:rim removed
+local:src/main/java/org/daemoxcp/web/system/SystemUpgrade.java:80:mag major
+local:src/main/java/org/daemoxcp/web/system/SoftwareVersions.java:132:eta age
+local:src/main/java/org/daemoxcp/web/system/SmtpClient.java:69:imp settings
+local:src/main/java/org/daemoxcp/web/system/SmtpClient.java:145:imp settings
+local:src/main/java/org/daemoxcp/web/system/SmtpClient.java:236:imp settings
+local:src/main/java/org/daemoxcp/web/system/SmtpClient.java:263:imp settings
+local:src/main/java/org/daemoxcp/web/webserver/SSLWebServer.java:13775:volute wanted
+local:src/main/java/org/daemoxcp/web/webserver/SSLWebServer.java:13781:filtrate filtered
+local:src/main/java/org/daemoxcp/web/webserver/SSLWebServer.java:11763:minimaMb minimumMb
+local:src/main/java/org/daemoxcp/web/webserver/SSLWebServer.java:3267:dip dependents
+local:src/main/java/org/daemoxcp/web/webserver/SSLWebServer.java:4702:imp blockers
+local:tests/org/daemoxcp/web/system/PkgBranchTest.java:222:imp fingerprint
+local:tests/org/daemoxcp/web/system/VhostDeletionTest.java:258:cart folder
+local:tests/org/daemoxcp/web/webserver/HostCheckTest.java:80:miei mine

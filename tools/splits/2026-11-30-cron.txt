@@ -1,0 +1,24 @@
+# CLASS-SPLIT.md stage 4f: CronManagement (the Cron page) by what each part does. CronManagement keeps the crontabs
+# listed and read, the users and the read-only ones, the system as the page sees it (OsAccess), and the runs under way
+# with the static initializer that makes the restart wait for them. Its static synchronized methods were given their
+# lock in their body first (java tools/JavaSplit.java lock ...): moved, they still exclude each other on
+# CronManagement's monitor.
+# Run: java tools/JavaSplit.java split <jar without org/daemoxcp> <this file>
+class   org.daemoxcp.web.system.CronManagement
+mode    members
+stage   4
+
+group org.daemoxcp.web.system.CronEdits save toggle delete variables saveText edit jobText validate normalize newMisplaced VARIABLE_NAME
+doc   A crontab's jobs changed from the page: a job saved, switched off or on, deleted, the variables, the whole text; each change checked against the version read, by cron's rules, the copy before it kept.
+
+group org.daemoxcp.web.system.CronMoves move transfer moveAll MAX_MOVES moveOldOffMarks onlyMarksChanged
+doc   Jobs moved to the crontab of their site's user, one or all of them, removed first and added after; and the off marks of before moved to today's, at every start.
+
+group org.daemoxcp.web.system.CronVersions saveVersion versions readVersion version restore VERSIONS_KEPT VERSION_FILE VERSION_NAME
+doc   The copies of a crontab kept before each change: saved, listed, read, and the way back to one of them.
+
+group org.daemoxcp.web.system.CronHistory LogEntry LINE_BSD LINE_5424 entries history
+doc   What cron ran, read from its log: the lines in both of syslog's formats, a crontab's history.
+
+group org.daemoxcp.web.system.CronRuns run prepare Prepared folderExists follow kill runStatus stop cleanUp MAX_RUNS MAX_DURATION_MS KEEP_RUNS_MS PATH_CRON RANDOM executor
+doc   A job run now, as cron would run it (its user, its variables, its folder, its shell), in a job of its own the page follows, with a time limit; stopped on request.

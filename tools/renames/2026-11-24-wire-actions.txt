@@ -1,0 +1,64 @@
+# r26, 24/11/2026: the action names and the confirmation codes the pages send, changed on both sides in one step.
+# Applied by a context-limited script (only System_API, cron_api and delete_mysql_user on the server; sysApi(...),
+# action: '...', the tests' mocks on the pages side), then checked with the suite and the browser tests.
+
+# --- /system_api actions
+be_elimina be_delete
+be_lista be_list
+os_istruzioni os_instructions
+os_patch_anteprima os_patch_preview
+os_prepara os_prepare
+os_verifica os_verify
+os_versioni os_versions
+ramo_anteprima branch_preview
+ramo_cambia branch_change
+ramo_stato branch_status
+rapporto_anteprima report_preview
+rapporto_invia report_send
+rapporto_password_svuota report_password_clear
+rapporto_prova report_test
+rapporto_salva report_save
+rapporto_stato report_status
+riavvio_annulla reboot_cancel
+riavvio_anteprima reboot_preview
+riavvio_ora reboot_now
+riepilogo_sistema system_summary
+salto_librerie jump_libraries
+salto_prosegui jump_continue
+salto_stato jump_status
+versioni versions
+
+# --- /cron_api actions (and the key: azione -> action)
+elenco list
+testo text
+spiega explain
+versione version
+storia history
+esecuzione run_status
+salva save
+interruttore toggle
+elimina delete
+variabili variables
+ripristina restore
+esegui run
+ferma stop
+
+# --- /delete_mysql_user actions
+anteprima preview
+
+# --- the confirmation codes the server checks
+CORREGGI FIX
+MIGRA_A_8.4 MIGRATE_TO_8.4
+TORNA_ALLA_8.0 BACK_TO_8.0
+ELIMINA DELETE
+MANUTENZIONE MAINTENANCE
+AGGIORNA UPGRADE
+INVIA SEND
+PROSEGUI CONTINUE
+RIAVVIA_IL_SERVER REBOOT_THE_SERVER
+PREPARA PREPARE
+INSTALLA_RC INSTALL_RC
+RIMUOVI_RC REMOVE_RC
+INSTALLA_FAIL2BAN INSTALL_FAIL2BAN
+AGGIORNA-KAFKA UPGRADE-KAFKA
+MIGRA MIGRATE

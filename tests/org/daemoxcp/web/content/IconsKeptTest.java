@@ -1,0 +1,159 @@
+package org.daemoxcp.web.content;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * The panel's icons as the sources keep them (18/12/2026, the owner's wish: a free Font Awesome icon on everything that
+ * has one). tests/icons-browser-test.js measures the pages as they open; this test covers what a page does later, when
+ * a script writes a button's or a heading's words, and the rules shared by all pages.
+ *
+ *  1. No script sets textContent or innerText of a button, a button-looking link or a heading that has an icon in its
+ *     page, or is empty there for a script to fill (by its id, written out or kept in a variable): that would take the
+ *     icon away, or never give it. It calls
+ *     panelIconText(element, icon, words) (panel.js), or writes into a span of its own beside the icon.
+ *  2. panelIconText puts a decorative Font Awesome icon before the words, without markup (the words are text).
+ *  3. Every icon written in a page, in the layout or in a script is decorative (aria-hidden="true"): the words beside it
+ *     say what it is (r9).
+ *  4. Every notice (.alert) shows an icon for its kind as well as its colour (frame.css), with an empty alternative
+ *     text, and a notice that has its own icon keeps only that one.
+ *  5. The language switch (IT, EN) has the icon that names it.
+ *  6. Every badge coloured for good, bad or watch out (green, red, yellow) shows an icon for its colour (frame.css),
+ *     unless it has its own; every role's badge shows the role's icon (panel.css).
+ *
+ * Anywhere (it reads the sources), from the project root:
+ *   java -cp tests org.daemoxcp.web.content.IconsKeptTest
+ */
+public class IconsKeptTest {
+
+    static int failed = 0;
+
+    static void check(String what, boolean ok) {
+        System.out.println((ok ? "  OK     " : "  FAILED ") + what);
+        if (!ok) failed++;
+    }
+
+    static List<Path> files(String dir, String suffix) throws Exception {
+        try (var s = Files.walk(Path.of(dir))) {
+            return s.filter(p -> p.toString().endsWith(suffix)).sorted().toList();
+        }
+    }
+
+    /** A button, a link or a heading with an id, and what it holds up to its end. */
+    static final Pattern ELEMENT = Pattern.compile("<(button|a|h[1-6])\\b([^>]*?)\\bid=\\\\?\"([A-Za-z][A-Za-z0-9_-]*)\\\\?\"([^>]*)>(.*?)</\\1>",
+            Pattern.DOTALL);
+    static final Pattern ICON = Pattern.compile("<i class=\\\\?\"[^\"\\\\]*\\bfa-");
+    /** An element looked up by its id: document.getElementById, and the pages' short names for it. */
+    static final String LOOKUP = "(?:document\\.getElementById|cId|dbEl)\\(\\s*'([A-Za-z][A-Za-z0-9_-]*)'\\s*\\)";
+    static final Pattern WORDS_SET = Pattern.compile(LOOKUP + "\\.(?:textContent|innerText)\\s*=(?!=)");
+    static final Pattern HELD = Pattern.compile("(?:const|let|var)\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\s*=\\s*" + LOOKUP + "\\s*;");
+
+    public static void main(String[] args) throws Exception {
+        System.out.println("== 1. No script takes an icon away ==");
+        Map<String, String> withIcon = new TreeMap<>();
+        List<Path> sources = new ArrayList<>(files("src/main/resources/pages", ".html"));
+        sources.add(Path.of("src/main/java/org/daemoxcp/web/content/Layout.java"));
+        for (Path p : sources) {
+            Matcher m = ELEMENT.matcher(Files.readString(p));
+            while (m.find()) {
+                boolean control = !m.group(1).equals("a") || (m.group(2) + m.group(4)).matches("(?s).*class=\\\\?\"[^\"\\\\]*\\bbtn\\b.*");
+                // An empty one is filled by a script when it is shown (a shared dialog's title): with its icon too.
+                boolean icon = ICON.matcher(m.group(5)).find() || m.group(5).isBlank();
+                if (control && icon && !m.group(5).contains("<span id=")) withIcon.put(m.group(3), p.getFileName().toString());
+            }
+        }
+        check("buttons and headings with an icon (or empty) and an id found in the pages and the layout (" + withIcon.size() + ")", withIcon.size() >= 60);
+        for (String id : List.of("panelAskTitle", "panelAskGo", "panelAskCancel", "cronModalTitle", "cronRunClose", "delClose", "dbClose")) {
+            check("among them #" + id, withIcon.containsKey(id));
+        }
+        List<String> taken = new ArrayList<>();
+        List<Path> scripts = files("src/main/resources/assets", ".js");
+        for (Path p : scripts) {
+            String js = Files.readString(p);
+            Matcher m = WORDS_SET.matcher(js);
+            while (m.find()) if (withIcon.containsKey(m.group(1))) taken.add(p.getFileName() + ": #" + m.group(1));
+            Matcher h = HELD.matcher(js);
+            while (h.find()) {
+                if (!withIcon.containsKey(h.group(2))) continue;
+                Matcher set = Pattern.compile("(?<![A-Za-z0-9_$.])" + Pattern.quote(h.group(1)) + "\\.(?:textContent|innerText)\\s*=(?!=)").matcher(js);
+                if (set.find(h.end())) taken.add(p.getFileName() + ": #" + h.group(2) + " (as " + h.group(1) + ")");
+            }
+        }
+        check("no script sets the words of a button or heading that has an icon" + (taken.isEmpty() ? "" : ": not " + taken), taken.isEmpty());
+        long calls = 0;
+        for (Path p : scripts) calls += Pattern.compile("\\bpanelIconText\\(").matcher(Files.readString(p)).results().count();
+        check("the scripts call panelIconText (" + calls + " times)", calls >= 20);
+
+        System.out.println("== 2. panelIconText ==");
+        String panelJs = Files.readString(Path.of("src/main/resources/assets/panel.js"));
+        Matcher f = Pattern.compile("function panelIconText\\(el, icon, text\\) \\{(.*?)\\n\\}", Pattern.DOTALL).matcher(panelJs);
+        String body = f.find() ? f.group(1) : "";
+        check("panel.js defines panelIconText(el, icon, text)", !body.isEmpty());
+        check("it makes an <i> with the Font Awesome class, decorative, then the words as text",
+                body.contains("document.createElement('i')") && body.contains("'fas ' + icon") && body.contains("setAttribute('aria-hidden', 'true')")
+                        && body.contains("el.replaceChildren(i, document.createTextNode(String(text)))") && !body.contains("innerHTML"));
+
+        System.out.println("== 3. Every icon decorative ==");
+        Pattern anyIcon = Pattern.compile("<i class=\\\\?\"[^\"\\\\]*\\bfa-[^>]*>");
+        List<String> spoken = new ArrayList<>();
+        int icons = 0;
+        List<Path> all = new ArrayList<>(sources);
+        all.addAll(scripts);
+        for (Path p : all) {
+            Matcher m = anyIcon.matcher(Files.readString(p));
+            while (m.find()) {
+                icons++;
+                if (!m.group().matches("(?s).*aria-hidden=\\\\?\"true\\\\?\".*")) spoken.add(p.getFileName() + ": " + m.group());
+            }
+        }
+        check("icons written in the pages, the layout and the scripts (" + icons + ")", icons >= 500);
+        check("every one with aria-hidden=\"true\"" + (spoken.isEmpty() ? "" : ": not " + spoken.subList(0, Math.min(5, spoken.size()))), spoken.isEmpty());
+
+        System.out.println("== 4. Every notice with an icon ==");
+        String frame = Files.readString(Path.of("src/main/resources/assets/frame.css"));
+        check("frame.css draws an icon before every notice, in the solid font",
+                frame.contains(".alert::before { float: left; margin-right: .5rem; font: var(--fa-font-solid);"));
+        for (String[] kind : new String[][] { { "danger", "f06a" }, { "warning", "f071" }, { "success", "f058" }, { "info", "f05a" } }) {
+            check("a notice of kind " + kind[0] + " has its icon (\\" + kind[1] + "), with an empty alternative text",
+                    Pattern.compile("\\.alert-" + kind[0] + "::before[^{]*\\{ content: \"\\\\" + kind[1] + "\"; content: \"\\\\" + kind[1] + "\" / \"\"; \\}")
+                            .matcher(frame).find());
+        }
+        check("the other kinds (primary, secondary, light, dark) have the information icon",
+                frame.contains(".alert-primary::before, .alert-secondary::before, .alert-light::before, .alert-dark::before { content: \"\\f05a\";"));
+        check("a notice with its own icon (not a button's or a link's) keeps only that one",
+                frame.contains(".alert:has(i[class*=\"fa-\"]:not(button i, a i))::before { content: none; }"));
+
+        System.out.println("== 5. The language switch ==");
+        String layout = Files.readString(Path.of("src/main/java/org/daemoxcp/web/content/Layout.java"));
+        check("the IT/EN group comes after the language icon, decorative",
+                layout.contains("\"<div class=\\\"lang-switch\\\"><i class=\\\"fas fa-language\\\" aria-hidden=\\\"true\\\"></i>\"")
+                        && frame.contains(".lang-switch { display: inline-flex;"));
+
+        System.out.println("== 6. Badges of a state and of a role ==");
+        check("frame.css draws an icon before every green, red and yellow badge, in the solid font",
+                frame.contains(".badge:is(.bg-success, .text-bg-success, .bg-danger, .text-bg-danger, .bg-warning, .text-bg-warning)::before"
+                        + " { font: var(--fa-font-solid); margin-right: .3em; }"));
+        for (String[] kind : new String[][] { { "success", "f058" }, { "danger", "f06a" }, { "warning", "f071" } }) {
+            check("a " + kind[0] + " badge has its icon (\\" + kind[1] + "), with an empty alternative text",
+                    frame.contains(".badge:is(.bg-" + kind[0] + ", .text-bg-" + kind[0] + ")::before { content: \"\\" + kind[1]
+                            + "\"; content: \"\\" + kind[1] + "\" / \"\"; }"));
+        }
+        check("a badge with its own icon keeps only that one", frame.contains(".badge:has(i[class*=\"fa-\"])::before { content: none; }"));
+        String panelCss = Files.readString(Path.of("src/main/resources/assets/panel.css"));
+        check("every role's badge has its icon",
+                panelCss.contains(".role-badge::before { font: var(--fa-font-solid); margin-right: .3em; }")
+                        && panelCss.contains(".role-badge.role-superadmin::before { content: \"\\f521\"; content: \"\\f521\" / \"\"; }")
+                        && panelCss.contains(".role-badge.role-admin::before { content: \"\\f505\"; content: \"\\f505\" / \"\"; }")
+                        && panelCss.contains(".role-badge.role-operator::before { content: \"\\f4fe\"; content: \"\\f4fe\" / \"\"; }")
+                        && panelCss.contains(".role-badge.role-viewer::before { content: \"\\f06e\"; content: \"\\f06e\" / \"\"; }"));
+
+        System.out.println(failed == 0 ? "\nALL PASSED" : "\n" + failed + " FAILED");
+        System.exit(failed == 0 ? 0 : 1);
+    }
+}

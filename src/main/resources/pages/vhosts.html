@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+{{HEAD:vhosts}}
+    <title>{{t:vhosts.title}}</title>
+</head>
+<body>
+{{LAYOUT:vhosts}}
+<main id="main" tabindex="-1" class="content container mt-4">
+    <div class="content-container">
+        <h1 class="h2 mb-4"><i class="fas fa-globe me-2" aria-hidden="true"></i>{{t:nav.vhosts}}</h1>
+        <div class="mb-4">
+            <a href="/add_vhost" class="btn btn-primary"><i class="fas fa-plus me-1" aria-hidden="true"></i> {{t:vhosts.create}}</a>
+            <button type="button" class="btn btn-outline-info ms-2" data-action="checkVhosts" id="btnVhostChecker">
+                <i class="fas fa-search me-1" aria-hidden="true"></i> {{t:vhosts.checkAll}}
+            </button>
+            <button type="button" class="btn btn-outline-danger ms-2" data-action="runSSLDiagnostics" id="btnSSLDiag">
+                <i class="fas fa-stethoscope me-1" aria-hidden="true"></i> {{t:vhosts.sslDiag}}
+            </button>
+            <button type="button" class="btn btn-success ms-2" data-action="fixAllSSLPermissions" id="btnFixPerms">
+                <i class="fas fa-key me-1" aria-hidden="true"></i> {{t:vhosts.fixSslPerms}}
+            </button>
+            <button type="button" class="btn btn-outline-warning ms-2" data-action="checkNginxHealth" id="btnNginxHealth">
+                <i class="fas fa-heartbeat me-1" aria-hidden="true"></i> {{t:vhosts.nginxHealth}}
+            </button>
+            <span id="vhostStatusBadge" class="ms-2"></span>
+        </div>
+        <div id="vhUsers" class="alert alert-warning py-2 small d-none" role="status"></div>
+        <div id="vhUsersResult" class="mb-2" role="status" aria-live="polite"></div>
+        <div class="table-responsive">
+            <table class="table table-cards table-hover">
+                <caption class="visually-hidden">{{t:vhosts.caption}}</caption>
+                <thead class="table-light"><tr><th scope="col">{{t:vhosts.col.domain}}</th><th scope="col">{{t:vhosts.col.runsAs}}</th><th scope="col">{{t:vhosts.col.php}}</th><th scope="col">{{t:vhosts.col.certificate}}</th><th scope="col">{{t:vhosts.col.https}}</th><th scope="col">{{t:vhosts.col.cfSync}}</th><th scope="col">{{t:common.actions}}</th></tr></thead>
+                <tbody id="vhostsTableBody"></tbody>
+            </table>
+        </div>
+        <p class="small text-muted">{{t:vhosts.cfSyncHelp}}</p>
+    </div>
+</main>
+
+<div class="modal fade" id="deleteModal" tabindex="-1" aria-labelledby="deleteModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title h5 text-long me-2" id="deleteModalTitle"><i class="fas fa-trash me-2" aria-hidden="true"></i>{{t:common.delete}} <span id="domainToDelete"></span></h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button>
+            </div>
+            <div class="modal-body">
+                <div id="delLoading" class="text-center py-3" role="status">
+                    <div class="spinner-border text-danger" aria-hidden="true"></div>
+                    <p class="mt-2 mb-0">{{t:vhosts.del.checking}}</p>
+                </div>
+                <div id="delPreview" class="d-none">
+                    <h3 class="h6 text-risk"><i class="fas fa-minus-circle me-1" aria-hidden="true"></i>{{t:vhosts.del.removed}}</h3>
+                    <ul class="mb-3">
+                        <li>{{t:vhosts.del.confItem}} <code id="delConf" class="text-long"></code>. {{t:vhosts.del.archivedIn}} <code id="delArchive" class="text-long"></code>{{t:vhosts.del.archivedHow.html}}</li>
+                        <li id="delDnsItem">{{t:vhosts.del.dnsItem}}</li>
+                        <li id="delUser" class="d-none"></li>
+                    </ul>
+                    <h3 class="h6 text-ok"><i class="fas fa-check-circle me-1" aria-hidden="true"></i>{{t:vhosts.del.kept}}</h3>
+                    <ul class="mb-3">
+                        <li>{{t:vhosts.del.folder}} <code id="delFolder" class="text-long"></code> {{t:vhosts.del.folderContent}} {{t:vhosts.del.folderClosed}}<span id="delFolderNo" class="d-none"> {{t:vhosts.del.folderMissing}}</span></li>
+                        <li>{{t:vhosts.del.keptData}}</li>
+                    </ul>
+                    <h3 class="h6"><i class="fas fa-cloud me-1" aria-hidden="true"></i>{{t:vhosts.del.dnsTitle}}</h3>
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" role="switch" id="delSync">
+                        <label class="form-check-label" for="delSync">{{t:vhosts.del.syncLabel}}</label>
+                    </div>
+                    <div id="delDns"></div>
+                </div>
+                <div id="delResult" class="d-none" role="status" aria-live="polite"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal" id="delClose"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</button>
+                <button type="button" class="btn btn-danger" id="confirmDelete" disabled><i class="fas fa-trash me-1" aria-hidden="true"></i>{{t:vhosts.del.confirm}}</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="fixPermissionsModal" tabindex="-1" aria-labelledby="fixPermissionsModalTitle">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header"><h2 class="modal-title h5" id="fixPermissionsModalTitle"><i class="fas fa-shield-alt me-2" aria-hidden="true"></i>{{t:vhosts.perms.title}}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button></div>
+            <div class="modal-body">
+                <p>{{t:vhosts.perms.question}} <strong id="domainToFix"></strong>?</p>
+                <ul class="small text-muted">
+                    <li>{{t:vhosts.perms.dirs}}</li>
+                    <li>{{t:vhosts.perms.files}}</li>
+                </ul>
+                <div id="fixPermissionsResult" class="mt-3">
+                    <div class="alert" id="fixPermissionsAlert"></div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</button>
+                <button type="button" class="btn btn-warning" id="confirmFixPermissions"><i class="fas fa-wrench me-1" aria-hidden="true"></i>{{t:vhosts.perms.title}}</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Nginx Health Modal -->
+<div class="modal fade" id="nginxHealthModal" tabindex="-1" aria-labelledby="nginxHealthModalTitle">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title h5" id="nginxHealthModalTitle"><i class="fas fa-heartbeat me-2" aria-hidden="true"></i>{{t:vhosts.health.title}}</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button>
+            </div>
+            <div class="modal-body">
+                <div id="nginxHealthLoading" class="text-center py-3">
+                    <div class="spinner-border text-warning" role="status"></div>
+                    <p class="mt-2 mb-0">{{t:vhosts.health.loading}}</p>
+                </div>
+                <div id="nginxHealthResults">
+                    <div id="nginxHealthStatus" class="alert mb-3"></div>
+                    <h3 class="h6 mb-2"><i class="fas fa-list-check me-1" aria-hidden="true"></i> {{t:vhosts.health.checks}}</h3>
+                    <div id="nginxHealthChecks" class="mb-3"></div>
+                    <div id="nginxHealthIssuesBox">
+                        <h3 class="h6 text-danger mb-2"><i class="fas fa-exclamation-triangle me-1" aria-hidden="true"></i> {{t:vhosts.health.issues}}</h3>
+                        <ul id="nginxHealthIssues" class="mb-3"></ul>
+                        <button type="button" class="btn btn-warning w-100" data-action="runNginxAutofix" id="btnNginxAutofix">
+                            <i class="fas fa-magic me-1" aria-hidden="true"></i> {{t:vhosts.health.autofix}}
+                        </button>
+                    </div>
+                </div>
+                <div id="nginxAutofixResults" class="mt-3">
+                    <hr>
+                    <h3 class="h6"><i class="fas fa-wrench me-1" aria-hidden="true"></i> {{t:vhosts.health.autofixResult}}</h3>
+                    <div id="nginxAutofixFixed" class="mb-2"></div>
+                    <div id="nginxAutofixFailed" class="mb-2"></div>
+                    <div id="nginxAutofixDiag"></div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.close}}</button>
+                <button type="button" class="btn btn-outline-warning" data-action="checkNginxHealth" id="btnNginxHealthRefresh" hidden>
+                    <i class="fas fa-sync me-1" aria-hidden="true"></i> {{t:common.refresh}}
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="vhostCheckerModal" tabindex="-1" aria-labelledby="vhostCheckerModalTitle">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content">
+            <div class="modal-header"><h2 class="modal-title h5" id="vhostCheckerModalTitle"><i class="fas fa-search me-2" aria-hidden="true"></i>{{t:vhosts.checker.title}}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button></div>
+            <div class="modal-body">
+                <div id="vhostCheckerStatus">
+                    <div class="text-center py-3">
+                        <div class="spinner-border text-primary" role="status"></div>
+                        <p class="mt-2 mb-0">{{t:vhosts.checker.loading}}</p>
+                    </div>
+                </div>
+                <div id="vhostCheckerDetails">
+                    <div class="mb-3">
+                        <h3 class="h6"><i class="fas fa-chart-bar me-1" aria-hidden="true"></i> {{t:vhosts.checker.summary}}</h3>
+                        <p id="vhostCheckerSummary"></p>
+                    </div>
+                    <div id="vhostIssuesList" class="mb-3"></div>
+                    <div class="alert alert-info small">
+                        <i class="fas fa-info-circle me-1" aria-hidden="true"></i>
+                        {{t:vhosts.checker.detectable.html}}
+                    </div>
+                    <div id="vhostFixResult" class="mt-3">
+                        <div class="alert" id="vhostFixAlert"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.close}}</button>
+                <button type="button" class="btn btn-warning" id="confirmVhostFix" hidden>
+                    <i class="fas fa-wrench me-1" aria-hidden="true"></i>{{t:vhosts.checker.fix}}
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="sslDiagModal" tabindex="-1" aria-labelledby="sslDiagModalTitle">
+    <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header bg-danger text-white">
+                <h2 class="modal-title h5" id="sslDiagModalTitle"><i class="fas fa-stethoscope me-2" aria-hidden="true"></i>{{t:vhosts.diag.title}}</h2>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button>
+            </div>
+            <div class="modal-body">
+                <div id="sslDiagLoading">
+                    <div class="text-center py-4">
+                        <div class="spinner-border text-danger spinner-large" role="status"></div>
+                        <p class="mt-3 mb-0">{{t:vhosts.diag.loading}}</p>
+                        <small class="text-muted">{{t:vhosts.diag.loadingDetail}}</small>
+                    </div>
+                </div>
+                <div id="sslDiagResults">
+                    <!-- System Status -->
+                    <div class="card mb-3">
+                        <div class="card-header bg-dark text-white"><h3 class="card-heading"><i class="fas fa-server me-2" aria-hidden="true"></i>{{t:vhosts.diag.system}}</h3></div>
+                        <div class="card-body" id="sslDiagSystem"></div>
+                    </div>
+
+                    <!-- Summary -->
+                    <div class="card mb-3">
+                        <div class="card-header" id="sslDiagSummaryHeader"><h3 class="card-heading"><i class="fas fa-chart-pie me-2" aria-hidden="true"></i>{{t:vhosts.diag.summary}}</h3></div>
+                        <div class="card-body" id="sslDiagSummary"></div>
+                    </div>
+
+                    <!-- Domains -->
+                    <div class="card mb-3">
+                        <div class="card-header bg-primary text-white"><h3 class="card-heading"><i class="fas fa-globe me-2" aria-hidden="true"></i>{{t:vhosts.diag.domains}}</h3></div>
+                        <div class="card-body p-0">
+                            <div class="accordion" id="sslDiagDomains"></div>
+                        </div>
+                    </div>
+
+                    <!-- Nginx Errors -->
+                    <div class="card">
+                        <div class="card-header bg-warning text-dark"><h3 class="card-heading"><i class="fas fa-exclamation-triangle me-2" aria-hidden="true"></i>{{t:vhosts.diag.errors}}</h3></div>
+                        <div class="card-body">
+                            <pre id="sslDiagErrors" class="mb-0 small"></pre>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.close}}</button>
+                <button type="button" class="btn btn-danger" data-action="runSSLDiagnostics">
+                    <i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:vhosts.diag.rerun}}
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+{{FOOTER}}
+<input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
+{{SCRIPTS:vhosts}}
+</body>
+</html>

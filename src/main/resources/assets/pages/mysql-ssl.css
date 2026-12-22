@@ -1,0 +1,8 @@
+/* MySQL's TLS: the options, the certificates (self-signed, imported, Let's Encrypt), the clients' certificates. */
+.cert-path { font-size: 0.75em; }
+.cert-key { width: 44%; }
+.le-fields { max-width: 580px; }
+.le-key { width: 80px; }
+#le-txt-value { word-break: break-all; }
+.client-cert-name { max-width: 420px; }
+#mysql-ssl-log-text { max-height: 140px; overflow-y: auto; white-space: pre-wrap; }

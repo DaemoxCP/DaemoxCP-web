@@ -1,0 +1,37 @@
+# CLASS-SPLIT.md stage 3a: KafkaApi's 67 actions by group. Run: java tools/JavaSplit.java split <jar> <this file>
+class   org.daemoxcp.web.handlers.kafka.KafkaApi
+method  handlePostRequest
+answer  response
+call    KafkaCall
+action  KafkaAction
+
+group org.daemoxcp.web.handlers.kafka.KafkaServices status start stop start_all stop_all diagnostics health_check repair clear_logs
+doc   The Kafka and Kafka Connect services: their state, starting and stopping them together, the diagnostics, the
+doc   health check and its repair, the logs.
+
+group org.daemoxcp.web.handlers.kafka.KafkaMaintenance migration_preflight migration_backup migration_sizing snapshot_progress snapshot_phase orphan_topics orphan_topics_delete migration_lock_packages migration_set_compression kafka_upgrade_4x migration_verify migration_restore_connectors migration_start full_cleanup kafka_uninstall_preview kafka_uninstall
+doc   Kafka's maintenance: the checks before a migration, its backup and the disk it needs, the snapshot's progress,
+doc   the orphan topics, the packages' lock, Kafka Connect's compression, the upgrade to Kafka 4, the migration to KRaft
+doc   and its verification, the connectors restored from a backup, the full reset, the uninstall.
+
+group org.daemoxcp.web.handlers.kafka.KafkaTopics list_topics create_topic delete_topic describe_topic
+doc   Kafka's topics: listed, created, deleted, described.
+
+group org.daemoxcp.web.handlers.kafka.KafkaConnectors list_connectors list_connectors_with_status connector_status pause_connector resume_connector restart_connector delete_connector cleanup_failed_connectors update_connector_description get_mysql_databases get_mysql_users get_mysql_host
+doc   Kafka Connect's connectors: listed with their state, paused, resumed, restarted, deleted (the failed ones at once),
+doc   their description; and the MySQL databases, users and host a new connector reads.
+
+group org.daemoxcp.web.handlers.kafka.KafkaPresets save_preset list_presets delete_preset export_presets import_presets
+doc   The connectors' presets: saved, listed, deleted, exported and imported.
+
+group org.daemoxcp.web.handlers.kafka.KafkaSettings get_broker_config update_broker_config get_memory_config update_memory_config
+doc   Kafka's settings: the broker's message sizes and the memory of the broker and of Kafka Connect.
+
+group org.daemoxcp.web.handlers.kafka.KafkaJobs stream_start kafka_job_status kafka_job_list kafka_job_clear
+doc   The jobs of Kafka's long operations: one started with its progress (EventSource), their state, their list, the
+doc   finished ones cleared.
+
+group org.daemoxcp.web.handlers.mysql.MysqlTlsActions get_mysql_ssl_config set_mysql_ssl_options mysql_ssl_generate_selfsigned mysql_ssl_import mysql_ssl_le_start mysql_ssl_le_confirm mysql_ssl_le_status mysql_ssl_le_cancel mysql_ssl_generate_client_cert mysql_ssl_diagnostics mysql_ssl_fix_client_cert_perms mysql_ssl_client_cert_download mysql_ssl_client_cert_info
+doc   MySQL's TLS, the MySQL SSL page's actions: the configuration and its options, the server's certificate (self-signed,
+doc   imported, from Let's Encrypt), the client's certificate and its permissions, the diagnostics. Answered on
+doc   /kafka_api, where the page has always sent them, with the same permissions as the page.

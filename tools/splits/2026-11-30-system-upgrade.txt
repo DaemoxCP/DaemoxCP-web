@@ -1,0 +1,26 @@
+# CLASS-SPLIT.md stage 4b: SystemUpgrade (FreeBSD's upgrades) by what each part does. SystemUpgrade keeps what the
+# parts share: the job's log, a step of it, the services' list, the copies' folder.
+# Run: java tools/JavaSplit.java split <jar without org/daemoxcp> <this file>
+class   org.daemoxcp.web.system.SystemUpgrade
+mode    members
+stage   4
+
+group org.daemoxcp.web.system.FreebsdRelease targetVersions preflight direction publication validTarget wayBackEnvironment fallbackEnvironment panelStartCommand instructions classifyService verifyAfter
+doc   A new FreeBSD release: the versions there are, the checks before, whether it is published, the steps a person does
+doc   on the server's console, and the check after.
+
+group org.daemoxcp.web.system.FreebsdPreparation preparation
+doc   The preparation of a release upgrade: what is copied, checked and downloaded before the person's steps.
+
+group org.daemoxcp.web.system.FreebsdPatches applyPatch patchOnly patchPreview
+doc   FreeBSD's patches of the same release: what they would change, and applied, with or without a way back.
+
+group org.daemoxcp.web.system.ServerReboot commandPath reboot refusalReason explainRefusal cancelReboot
+doc   The server's restart: scheduled in some minutes, refused and why, cancelled.
+
+group org.daemoxcp.web.system.BootEnvironments bootEnvironments deleteBootEnvironment
+doc   The ways back: the boot environments the panel made, listed and deleted.
+
+group org.daemoxcp.web.system.VersionJump VERSION_JUMP_STATE LEGACY_JUMP_STATE LEGACY_JUMP_KEYS LEGACY_STEP_KEYS LEGACY_JUMP_VALUES whatFreebsdUpdateAsks LIBRARIES_REGEX MANUAL_COMMANDS linesOf librariesFromIndex librariesSummary removedLibraries readJumpState fromLegacyJumpState renameValue renameKey writeJumpState JUMP_HALF_WAY continuationRefusal hasPreparedJump versionJumpStatus proceed
+doc   The release upgrade's guided continuation: its state across restarts, what freebsd-update asks, the old libraries
+doc   it leaves, and the next round.

@@ -1,0 +1,15 @@
+# r26, 24/11/2026: the settings table and what it stores. impostazioni(chiave, valore, aggiornato) becomes
+# settings(name, value, updated_at); the Italian setting names and the values of the periodic report take their
+# English ones. Already installed panels move over at startup (dataBaseManager.migrateLegacySettings), so the old
+# names below are left, on purpose, in dataBaseManager's two tables of earlier names.
+# setting names
+smtp_mittente smtp_sender
+smtp_nome smtp_sender_name
+smtp_sicurezza smtp_security
+smtp_utente smtp_user
+# how often the report goes, the SMTP security, the outcome of the last report
+giornaliero daily
+settimanale weekly
+mensile monthly
+nessuna none
+riuscito succeeded

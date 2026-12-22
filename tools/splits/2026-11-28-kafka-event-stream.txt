@@ -1,0 +1,19 @@
+# CLASS-SPLIT.md stage 3c: KafkaEventStream's members by what they do; the stream itself (the offer, the request, the
+# events) stays. Run: java tools/JavaSplit.java split <jar without org/daemoxcp> <this file>
+class   org.daemoxcp.web.handlers.kafka.KafkaEventStream
+mode    members
+
+group org.daemoxcp.web.handlers.kafka.DebeziumTls migrateTlsAtBoot DEBEZIUM_TLS_DIR DEBEZIUM_KEYSTORE DEBEZIUM_TRUSTSTORE debeziumJksPassword opensslVerifyCert ensureDebeziumJks
+doc   Debezium's TLS: its own client certificate, keystore and truststore (root:kafka, their own password), and the
+doc   connectors of before moved to them at startup.
+
+group org.daemoxcp.web.handlers.kafka.ConnectorMysql getLocalRootPassword getRootSslConnection connectorMysql checkMysqlRequirements getTablesWithPrimaryKey
+doc   The MySQL side of a connector: the panel's root connection over TLS, the source's requirements (binlog, the
+doc   user's grants) and the tables with a primary key.
+
+group org.daemoxcp.web.handlers.kafka.ConnectorCreation createConnectorFromPresetWithSSE createConnectorWithSSE waitForSnapshotWithSSE createDebeziumConnectorInternal createDebeziumConnectorInternalSteps
+doc   A Debezium connector created step by step over the stream: from the page's fields or a preset, the checks, the
+doc   connector in Connect, the snapshot followed to its end.
+
+group org.daemoxcp.web.handlers.kafka.KafkaFullCleanup runFullCleanupWithSSE
+doc   Kafka's full reset over the stream: connectors, topics and data removed, the services formatted and started again.

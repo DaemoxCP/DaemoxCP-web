@@ -1,0 +1,6 @@
+/* The account page: the passkeys and the email code. */
+.security-card { margin-bottom: 20px; }
+.passkey-item { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 10px; border-bottom: 1px solid var(--border-color); }
+.passkey-item:last-child { border-bottom: none; }
+.passkey-item .meta { min-width: 0; overflow-wrap: anywhere; }
+.code-input { letter-spacing: 6px; font-size: 1.25rem; max-width: 12rem; }

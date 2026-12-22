@@ -1,0 +1,10 @@
+# r26, 24/11/2026: the keys the pages still read under their old names. On 16/10/2026 the server renamed
+# verdetto -> verdict, problemi -> issues and uscita -> output (#22) without the pages, and the browser tests' mock
+# data kept the old names, so nobody noticed. The pages' reads and the mocks now use the names the server sends.
+# The counts of files by type (SystemUpgrade, the FreeBSD patch preview) move to English on both sides too.
+verdetto verdict
+problemi issues
+uscita output
+aggiornati updated
+aggiunti added
+rimossi removed

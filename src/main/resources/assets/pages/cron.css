@@ -1,0 +1,4 @@
+.cron-code { font-family: SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: .875em; overflow-wrap: anywhere; }
+.cron-output { max-height: 50vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--table-stripe); color: var(--text-primary); padding: .75rem; border-radius: .375rem; margin: 0; }
+.cron-text { font-family: SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: .875rem; }
+.cron-actions { white-space: nowrap; }

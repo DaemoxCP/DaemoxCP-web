@@ -1,0 +1,283 @@
+package org.daemoxcp.web.handlers.system;
+
+import org.daemoxcp.web.i18n.I18n;
+import org.daemoxcp.web.system.InterruptedJobNotice;
+import org.daemoxcp.web.system.JailSteps;
+import org.daemoxcp.web.system.JailUpdates;
+import org.daemoxcp.web.system.OsPatchSteps;
+import org.daemoxcp.web.system.PackageJobs;
+import org.daemoxcp.web.system.PackageQueue;
+import org.daemoxcp.web.system.RestartLock;
+import org.daemoxcp.web.system.SignedPlans;
+import org.daemoxcp.web.system.UpdateJob;
+import org.daemoxcp.web.webserver.ExchangeHelpers;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/**
+ * "Update everything" (UPDATES-LIKE-MAIL.md, stage 4; DaemoxCP Mail's EverythingUpdate): everything there is to update,
+ * in one job, in this order: FreeBSD's patches, the packages nobody protects (one plan), each protected family (a
+ * package with its own, php84 with its extensions, the MySQL server with its client), and each PHP version's jail,
+ * after the server, since a jail is never patched beyond it.
+ *
+ * <p>Each step is the usual step (the same checks, the same locks put back, the same services checked), and it runs if
+ * its plan is the one that was read (the fingerprint) or, when an earlier step already changed something it shared,
+ * if each of its changes is among those the confirmation showed (SignedPlans.APPROVED_CHANGES). One turn and one way
+ * back for all; at the first step that does not go well the job stops, and says which one and which ones did not start.
+ */
+final class UpdateEverything {
+
+    private UpdateEverything() {}
+
+    /** The kinds of step, in the only order they run. */
+    static final List<String> ORDER = List.of("os", "plain", "package", "jail");
+    /** At most this many steps, and this many approved changes: a request beyond them is not the page's. */
+    static final int MAX_STEPS = 40, MAX_APPROVED = 2000;
+    private static final Pattern VERSION = Pattern.compile("[A-Za-z0-9._,+-]{1,64}");
+    private static final Pattern PHP_VERSION = Pattern.compile("[0-9]\\.[0-9]{1,2}");
+
+    /** One step: its kind, the main package of a family or the PHP version of a jail, the fingerprint of its plan. */
+    record Step(String kind, String name, String signature) { }
+
+    /**
+     * The action "update_everything": the steps the confirmation listed, each with the fingerprint of the plan read,
+     * and the changes it showed. The confirmation is the panel's dialog that lists them; the page sends the word.
+     */
+    static JSONObject actionUpdateEverything(SystemCall call) {
+        JSONObject req = call.req();
+        if (!"UPDATE".equals(req.optString("confirm", "")))
+            return new JSONObject().put("success", false).put("error", I18n.tr("server.common.confirmMissing"));
+        JSONArray list = req.optJSONArray("steps"), shown = req.optJSONArray("approved");
+        if (list == null || shown == null || list.length() > MAX_STEPS || shown.length() > MAX_APPROVED)
+            return new JSONObject().put("success", false).put("error", I18n.tr("server.everything.bad"));
+        List<Step> steps = new ArrayList<>();
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject st = list.optJSONObject(i);
+            if (st == null) { steps.add(null); continue; }
+            String kind = st.optString("kind", "");
+            // A jail's PHP version as "phpVersion", the jails' actions' field: the closed list (RootGate) gives "version"
+            // the shape of a hash, and refused the whole request on the VM on 21/12/2026 when it carried a jail's "8.4".
+            steps.add(new Step(kind, "jail".equals(kind) ? st.optString("phpVersion", "") : st.optString("package", ""), st.optString("signature", "")));
+        }
+        Map<String, String> approved = new HashMap<>();
+        for (int i = 0; i < shown.length(); i++) {
+            JSONObject a = shown.optJSONObject(i);
+            if (a == null) return new JSONObject().put("success", false).put("error", I18n.tr("server.everything.bad"));
+            approved.put(a.optString("name", ""), a.optString("to", ""));
+        }
+        JSONObject r = start(steps, approved);
+        List<String> names = new ArrayList<>();
+        for (Step st : steps) if (st != null) names.add(st.name().isEmpty() ? st.kind() : st.kind() + " " + st.name());
+        ExchangeHelpers.audit(call.exchange(), call.sessionId(), "UPDATE_EVERYTHING_STARTED", String.join(", ", names) + " -> "
+                + (r.optBoolean("success") ? r.optString("jobId") : "refused"));
+        return r;
+    }
+
+    /** The action "package_turn": who holds the package turn now, and its job if the page can follow it. */
+    static JSONObject actionPackageTurn(SystemCall call) {
+        JSONObject r = new JSONObject().put("success", true);
+        String who = PackageQueue.holder();
+        if (who == null) return r.put("running", false);
+        r.put("running", true).put("who", who);
+        String id = PackageQueue.holderId();
+        if (id != null && UpdateJob.get(id) != null) r.put("jobId", id);
+        return r;
+    }
+
+    /**
+     * The action "reboot_state", for the strip at the top of the updates page: is a restart needed (a kernel installed
+     * and not running) or advised (patches after the boot), and is one scheduled.
+     */
+    static JSONObject actionRebootState(SystemCall call) {
+        JSONObject r = OsPatchSteps.rebootState().put("success", true);
+        RestartLock.forget();
+        RestartLock.State lock = RestartLock.current();
+        r.put("scheduled", lock.scheduled());
+        if (lock.at() > 0) r.put("at", lock.at());
+        if (!lock.known()) r.put("scheduledUnknown", true);
+        return r;
+    }
+
+    /** The action "interruption_status": the notice of an interrupted package job, and what is still unprotected. */
+    static JSONObject actionInterruptionStatus(SystemCall call) {
+        return InterruptedJobNotice.status();
+    }
+
+    /** The action "interruption_dismiss": the administrator has checked; refused while packages are still unlocked. */
+    static JSONObject actionInterruptionDismiss(SystemCall call) {
+        JSONObject r = InterruptedJobNotice.dismiss();
+        ExchangeHelpers.audit(call.exchange(), call.sessionId(), "PKG_INTERRUPTION_CHECKED", r.optBoolean("success")
+                ? "interrupted package job notice closed" : "close refused: packages still unprotected");
+        return r;
+    }
+
+    /**
+     * The action "updates_search": the catalogues (the server's and each PHP jail's), the vulnerability database and
+     * FreeBSD's patches downloaded, on the package turn. Nothing installed: afterwards the page knows what "Update
+     * everything" would do.
+     */
+    static JSONObject actionUpdatesSearch(SystemCall call) {
+        if (!"SEARCH".equals(call.req().optString("confirm", "")))
+            return new JSONObject().put("success", false).put("error", I18n.tr("server.common.confirmMissing"));
+        return PackageJobs.startOnTurnWithoutPackageWayBack("search-" + System.currentTimeMillis(), "updates_search",
+                I18n.tr("server.search.job"), "updates-search", UpdateEverything::search);
+    }
+
+    /** The action "os_patch_status": is there a FreeBSD step to offer (OsPatchSteps.readiness). */
+    static JSONObject actionOsPatchStatus(SystemCall call) {
+        return OsPatchSteps.readiness();
+    }
+
+    /** The search, as a job: its status set, its end written by the caller. */
+    static void search(UpdateJob j) {
+        j.status = "running";
+        final int total = 3;
+        j.advance(1, total);
+        j.write(I18n.tr("server.search.step1", Map.of("total", String.valueOf(total))));
+        int code = j.run("pkg update 2>&1", org.daemoxcp.web.system.CatalogRefresh.LIMIT_SECONDS, null);
+        if (code != 0) {
+            j.fail(I18n.tr("server.search.pkgFailed", Map.of("code", String.valueOf(code))));
+            return;
+        }
+        List<String> jailsLeft = JailSteps.refreshCatalogues(j);
+
+        j.advance(2, total);
+        j.write("");
+        j.write(I18n.tr("server.search.step2", Map.of("total", String.valueOf(total))));
+        // pkg audit also exits with 1 when it finds vulnerable packages: what counts is the database downloaded
+        j.run("pkg audit -F -q 2>&1 | tail -5", 600, null);
+
+        j.advance(3, total);
+        j.write("");
+        j.write(I18n.tr("server.search.step3", Map.of("total", String.valueOf(total))));
+        String why = OsPatchSteps.fetchOnly(j);
+        if (why != null) {
+            j.fail(why);
+            return;
+        }
+        j.write("");
+        j.complete(I18n.tr("server.search.done") + (jailsLeft.isEmpty() ? ""
+                : " " + I18n.tr("server.search.jailsLeft", Map.of("list", String.join(", ", jailsLeft)))));
+        j.write("=== " + j.outcome + " ===");
+    }
+
+    /** Starts the job on the package turn, with the package job's way back before the first step. */
+    static JSONObject start(List<Step> steps, Map<String, String> approved) {
+        String bad = problem(steps, approved, JailUpdates.jails());
+        if (bad != null) return new JSONObject().put("success", false).put("error", bad);
+        List<Step> list = new ArrayList<>(steps);
+        Map<String, String> ok = new HashMap<>(approved);
+        return PackageJobs.startOnTurn("all-" + System.currentTimeMillis(), "update_everything",
+                counted(list.size(), "server.everything.job.one", "server.everything.job.other"), "update-everything",
+                j -> run(j, list, ok));
+    }
+
+    /**
+     * Null if the steps can run; otherwise why not. From 1 to MAX_STEPS steps in the fixed order, FreeBSD and the other
+     * packages at most once, a family only once, a jail only once and only one that is here, valid names and
+     * fingerprints; the approved changes with valid names and versions. Pure, given the jails.
+     */
+    static String problem(List<Step> steps, Map<String, String> approved, List<String> jails) {
+        String bad = I18n.tr("server.everything.bad");
+        if (steps == null || approved == null || steps.isEmpty() || steps.size() > MAX_STEPS || approved.size() > MAX_APPROVED) return bad;
+        int last = -1;
+        Set<String> seen = new HashSet<>();
+        for (Step st : steps) {
+            if (st == null || st.kind() == null || st.name() == null || st.signature() == null) return bad;
+            int at = ORDER.indexOf(st.kind());
+            boolean repeatable = "package".equals(st.kind()) || "jail".equals(st.kind());
+            if (at < 0 || at < last || (at == last && !repeatable)) return bad;
+            last = at;
+            switch (st.kind()) {
+                case "os" -> { if (!st.name().isEmpty() || !st.signature().isEmpty()) return bad; }
+                case "plain" -> { if (!st.name().isEmpty() || !SignedPlans.validSignature(st.signature())) return bad; }
+                case "package" -> {
+                    // The empty fingerprint: a step held only by a package an earlier step updates. It is checked when
+                    // its turn comes, and runs only if its plan stays among the changes shown.
+                    if (!SystemApi.validPkg(st.name()) || !(st.signature().isEmpty() || SignedPlans.validSignature(st.signature()))) return bad;
+                    if (!seen.add("package " + PackageUpgrade.familyOf(st.name()))) return bad;
+                }
+                case "jail" -> {
+                    if (!PHP_VERSION.matcher(st.name()).matches() || !st.signature().isEmpty()) return bad;
+                    if (jails == null || !jails.contains(st.name())) return I18n.tr("server.jailUpdates.noJail", Map.of("v", st.name()));
+                    if (!seen.add("jail " + st.name())) return bad;
+                }
+                default -> { return bad; }
+            }
+        }
+        for (Map.Entry<String, String> e : approved.entrySet())
+            if (!SystemApi.validPkg(e.getKey()) || e.getValue() == null || !VERSION.matcher(e.getValue()).matches()) return bad;
+        return null;
+    }
+
+    /** The steps one after the other; the first that does not go well stops the job. The end is written by the caller. */
+    static void run(UpdateJob job, List<Step> steps, Map<String, String> approved) {
+        int total = steps.size();
+        SignedPlans.APPROVED_CHANGES.set(approved);
+        // The outcome of FreeBSD's patches ("installed ... a restart is needed"): the chain's outcome would replace
+        // it, and the restart left could no longer be read under the row. It is added to the outcome, either way.
+        String osNote = "";
+        try {
+            for (int i = 0; i < total; i++) {
+                Step st = steps.get(i);
+                String label = label(st);
+                job.status = "running";
+                job.errorMessage = "";
+                job.write("");
+                job.write("=== " + I18n.tr("server.everything.step", Map.of("i", String.valueOf(i + 1),
+                        "n", String.valueOf(total), "name", label)) + " ===");
+                switch (st.kind()) {
+                    case "os" -> {
+                        OsPatchSteps.steps(job);
+                        if ("completed".equals(job.status)) osNote = job.outcome;
+                    }
+                    case "plain" -> PackageUpdates.plainSteps(job, st.signature());
+                    case "package" -> PackageUpgrade.guidedSteps(job, st.name(), st.signature());
+                    case "jail" -> JailSteps.step(job, st.name());
+                    default -> job.fail(I18n.tr("server.everything.bad"));
+                }
+                if (!"completed".equals(job.status)) {
+                    List<String> rest = new ArrayList<>();
+                    for (Step after : steps.subList(i + 1, total)) rest.add(label(after));
+                    String why = job.errorMessage == null ? "" : job.errorMessage;
+                    String stopped = I18n.tr(rest.isEmpty() ? "server.everything.stoppedLast" : "server.everything.stopped",
+                            Map.of("i", String.valueOf(i + 1), "n", String.valueOf(total), "name", label,
+                                    "why", why, "rest", String.join(", ", rest)))
+                            + (osNote.isEmpty() ? "" : " " + osNote);
+                    job.write("");
+                    job.fail("=== " + stopped + " ===");
+                    job.errorMessage = stopped;
+                    return;
+                }
+            }
+            job.complete(counted(total, "server.everything.done.one", "server.everything.done.other") + (osNote.isEmpty() ? "" : " " + osNote));
+            job.write("");
+            job.write("=== " + job.outcome + " ===");
+        } finally {
+            SignedPlans.APPROVED_CHANGES.remove();
+        }
+    }
+
+    /** A text with a number: its form for one, or for the others. */
+    static String counted(int n, String one, String other) {
+        return I18n.tr(n == 1 ? one : other, Map.of("n", String.valueOf(n)));
+    }
+
+    /** The name of a step, for the log and the messages. */
+    static String label(Step st) {
+        return switch (st.kind()) {
+            case "os" -> I18n.tr("server.everything.os");
+            case "plain" -> I18n.tr("server.everything.plain");
+            case "jail" -> I18n.tr("server.jailStep.title", Map.of("v", st.name()));
+            default -> st.name();
+        };
+    }
+}

@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+{{HEAD:files}}
+    <title>{{t:files.title}}</title>
+<link href="/cm/lib/codemirror.css" rel="stylesheet">
+<link href="/cm/theme/material-darker.css" rel="stylesheet">
+</head>
+<body>
+{{LAYOUT:files}}
+<main id="main" tabindex="-1" class="content container-fluid mt-4">
+    <div class="content-container">
+        <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+            <h1 class="h2 mb-0"><i class="fas fa-folder-open me-2" aria-hidden="true"></i>{{t:files.heading}} <small class="text-muted fs-6">{{t:files.subtitle}}</small></h1>
+            <div class="d-flex align-items-center gap-2">
+                <label class="small text-muted mb-0" for="fmSite">{{t:files.site}}</label>
+                <select id="fmSite" class="form-select form-select-sm" data-on-change="fmChangeSite"><option value="">{{t:files.loadingSites}}</option></select>
+            </div>
+        </div>
+
+        <div class="fm-layout">
+            <div class="fm-sidebar">
+                <div class="fm-sidebar-head">
+                    <span class="fm-sidebar-title" id="fmSiteLabel">{{t:files.noSite}}</span>
+                    <span class="d-flex gap-1">
+                        <button class="btn btn-sm btn-outline-secondary fm-toolbtn" title="{{t:files.newFileTitle}}" aria-label="{{t:files.newFileTitle}}" data-action="fmNewFile"><i class="fas fa-file-circle-plus" aria-hidden="true"></i></button>
+                        <button class="btn btn-sm btn-outline-secondary fm-toolbtn" title="{{t:files.newFolderTitle}}" aria-label="{{t:files.newFolderTitle}}" data-action="fmNewFolder"><i class="fas fa-folder-plus" aria-hidden="true"></i></button>
+                        <button class="btn btn-sm btn-outline-secondary fm-toolbtn" title="{{t:common.refresh}}" aria-label="{{t:common.refresh}}" data-action="fmReload"><i class="fas fa-rotate" aria-hidden="true"></i></button>
+                    </span>
+                </div>
+                <div class="fm-tree" id="fmTree"><p class="text-muted small p-3 mb-0">{{t:files.selectSite}}</p></div>
+            </div>
+            <div class="fm-main">
+                <div class="fm-placeholder" id="fmPlaceholder">
+                    <i class="fas fa-file-code fa-2x" aria-hidden="true"></i>
+                    <span>{{t:files.selectFile}}</span>
+                </div>
+                <div id="fmEditorPane">
+                    <div class="fm-editor-toolbar d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <span><i class="fas fa-file-pen me-2 text-primary" aria-hidden="true"></i><span class="fm-fname" id="fmEditName"></span> <span id="fmDirty" class="badge bg-warning text-dark ms-1" hidden>{{t:files.unsaved}}</span></span>
+                        <div class="d-flex align-items-center gap-2">
+                            <div class="form-check form-switch m-0">
+                                <input class="form-check-input" type="checkbox" id="fmWrap" data-on-change="fmToggleWrap">
+                                <label class="form-check-label small" for="fmWrap">{{t:files.wrap}}</label>
+                            </div>
+                            <button class="btn btn-success btn-sm" data-action="fmSave"><i class="fas fa-save me-1" aria-hidden="true"></i>{{t:common.save}}</button>
+                            <button class="btn btn-outline-secondary btn-sm" data-action="fmCloseEditor"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.close}}</button>
+                        </div>
+                    </div>
+                    <div id="fmCmWrap"><textarea id="fmContent" aria-labelledby="fmEditName"></textarea></div>
+                    <div class="fm-statusbar">
+                        <span id="fmStatusPos">Ln 1, Col 1</span>
+                        <span id="fmStatusInfo"></span>
+                        <span id="fmEditMsg"></span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</main>
+
+<div class="fm-ctx" id="fmCtx"></div>
+<input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
+
+{{FOOTER}}
+<script src="/cm/lib/codemirror.js"></script>
+<script src="/cm/mode/xml/xml.js"></script>
+<script src="/cm/mode/javascript/javascript.js"></script>
+<script src="/cm/mode/css/css.js"></script>
+<script src="/cm/mode/clike/clike.js"></script>
+<script src="/cm/mode/php/php.js"></script>
+<script src="/cm/mode/htmlmixed/htmlmixed.js"></script>
+<script src="/cm/mode/markdown/markdown.js"></script>
+<script src="/cm/mode/yaml/yaml.js"></script>
+<script src="/cm/mode/sql/sql.js"></script>
+<script src="/cm/mode/shell/shell.js"></script>
+<script src="/cm/addon/edit/matchbrackets.js"></script>
+<script src="/cm/addon/edit/closebrackets.js"></script>
+<script src="/cm/addon/selection/active-line.js"></script>
+{{SCRIPTS:files}}
+</body>
+</html>

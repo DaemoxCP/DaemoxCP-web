@@ -1,0 +1,990 @@
+<div align="center">
+
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/daemoxcp-web-logo-dark.svg">
+    <img src="docs/images/daemoxcp-web-logo-light.svg" alt="DaemoxCP Web" width="360">
+  </picture>
+</h1>
+
+**Un pannello di controllo nativo per l'hosting web — per il sistema operativo [FreeBSD](https://www.freebsd.org)®.**
+
+nginx · PHP-FPM · MySQL · Apache Kafka® + Debezium · fail2ban · Cloudflare
+
+<sub>FreeBSD is a registered trademark of The FreeBSD Foundation. DaemoxCP non è affiliato alla FreeBSD Foundation, né da essa sponsorizzato o approvato. Gli altri nomi appartengono ai loro titolari: [TRADEMARKS.md](TRADEMARKS.md).</sub>
+
+`solo FreeBSD 15.1+` · `amd64 / arm64` · `Java 25` · `AGPL-3.0` · `niente Docker, niente strato Linux` · `accesso senza password`
+
+<a href="https://buymeacoffee.com/pietrogdamico"><img alt="Offrimi un caffè" src="https://img.shields.io/badge/Buy%20me%20a%20coffee-FFDD00" /></a>
+<a href="https://www.paypal.com/paypalme/pietrogdamico28"><img alt="Dona con PayPal" src="https://img.shields.io/badge/PayPal-donate-00457C" /></a>
+
+[English](README.md) · **Italiano**
+
+<img src="docs/screenshots/it/home.png" alt="La dashboard di DaemoxCP Web: i servizi, i siti e cosa c'è da fare sul server" width="900">
+
+</div>
+
+> [!IMPORTANT]
+> **DaemoxCP Web gira su FreeBSD, e solo su FreeBSD 15.1 o successivo.** È costruito attorno al sistema base di
+> FreeBSD: `pkg`, `rc.d`, `pf`, `bectl`, `freebsd-update`, `newsyslog`. Non gira su Linux, macOS, altri BSD o
+> FreeBSD 14 e precedenti, e non è previsto che ci giri.
+
+> [!NOTE]
+> DaemoxCP Web è il fratello di [DaemoxCP Mail](https://github.com/DaemoxCP/DaemoxCP-mail), fatto allo stesso
+> modo: la 1.0.0 è la sua prima release pubblica.
+
+---
+
+## Indice
+
+- [Che cos'è](#che-cosè)
+- [Che cosa fa](#che-cosa-fa)
+- [Screenshot](#screenshot)
+- [Requisiti](#requisiti)
+- [I programmi](#i-programmi)
+- [Sicurezza](#sicurezza)
+- [Installazione](#installazione)
+- [Tenerlo aggiornato](#tenerlo-aggiornato)
+- [Kafka e Debezium](#kafka-e-debezium)
+- [Da FreeBSD Web Panel](#da-freebsd-web-panel)
+- [Riferimento](#riferimento)
+- [Sostieni il progetto](#sostieni-il-progetto)
+- [Autore e licenza](#autore-e-licenza)
+
+---
+
+## Che cos'è
+
+DaemoxCP Web trasforma un server FreeBSD in un hosting web e lo gestisce da un pannello. Installa nginx e MySQL dai
+pacchetti di FreeBSD, e PHP in jail di FreeBSD, una per versione, ognuna coi pacchetti ufficiali di quella versione;
+crea i siti, dà a ogni sito il suo utente di sistema e la versione di PHP che sceglie, e gestisce database,
+certificati e copie di sicurezza. Per i siti che lo chiedono aggiunge la cattura delle modifiche da MySQL a Kafka con Debezium.
+
+È **nativo**: ogni servizio è il pacchetto di FreeBSD, sotto `rc.d`, configurato dove FreeBSD se l'aspetta. È
+**prudente**:
+
+- ogni configurazione che scrive viene provata prima di essere usata (`nginx -t`, `php-fpm -t`);
+- un sito che non partirebbe viene rimesso com'era;
+- eliminare un sito non cancella mai i suoi file.
+
+---
+
+## Che cosa fa
+
+**Siti**
+- **Siti su nginx, disegnati da un solo modello**: le impostazioni di ogni sito (i suoi nomi, da dove viene il suo
+  certificato, HSTS, le intestazioni, la cache, le impostazioni degli errori PHP) stanno nel database del pannello, e il
+  suo file di nginx viene disegnato da quelle, controllato, provato con `nginx -t` e rimesso com'era se nginx lo
+  rifiuta. Le ultime tre copie di ogni file restano fuori dalla cartella di nginx. Un file modificato a mano viene
+  disegnato di nuovo dalle sue impostazioni, e le righe che il disegno non tiene vengono annotate e mostrate dal
+  controllo dei siti, mai fuse. Creare, modificare, disegnare di nuovo, controllare, cache dei file statici e
+  impostazioni degli errori PHP per sito.
+- **L'HTTPS di oggi su ogni sito**: HTTP/2; il profilo TLS intermedio di Mozilla (TLS 1.2 e 1.3, solo con forward
+  secrecy, e lo scambio di chiavi post-quantistico X25519MLKEM768 dove l'OpenSSL di nginx lo ha); la catena del
+  certificato inviata davvero; l'OCSP stapling quando il certificato indica un responder; HSTS per due anni con i
+  sottodomini (l'elenco preload scelto sito per sito) e le solite intestazioni di sicurezza, ognuna delle quali la
+  pagina del sito può spegnere; l'indirizzo vero del visitatore dietro Cloudflare.
+- **Certificati di Let's Encrypt tramite il DNS di Cloudflare**, senza la porta 80: acme.sh gira con un utente suo,
+  `acme`, che non ha mai né il token di Cloudflare né la chiave privata di un sito (il pannello scrive e toglie da sé i
+  record TXT, e fa la chiave e la richiesta come root). Li rinnova il pannello. La scadenza di ogni certificato si vede
+  nell'elenco dei siti, nella pagina del sito e nel rapporto periodico, che nomina quelli che scadono entro 21 giorni.
+  Un certificato tuo, incollato e controllato con la sua chiave e i suoi nomi, o quello del sito padre (la cui chiave la
+  copia il server, mai la pagina), funziona ancora.
+- **Un sito nuovo in un solo lavoro**: il modulo chiede il nome, gli alias, la versione di PHP e da dove viene il
+  certificato; tutto viene controllato prima di fare qualcosa, con Let's Encrypt il certificato viene per primo, e
+  qualunque errore disfa tutto. **Eliminare un sito** archivia il suo file di nginx e il suo crontab, toglie il suo
+  utente di sistema, il suo pool e i record di Cloudflare da cui non dipende nient'altro; la sua cartella resta, chiusa
+  a tutti tranne root.
+- **Le pagine dei siti girano senza root**: nella parte di lavoro del pannello, come `daemoxcp_work`. Root fa per loro
+  solo un elenco chiuso di operazioni, ognuna controllata, al massimo una volta per richiesta, e scrive le loro righe
+  del registro di controllo. Cloudflare e i name server li interroga la parte di lavoro, mai root (misurato coi
+  contatori di pf: root non manda loro nessun pacchetto).
+- **Un utente di sistema per ogni sito**: il PHP di ogni sito gira in un suo pool PHP-FPM, nella jail della sua
+  versione di PHP, con quell'utente, col suo socket, i suoi file temporanei, le sue sessioni e i suoi registri. Un sito non legge i file di un altro, né la
+  propria chiave TLS. I suoi cron girano con lo stesso utente.
+- **Gestione file**, limitata ai file del sito. Lavora come utente del sito, non come root, quindi può fare solo
+  quello che potrebbe fare il sito stesso. Mostra i collegamenti simbolici ma non li apre e non ci passa mai
+  attraverso: cancellare una cartella cancella i collegamenti che contiene, mai quello a cui puntano.
+- **Copie dei siti**. L'utente del sito archivia le sue cartelle e root aggiunge solo `ssl/`; i collegamenti restano
+  collegamenti. Gli archivi, come i dump SQL e i file SQL da importare, li legge solo root.
+- **Cron**: i lavori del sito, col registro di ogni esecuzione. Il crontab di root, e quello di ogni altro account
+  con uid 0 (come `toor` di FreeBSD), si vede ma in sola lettura: ogni sua riga sarebbe un comando come root. Lo stesso
+  vale per quello dell'utente della parte web, `daemoxcp_web`: le sue righe girerebbero come l'utente che tiene l'accesso.
+- **PHP**: la configurazione di PHP-FPM, come testo. Il processo principale di PHP-FPM gira come root, quindi le righe
+  che gli farebbero caricare o aprire qualcosa vengono rifiutate, col numero di riga: un'estensione con un percorso o
+  non installata, `extension_dir`, un preload, `include`, registri fuori da `/var/log`, un utente del pool diverso da
+  `www`.
+- **Versioni di PHP, ognuna in una jail tutta sua** (`PHP-JAILS.md`): su FreeBSD due versioni di PHP
+  non si possono installare insieme, quindi ogni versione che i siti possono scegliere ha una jail completa, un FreeBSD
+  intero con quel PHP dentro, in un dataset ZFS tutto suo. La pagina PHP le installa e le rimuove: il sistema base di
+  FreeBSD della release, controllato col suo `MANIFEST`, aggiornato alla patch dell'host, i pacchetti della versione
+  con le estensioni che ha il PHP dell'host, avviata a ogni boot. Le versioni offerte sono le due definitive più nuove
+  nel repository di FreeBSD.
+- **Ogni sito sceglie la sua versione di PHP** dalla sua pagina: «Predefinita (PHP 8.4)», che segue la versione
+  predefinita, oppure una versione fissa, oppure, finché i siti non sono passati, il PHP del server. Nella jail il sito
+  ha il suo utente con gli stessi UID e GID, solo le sue `public_html`, `tmp` e `site_logs` montate allo stesso
+  percorso, senza setuid (mai i suoi log, le sue chiavi, né le cartelle degli altri siti), il suo pool, e la cartella del socket di MySQL in sola lettura. Lo spostamento: prima il pool
+  nuovo, poi nginx provato e ricaricato, il pool vecchio tolto solo quando i worker di nginx di prima hanno finito:
+  nessuna richiesta persa (misurato: 120 richieste durante ogni spostamento, tutte con risposta). Il primo sito che
+  passa in una jail sposta il socket di MySQL in `/var/run/mysql/mysql.sock` (MySQL riavviato una volta; il socket
+  predefinito di PHP lo indica, sul server e nelle jail, e gli altri client di MySQL lo leggono dalla sua configurazione).
+- **Tutti i siti nelle jail, con un passo guidato** dalla pagina PHP: la jail della versione predefinita creata se non
+  c'è, ogni sito che gira sul PHP del server spostato su «Predefinita» uno alla volta con lo stesso spostamento, poi il
+  PHP-FPM del server spento e fermato; da lì un sito nuovo va direttamente nella jail della versione predefinita, e il
+  PHP del server non è più una scelta (anche il server la rifiuta). Un sito che non si sposta resta dov'era, indicato per
+  nome, e per lui il PHP-FPM del server resta acceso. La strada di ritorno, finché il PHP del server è installato,
+  riporta indietro tutti i siti. Lo stato e i pulsanti di PHP-FPM nella Home seguono: dopo lo spostamento sono quelli
+  delle jail. Ogni passo è nel registro di audit.
+- **Il server senza PHP**: quando ogni sito gira in una jail, la pagina PHP propone di togliere i pacchetti del PHP del
+  server (rifiutato finché un sito è ancora lì, il suo PHP-FPM gira, la jail della versione predefinita non è avviata, o
+  un altro pacchetto ne ha bisogno, indicato per nome). Prima la sua configurazione viene messa da parte nella cartella
+  di root, e a ogni fallimento i blocchi dei pacchetti tornano come prima; la via del ritorno reinstalla gli stessi
+  pacchetti con la loro configurazione e i loro blocchi, con il suo PHP-FPM spento. Da lì la jail di una versione nuova
+  prende estensioni e php.ini dalla jail della versione predefinita (le impostazioni scelte dalla pagina PHP), o quelli
+  del pannello se non ce n'è. Un server nuovo non ha mai PHP: il passo 3 del menu del terminale installa nginx e crea la
+  jail della versione predefinita (PHP 8.4), e anche un server senza MySQL mette i suoi siti nelle jail (installare
+  MySQL dopo dà loro il suo socket).
+- **La pagina PHP per versione**: in cima si sceglie quale PHP (quello del server, la jail di ogni versione, con
+  Predefinita e quanti siti serve ciascuno) e ogni controllo agisce sul PHP scelto: php.ini e le impostazioni rapide
+  (controllati con le estensioni di quella versione), le estensioni (`pkg -j`), OPcache, il registro degli errori, le
+  copie di prima, lo stato di PHP-FPM, riavvio e ricarica. Lì si sceglie la versione predefinita: i siti su Predefinita
+  la seguono uno alla volta, e se uno non può torna la predefinita di prima. Il pannello legge e scrive i file di una
+  jail da fuori senza mai seguire un collegamento che la jail potrebbe averci messo, e cambia utenti e rc.conf della
+  jail da dentro. Ogni modifica è nel registro di audit, anche i pulsanti dei servizi della Home.
+- **Il cron di ogni sito dove gira il suo PHP**: un sito in una jail ha il suo crontab in quella jail, eseguito dal cron
+  della jail come l'utente del sito con il PHP della jail. La pagina Cron lo legge e lo scrive lì e lo dice, «Esegui
+  ora» lo esegue lì, e quando un sito si sposta il suo crontab lo segue (installato nel posto nuovo prima di essere tolto
+  dal vecchio). Ogni jail ha cron acceso con un crontab di sistema del pannello (solo la rotazione dei registri) e il
+  suo elenco di chi può usare crontab.
+- **Gli aggiornamenti delle jail di PHP** nella pagina Aggiornamenti: per ogni jail il suo FreeBSD accanto a quello del
+  server, i pacchetti da aggiornare e quelli vulnerabili; «Aggiorna» fa prima una snapshot ZFS della jail, porta il suo
+  FreeBSD al livello di patch del server (`freebsd-update -j`) e i suoi pacchetti in pari (`pkg -j`), e ricarica il suo
+  PHP-FPM senza perdere richieste. Se un passo non riesce, la jail torna alla snapshot; «Torna qui» la riporta indietro a
+  mano, tenendo i crontab dei siti. Quando il server passa a una release di FreeBSD più nuova, «Passa alla release» ci
+  porta anche la jail (`freebsd-update -j -r`, con una configurazione del pannello che non si ferma mai a fondere i file,
+  così quelli che il pannello ha cambiato nella jail restano come sono; fra due versioni maggiori i suoi pacchetti
+  reinstallati per la nuova), dopo una snapshot e con la stessa via del ritorno.
+- **Cloudflare**: i record DNS seguono i virtual host. Un sottodominio nuovo riceve tutti i record di indirizzo del
+  padre, l'A e l'AAAA, ognuno col suo stato proxy. Eliminando un sito si tolgono solo i record da cui non dipende
+  nient'altro: niente che serva la posta, un altro sito o una regola SPF.
+
+**Database**
+- **Database e utenti** MySQL, con password generate e i privilegi che servono a ogni utente.
+- **Importazione ed esportazione SQL**, **svuotare un database**, il **controllo delle chiavi primarie** (le tabelle
+  senza chiave primaria rompono replica e CDC).
+- **Configurazione di MySQL**: chi lo raggiunge da fuori (solo questa macchina, un elenco di indirizzi e nomi, tutti), TLS per MySQL, e le impostazioni che servono a Kafka/Debezium.
+- **Passaggio da MySQL 8.0 a 8.4**, con una copia per tornare indietro.
+
+**Kafka**
+- Kafka 4 (KRaft, senza ZooKeeper) e Kafka Connect con **Debezium**, per la cattura delle modifiche da MySQL.
+- Connettori da modelli pronti, impostazioni del broker e della memoria, avanzamento e spazio degli snapshot,
+  diagnosi e riparazione, manutenzione e aggiornamenti, azzeramento completo. Ogni connettore entra in MySQL con un
+  utente suo, e gli utenti dei siti non hanno diritti di replica ([Kafka e Debezium](#kafka-e-debezium)).
+
+**Server**
+- **Aggiornamenti** di FreeBSD e dei pacchetti, con i pacchetti dell'hosting protetti da un semplice `pkg upgrade`,
+  il ramo dei pacchetti (`quarterly` o `latest`), e il passaggio a una nuova release di FreeBSD.
+- **fail2ban** a guardia dell'accesso al pannello, il **vero indirizzo del client** dietro Cloudflare, l'**avvio
+  automatico** del pannello, i **riavvii** programmati, i **rapporti periodici** via email.
+- **Il rapporto periodico** (*Impostazioni* › *Rapporto periodico via email*): prima quello che c'è da fare, in ordine
+  di urgenza, poi lo stato del server. Parte ogni giorno, ogni lunedì o il primo del mese, all'ora che scegli, nell'ora
+  del server, attraverso un server SMTP che scegli tu: TLS o STARTTLS col certificato verificato, in chiaro solo verso
+  questa macchina. Se in quel momento il pannello era spento, parte una volta appena torna. Un errore si riprova sei
+  ore dopo, e un rifiuto definitivo (un 5xx) al prossimo appuntamento. *Invia ora* ne manda uno subito senza spostare
+  la pianificazione. Ogni cambio delle impostazioni e ogni invio finiscono nel registro di controllo.
+- Accesso senza password: **passkey** (WebAuthn), codici monouso via email, o un codice dalla console del server.
+  Amministratori con ruoli.
+- Interfaccia in **italiano e inglese**.
+
+---
+
+## Screenshot
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/it/login.png" alt="Pagina di accesso: passkey, un codice via email, o un codice dalla console del server"><br><sub>Accesso: una passkey, un codice via email, o un codice dalla console del server. Nessuna password.</sub></td>
+<td width="50%"><img src="docs/screenshots/it/sites.png" alt="Pagina dei siti: ogni sito con la sua versione di PHP e il suo certificato"><br><sub>Siti: ognuno con la sua versione di PHP e il suo certificato.</sub></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/it/site.png" alt="La pagina di un sito: la sua versione di PHP, come PHP mostra gli errori e la cache dei file statici"><br><sub>La pagina di un sito: la versione di PHP, come PHP mostra gli errori, la cache dei file statici.</sub></td>
+<td><img src="docs/screenshots/it/php.png" alt="Pagina PHP: ogni versione in una jail tutta sua, coi siti che serve"><br><sub>PHP: ogni versione in una jail tutta sua, e i siti che serve.</sub></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/it/databases.png" alt="Pagina dei database: database e utenti di MySQL"><br><sub>Database: database e utenti di MySQL.</sub></td>
+<td><img src="docs/screenshots/it/updates.png" alt="Pagina Aggiornamenti: Aggiorna il server, FreeBSD, i pacchetti e le jail di PHP"><br><sub>Aggiornamenti: tutto il server in un solo lavoro, con la protezione e la strada del ritorno.</sub></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/it/server.png" alt="Pagina Server: il riavvio programmato, i limiti di ogni sito, il guardiano degli accessi (fail2ban) e l'avvio automatico del pannello"><br><sub>Server: il riavvio programmato, i limiti di ogni sito, fail2ban e l'avvio automatico del pannello.</sub></td>
+<td><img src="docs/screenshots/it/home-dark.png" alt="La dashboard col tema scuro"><br><sub>Tema scuro.</sub></td>
+</tr>
+<tr>
+<td align="center" colspan="2"><img src="docs/screenshots/it/mobile-home.png" alt="La dashboard sul telefono" width="260"><br><sub>Sul telefono.</sub></td>
+</tr>
+</table>
+
+<sub>Screenshot da un server di prova con domini di prova (`*.test`). Gli indirizzi sono quelli riservati alla
+documentazione (`203.0.113.0/24`, `2001:db8::/32`).</sub>
+
+---
+
+## Requisiti
+
+| Cosa | Serve |
+|---|---|
+| Sistema operativo | **FreeBSD 15.1-RELEASE o successivo**, amd64 o arm64. Nient'altro. FreeBSD 15.0 ha finito il suo supporto il 30 settembre 2026 e non riceve più correzioni di sicurezza. |
+| File system | **ZFS**: la jail di ogni versione di PHP è un dataset ZFS, con una snapshot prima di ogni aggiornamento; gli aggiornamenti del pannello usano i boot environment. Senza ZFS le jail vengono rifiutate. |
+| Disco | oltre ai siti e a MySQL, circa 550 MB per la jail di ogni versione di PHP (un FreeBSD intero e quel PHP). |
+| Memoria | quella che serve ai tuoi siti e a MySQL; con Kafka aggiungi la sua memoria: il broker 1 GB e Kafka Connect 1–2 GB consigliati (si impostano nella pagina *Kafka*). |
+| Rete | un indirizzo IPv4 pubblico; i domini dei siti su Cloudflare se vuoi che il DNS lo gestisca il pannello. |
+| Accesso | root via SSH con una chiave. |
+| Java | OpenJDK 25 (`pkg install openjdk25`). |
+| Un nome per il pannello | le passkey vogliono che il pannello si raggiunga con un nome, non con un indirizzo IP. |
+
+---
+
+## I programmi
+
+| Programma | Ruolo | In ascolto su |
+|---|---|---|
+| **nginx** | i siti | 443; 80 solo per mandare `http://` su `https://`, se acceso |
+| **PHP-FPM 8.4, 8.5** | una jail di FreeBSD per versione; un pool per sito, nella jail della sua versione, con l'utente del sito | socket Unix nelle jail |
+| **MySQL 8.4** | i database dei siti | 3306 (locale; da remoto solo se lo accendi) |
+| **Kafka 4 (KRaft)** | broker e controller in un solo processo | 9092, 9093 |
+| **Kafka Connect + Debezium** | cattura delle modifiche da MySQL | 8083 |
+| **fail2ban** | ban dal registro degli accessi al pannello | — |
+| **DaemoxCP Web** | il pannello | 2096 |
+
+---
+
+## Sicurezza
+
+| Cosa | Gira come | Note |
+|---|---|---|
+| **DaemoxCP Web**, parte root | `root` | Gestisce la macchina: pacchetti, servizi, siti, utenti. Decide anche l'accesso: verifica le passkey e i codici, tiene le sessioni e scrive gli amministratori. Non apre nessuna porta di rete: serve solo la parte web, su un socket unix (`/var/run/daemoxcp-web/root.sock`, che apre solo l'utente della parte web) |
+| **DaemoxCP Web**, parte di lavoro | `daemoxcp_work` | Le pagine che non hanno bisogno di root passano qui, un'area alla volta (ROOT-REDUCTION.md; per ora gli account Cloudflare, le pagine dei database, l'importazione ed esportazione SQL, i connettori della pagina Kafka, con la loro creazione ed eliminazione, topic e preset, le letture della pagina MySQL, le pagine dei siti e il gestore dei file): il loro codice gira come questo utente, coi soli segreti che gli servono, così un difetto lì dà questo utente, non root. Quello per cui serve ancora root (una riga del registro di controllo, la conferma con passkey, un file da importare che root ha lasciato illeggibile) lo chiedono su un socket di root solo per loro (`/var/run/daemoxcp-web-ops/ops.sock`), e solo mentre è in corso la richiesta dell'amministratore che lo richiede. Non apre nessuna porta di rete: la parte root le inoltra le richieste che ha già controllato, su un socket unix suo (`/var/run/daemoxcp-web-work/work.sock`, che apre solo root), con chi ha fatto l'accesso, mai la sessione. Se non parte, le sue pagine lo dicono col motivo, e niente torna a root |
+| **DaemoxCP Web**, parte web | `daemoxcp_web` | La porta del pannello (2096), la pagina d'accesso e le pagine del menu, chiedendo alla parte root se ogni sessione è valida. Di chi non ha fatto l'accesso arrivano alla parte root solo le richieste dell'accesso stesso (la risposta della passkey, il codice digitato), controllate dall'elenco chiuso; ogni altra richiesta ci arriva solo con una sessione valida |
+| nginx master | `root` | apre le porte web, legge le chiavi TLS |
+| nginx worker | `www` | servono le richieste |
+| acme.sh | `acme` | chiede e rinnova i certificati Let's Encrypt dei siti; non ha mai né il token di Cloudflare né la chiave privata di un sito |
+| PHP-FPM master | `root` della jail della sua versione | non esegue pagine: crea il pool e il socket di ogni sito. La jail vede solo `public_html`, `tmp` e `site_logs` dei suoi siti, montate allo stesso percorso senza setuid, e la cartella del socket di MySQL in sola lettura |
+| il pool PHP di ogni sito | l'utente del sito, nella jail | col nome preso dal dominio; possiede i file del sito |
+| MySQL | `mysql` | |
+| Kafka, Kafka Connect | `kafka` | |
+| fail2ban | `root` | comanda pf e legge i registri |
+
+**Accesso e dati**
+- **Nessuna password e nessuna credenziale di fabbrica.** Un amministratore entra con:
+  - una **passkey**;
+  - un **codice monouso** via email;
+  - un **codice di 12 cifre** dalla console del server, la strada per rientrare se si perdono passkey ed email.
+- **I segreti stanno fuori dal database**, in `config/panel-secrets.properties` accanto al jar, leggibile solo da
+  root. Sono:
+  - la password di root di MySQL e quella SMTP;
+  - la chiave privata TLS del pannello;
+  - le chiavi che cifrano (AES-256-GCM) le password degli utenti MySQL salvate e i token di Cloudflare, e la chiave
+    propria dell'accesso per l'email degli amministratori.
+- **La parte web ha un file di segreti suo**, `config/web-secrets.properties`, che scrive la parte root: solo la chiave
+  TLS. Né le chiavi dell'accesso né la password SMTP: l'accesso lo fa la parte root, che manda anche i codici.
+- **La parte di lavoro ha un file di segreti suo**, `work-config/work-secrets.properties`, che scrive la parte root:
+  la chiave che cifra i token di Cloudflare e le password MySQL dei siti, e la password di root di MySQL per le pagine
+  dei database. I suoi dati (`work/`, col suo database `work.db`: gli account Cloudflare, gli utenti MySQL dei siti) sono solo suoi,
+  0700; la parte root non li apre mai, e chiede alla parte di lavoro quello che le serve.
+- **Chi prendesse la parte web non potrebbe farsi amministratore**: niente database dell'accesso, niente sessioni sue,
+  nessuna voce su chi ha fatto l'accesso o ha confermato. Potrebbe agire solo mentre un amministratore vero è
+  collegato, coi permessi di quello: questo limite resta finché il browser parla con la parte web.
+- **La parte web non lancia nessun comando di sistema**: ogni processo del pannello parte da un punto solo, che nella
+  parte web li rifiuta tutti, e una prova del repository fallisce su qualunque altro. Inoltra solo l'elenco chiuso qui
+  sotto.
+- **I file del pannello sono privati; ciò che lancia si comporta come all'avvio del server.**
+  - Il pannello parte con umask 077 comunque venga avviato (al boot, dal suo programma di aggiornamento, dalla sua pagina): la
+    imposta il suo script rc.d, e `daemoxcp_web_umask` in `/etc/rc.conf` la cambia. Ciò che scrive da sé lo legge solo
+    root, a meno che non dia altri permessi apposta. Anche la sua parte web e la sua parte di lavoro restano a 077.
+  - Ogni programma che lancia riceve 022, l'umask che rc dà a ogni servizio al boot: un servizio riavviato dal
+    pannello, un installatore, un lavoro cron eseguito subito si comportano esattamente come dopo un riavvio del server.
+  - I topic e i log di Kafka (`/var/db/kafka`, `/var/log/kafka`, 0700) e i dati di MySQL (`/var/db/mysql`, 0750) sono
+    chiusi agli altri utenti della macchina a ogni avvio: i topic contengono righe dei database dei siti.
+- **La parte root accetta dalla parte web un elenco chiuso**: ogni rotta coi suoi metodi, ogni valore con la sua
+  forma. Quello che finisce in un comando, in un percorso o in una configurazione di root (un sito, un pacchetto, un
+  database, il nome di un file, un certificato) deve avere la sua forma stretta, altrimenti la richiesta viene
+  rifiutata prima di qualunque gestore.
+- **Il database del pannello** (`database/daemoxcp-web.db`) è leggibile solo da root, e così `database/auth/`, con gli
+  amministratori, le loro passkey e i codici monouso.
+- **Certificati client MySQL, revocabili uno per uno.** Il pannello si collega con un certificato tutto suo
+  (`configurations_files/mysql/ssl/client/`, CN `daemoxcp-panel`), che legge solo il pannello: la sua parte di lavoro,
+  per l'importazione SQL (0750 e 0640, gruppo `daemoxcp_work`). Un'app che ha bisogno di un certificato client riceve
+  il suo, scaricato dalla pagina MySQL SSL, dove ognuno si può revocare da solo: il pannello tiene una lista dei
+  certificati revocati firmata dalla sua CA (`ca-crl.pem`, l'`ssl_crl` di MySQL), da quel momento MySQL rifiuta il
+  certificato revocato e gli altri continuano a funzionare. Fino al 30/11/2026 il pannello teneva una copia dell'ultimo
+  certificato creato, con la sua chiave, dove tutti gli utenti della macchina potevano leggerla: la pagina la mostra,
+  da revocare. Con una CA importata la lista non c'è: i suoi certificati li revoca chi la possiede. Quando la CA del
+  pannello cambia, il certificato client di Debezium viene rifatto con la nuova, e i connettori che lo usano riavviati.
+- **Il pannello risponde solo al suo nome.** Gli accessi falliti vanno in `/var/log/daemoxcp-web-auth.log`, che legge
+  la jail di fail2ban `daemoxcp-web-auth`. Dopo cinque fallimenti in dieci minuti l'indirizzo viene bloccato per
+  un'ora:
+  - in pf, su tutte le porte;
+  - dal pannello stesso, che risponde 403. Quando il nome del pannello passa dal proxy di Cloudflare, pf vede solo
+    gli indirizzi di Cloudflare, mai quello del visitatore, quindi conta il blocco del pannello. Un indirizzo IPv6
+    viene bloccato con tutto il suo /64.
+- **Le operazioni pericolose chiedono prima chi sei**: pacchetti, aggiornamenti e sistema, i servizi (PHP, MySQL,
+  Kafka), le impostazioni del pannello e gli amministratori; il modulo di modifica di un sito (i suoi nomi, il suo
+  certificato e la sua chiave), la sua eliminazione e la sua chiave; eliminare e scaricare una copia di un sito. Si
+  conferma con la passkey, con un codice via email o con
+  un codice dalla console del server (`java -jar daemoxcp-web.jar --access-code <nome>`); vale 5 minuti, solo per
+  quella sessione. Ogni domanda ha «Annulla» per primo, così Invio ed Esc dicono no.
+
+**Rete**
+- **pf fa entrare solo ciò che serve**, scritto dal pannello a ogni avvio: SSH sulle porte di sshd (lasciato
+  esattamente com'era), i siti (443), il pannello (2096, solo dagli indirizzi di Cloudflare quando il suo nome
+  passa da Cloudflare), e MySQL solo come dice la pagina MySQL (qui sotto). In uscita passa tutto. Se
+  `/etc/pf.conf` ha regole tue, il pannello lo lascia com'è e lo scrive nel suo registro.
+- **La porta 80 è chiusa di serie.** Dietro il proxy di Cloudflare è Cloudflare stesso a mandare `http://` su
+  `https://` (*Always Use HTTPS*) e a raggiungere il server sulla 443. Per i nomi il cui DNS punta dritto al server,
+  accendi *Impostazioni* › *Porta 80 (http://)*. Allora un solo server nginx sulla 80, IPv4 e IPv6, risponde a ogni
+  nome con un 301 verso lo stesso indirizzo in `https://`, e pf fa entrare la 80. Non fa nient'altro.
+
+  Con la modalità SSL di Cloudflare *Flexible* il rimando girerebbe in tondo: usa *Full (strict)*. I certificati
+  usano la verifica via DNS, quindi non hanno mai bisogno della porta 80.
+- **MySQL ascolta solo su 127.0.0.1**, senza il protocollo X (33060), finché non scegli altro nella pagina MySQL, in
+  *Chi raggiunge MySQL da fuori da questa macchina*:
+  - *Solo questa macchina*, la scelta di serie: i siti e il pannello.
+  - *Solo l'elenco*: MySQL ascolta su ogni indirizzo IPv4 e IPv6 (`bind-address = *`), e pf fa entrare solo gli
+    indirizzi, le reti e i nomi dell'elenco che sta sotto. Un nome (`casa.example.net`) viene risolto quando lo
+    aggiungi e di nuovo ogni 5 minuti, ed entrano i suoi indirizzi. Se smette di risolversi, gli indirizzi che aveva
+    restano fino a un giorno. Usa un nome che controlli solo tu: chi controlla il suo DNS decide chi entra. Nessuna
+    voce: nessuno da fuori.
+  - *Tutti*: pf fa entrare ogni indirizzo. L'elenco resta salvato per quando lo scegli di nuovo.
+
+  Cifratura e certificato del client li scegli tu, nella pagina *SSL di MySQL*: TLS obbligatorio o facoltativo, e un
+  certificato del client firmato dal pannello obbligatorio oppure no per gli utenti aperti da fuori. La pagina MySQL
+  dice quali valgono, e avvisa quando MySQL, aperto a tutti, è protetto solo dalla password, o quando una password può
+  viaggiare in chiaro. Ogni utente MySQL dei siti si apre da fuori uno per uno, nella pagina dei database. Un server
+  con `bind-address` a `0.0.0.0` (scritto prima del 26 novembre 2026) ascolta solo in IPv4, e la pagina lo dice:
+  scegli *Solo questa macchina*, poi di nuovo la tua scelta.
+- **I siti rispondono in IPv4 e IPv6**: ogni virtual host ha `listen 443 ssl;` e `listen [::]:443 ssl;`. Altrimenti un
+  nome con il solo record AAAA, o passato da Cloudflare in IPv6, riceverebbe "connessione rifiutata" (l'errore 521 di
+  Cloudflare). Un sito creato prima del 26 novembre 2026 viene disegnato di nuovo dalle sue impostazioni al primo avvio
+  del pannello, con la riga IPv6, dopo un `nginx -t`.
+- **Funziona anche un server con il solo IPv6.** Le connessioni del pannello escono in IPv6 quando il server non ha
+  una rotta predefinita IPv4: l'API di Cloudflare, gli elenchi di indirizzi di Cloudflare e il server di posta del
+  rapporto. Java prova solo il primo indirizzo di un nome, IPv4 se non gli si dice altro, quindi prima fallivano
+  subito con "Network is unreachable". Un server con IPv4 continua a uscire prima in IPv4, come prima. Il pannello
+  guarda le rotte quando parte: dopo aver aggiunto o tolto l'IPv4, riavvialo. Per il server di posta del rapporto,
+  se il primo indirizzo non risponde, il pannello prova anche l'altra famiglia. GitHub non ha indirizzi IPv6, quindi
+  un server senza IPv4 non può controllare le nuove release, e la pagina lo dice.
+- **I campi per un host accettano un indirizzo IPv6**: l'indirizzo pubblico di MySQL, il server di posta del rapporto
+  e l'indirizzo del pannello nella console. Scrivilo così com'è (`2001:db8::10`) o tra parentesi quadre; il pannello lo
+  tiene nella forma breve e lo mette tra parentesi quadre ovunque finisca in un URL (`jdbc:mysql://[2001:db8::10]:3306`).
+  Fa eccezione il server MySQL di un connettore Kafka: lì Debezium accetta solo nomi e indirizzi IPv4, quindi per un
+  MySQL raggiunto in IPv6 scrivi un nome con un record AAAA, e il connettore si collega in IPv6.
+- **Gli indirizzi del server, IPv4 e IPv6, e la strada fra l'uno e l'altro** (*Impostazioni* › *Indirizzi del
+  server*). La scheda mostra cosa ha il server in ogni famiglia (indirizzo, strada di default, se arriva su internet)
+  e lo guida, un passo e un pulsante alla volta, verso IPv4 e IPv6, solo IPv4 o solo IPv6, e indietro:
+  - aggiungere l'IPv6: indirizzo e strada mentre il server è acceso, senza toccare l'IPv4; un controllo che l'IPv6
+    arrivi su internet; solo allora `/etc/rc.conf`, con una copia messa da parte. Se il controllo non passa, tutto
+    torna com'era. Su Hetzner indirizzo e gateway si compilano dal servizio di Hetzner stesso;
+  - togliere l'IPv6, riprendere l'IPv4 col DHCP, e pulire quello che resta dell'IPv4 quando il provider l'ha tolto (il
+    pannello non toglie mai un IPv4 che funziona);
+  - quale famiglia accettano i siti, il pannello e un MySQL aperto. I servizi ascoltano sempre su tutte e due; decide
+    solo pf, e l'altra famiglia riceve subito un rifiuto, così i browser passano a quella che funziona senza
+    aspettare. Non riparte niente. SSH non ne fa mai parte, e `java -jar daemoxcp-web.jar --ip-family both` rimette
+    tutte e due dal terminale;
+  - i passi che il server non può vedere (il firewall del provider, i record DNS) li confermi tu. Un passo che
+    interromperebbe la connessione da cui arriva la pagina aspetta finché non entri dall'altra famiglia.
+
+  Mai `service netif restart` o `service routing restart`: toglierebbero ogni indirizzo, o ogni strada, compresa
+  quella da cui arriva SSH. Ogni passo lascia il suo registro in `/var/db/daemoxcp-web/server-addresses/jobs/`.
+- Kafka (9092, 9093, 8083) ascolta solo su 127.0.0.1, e entrano solo il pannello e Kafka Connect, ognuno con la
+  sua password: vedi [Kafka e Debezium](#kafka-e-debezium).
+- **Il pannello dietro Cloudflare, solo dai tuoi indirizzi (consigliato)**: il suo nome col proxy di Cloudflare, la
+  2096 aperta dal fornitore solo agli indirizzi di Cloudflare, e una regola personalizzata di Cloudflare che blocca
+  ogni indirizzo tranne i tuoi, così nessun altro vede nemmeno la sua pagina di accesso (*Installazione*, *Prima di
+  cominciare*).
+- **Gli indirizzi di Cloudflare, sempre aggiornati.** Il pannello usa gli indirizzi di Cloudflare due volte: per
+  credere all'indirizzo vero di chi visita (`CF-Connecting-IP`) solo quando il collegamento arriva da Cloudflare, e
+  nel pf. Una volta al giorno, dieci minuti dopo l'avvio e poi ogni giorno, scarica
+  <https://www.cloudflare.com/ips-v4> e <https://www.cloudflare.com/ips-v6>, li confronta con l'elenco in uso,
+  aggiunge le reti nuove e toglie quelle sparite. *Impostazioni* › *Indirizzo reale di chi bussa* mostra l'elenco,
+  l'ultimo controllo e cosa ha cambiato, e *Controlla adesso* lo fa subito. Un elenco di chi è fidato non deve
+  cambiare su una risposta qualsiasi, quindi un elenco nuovo si prende solo se tutti e due gli scaricamenti hanno
+  risposto bene, ogni riga è una rete valida non più larga di quelle di Cloudflare, e nessuna famiglia perde più di
+  metà delle sue reti in una volta. Altrimenti l'elenco resta com'è, e la pagina e il rapporto periodico dicono
+  perché. Quando l'unico motivo è che sparirebbe più di metà di una famiglia (un giorno Cloudflare potrebbe farlo
+  davvero), la pagina mostra cosa aggiungono e tolgono gli elenchi nuovi, e *Prendi gli elenchi nuovi* li prende dopo
+  che hai confermato chi sei.
+- **La porta del pannello solo da Cloudflare.** Quando il nome del pannello passa dal proxy di Cloudflare (si risolve
+  solo in indirizzi di Cloudflare), il pf fa entrare la 2096 solo dagli indirizzi di Cloudflare, una tabella che
+  l'aggiornamento qui sopra rinfresca subito senza ricaricare il resto del pf. Così chi conosce l'indirizzo del
+  server non arriva al pannello direttamente, anche se mancasse la regola del fornitore. Dove il nome non passa da
+  Cloudflare non cambia niente, così nessun pannello resta irraggiungibile; se per un momento il nome non si risolve
+  (subito dopo un riavvio), il pf tiene quello che ha, e ogni ora il pannello guarda di nuovo. Per far entrare di nuovo
+  ogni indirizzo (un nome che è cambiato, il proxy di Cloudflare spento), dal terminale del server, da root:
+
+  ```bash
+  cd /home/panel && java -jar daemoxcp-web.jar --panel-port everyone
+  ```
+
+  Riscrive subito il pf, col pannello acceso o spento. Entra nel pannello, sistema quello che serve, poi riaccendila,
+  dal terminale o dall'interruttore della pagina *Impostazioni*:
+
+  ```bash
+  cd /home/panel && java -jar daemoxcp-web.jar --panel-port cloudflare
+  ```
+
+---
+
+## Installazione
+
+Gli esempi usano `panel.example.com` e `203.0.113.10`: al loro posto metti il tuo nome e il tuo indirizzo.
+
+### Prima di cominciare: il nome del pannello, Cloudflare e il firewall del fornitore
+
+Il pannello è fatto per essere raggiunto solo attraverso Cloudflare, e meglio ancora solo dai tuoi indirizzi.
+
+1. **Un nome per il pannello**, in un dominio su Cloudflare. Meglio: un dominio tenuto solo per i pannelli dei tuoi
+   server, per esempio `web1.example.net` in un dominio `example.net`, ogni server col suo nome e il suo indirizzo.
+   Almeno, un nome che usa solo il pannello, mai un sito. Su Cloudflare, un record **A** per quel nome con l'IPv4 del
+   server, **Proxy** (nuvola arancione): Cloudflare fa da proxy HTTPS sulla 2096, la porta del pannello.
+2. **Modalità di cifratura SSL/TLS: Full (strict)**, e un **certificato d'origine** per il nome del pannello
+   (*SSL/TLS* › *Origin Server* › *Create Certificate*). Cloudflare mostra certificato e chiave una volta sola:
+   salvali, il passo 2 li mette sul server.
+3. **Il firewall del fornitore**, in ingresso (l'uscita lasciala com'è):
+
+   | Regola | Protocollo | Porte | Sorgenti |
+   |---|---|---|---|
+   | SSH | TCP | 22 (o la porta di sshd) | **solo il tuo indirizzo** |
+   | Siti | TCP | 443 (e 80, se accendi *Porta 80* nelle *Impostazioni*) | qualunque IPv4, qualunque IPv6 |
+   | Pannello | TCP | 2096 | **solo gli indirizzi di Cloudflare**, pubblicati su <https://www.cloudflare.com/ips-v4> e <https://www.cloudflare.com/ips-v6> |
+
+   Questa regola tiene fuori chi si collega direttamente all'indirizzo del server, saltando Cloudflare. Il pannello
+   fa lo stesso anche sul server, come secondo muro: quando il suo nome passa dal proxy di Cloudflare, il suo pf fa
+   entrare la 2096 solo dagli indirizzi di Cloudflare (vedi *Gli indirizzi di Cloudflare, sempre aggiornati* qui
+   sotto). L'elenco di Cloudflare cambia ogni tanto: il pannello lo segue da solo, la regola del fornitore invece la
+   aggiorni tu.
+4. **Al pannello arrivano solo i tuoi indirizzi (consigliato).** Il pannello chiede una passkey a ogni accesso, ma
+   nessun altro ha bisogno di vedere nemmeno la sua pagina di accesso. Una regola personalizzata di Cloudflare blocca
+   ogni richiesta al pannello che non viene dai tuoi indirizzi, prima che arrivi al server. Il piano Free lo permette:
+   5 regole personalizzate e un elenco.
+   1. **L'elenco dei tuoi indirizzi.** Nell'account, *Configurations* › *Lists* › *Create new list* (ci porta anche
+      il link *Gestisci elenchi* accanto al valore di una regola; i nomi cambiano con la lingua della dashboard):
+      tipo di contenuto **IP**, un nome come `panel_admins` (solo lettere minuscole, cifre e `_`), e i tuoi
+      indirizzi: il tuo IPv4 e, se ce l'hai, la tua rete IPv6 come `/64`, perché l'indirizzo IPv6 di casa di solito
+      cambia dentro il suo `/64`.
+   2. **La regola.** Nella zona del pannello, *Regole di sicurezza* › *Crea regola* › *Regole personalizzate*:
+      campo **Indirizzo IP di origine**, operatore **non è nell'elenco**, valore `panel_admins`, azione **Blocca**.
+      L'espressione che ne viene fuori:
+
+      ```
+      (not ip.src in $panel_admins)
+      ```
+
+      Questa blocca tutta la zona, ed è giusto per un dominio tenuto per i pannelli. In un dominio che serve anche
+      dei siti, limitala al nome del pannello (*Modifica espressione*), così i siti restano aperti a tutti:
+
+      ```
+      (http.host eq "panel.example.com" and not ip.src in $panel_admins)
+      ```
+
+   3. **Controlla.** Dal tuo indirizzo il pannello si apre; da un altro, per esempio un telefono sulla rete
+      mobile, Cloudflare mostra la sua pagina di blocco.
+
+   Quando il tuo indirizzo cambia, aggiungi quello nuovo all'elenco dalla dashboard di Cloudflare, che raggiungi da
+   ovunque: fino ad allora il pannello resta chiuso a tutti, anche a te. La regola tiene solo insieme alla regola del
+   firewall qui sopra, dove la 2096 accetta solo gli indirizzi di Cloudflare.
+
+### 1. Il sistema base e Java
+
+```bash
+freebsd-update fetch install
+```
+
+Se ha installato un kernel nuovo, riavvia (`shutdown -r now`) e rientra prima di andare avanti.
+
+```bash
+pkg update && pkg upgrade
+```
+
+```bash
+pkg install openjdk25
+```
+
+OpenJDK su FreeBSD vuole `procfs` su `/proc`:
+
+```bash
+grep -q '^proc' /etc/fstab || echo 'proc /proc procfs rw 0 0' >> /etc/fstab
+```
+
+Montalo adesso, se non è già montato (`mount /proc` su un `/proc` già montato fallisce), poi controlla Java:
+
+```bash
+mount | grep -q ' on /proc ' || mount /proc
+```
+
+```bash
+java -version
+```
+
+### 2. Il pannello
+
+**Da una release.** Sul server, da root, in una cartella di root:
+
+```bash
+install -d -m 700 /root/panel-release
+```
+
+```bash
+cd /root/panel-release
+```
+
+Scarica i quattro file della [release](https://github.com/DaemoxCP/DaemoxCP-web/releases) più nuova: il jar, la sua
+descrizione, la firma della descrizione e il programma di aggiornamento.
+
+```bash
+fetch https://github.com/DaemoxCP/DaemoxCP-web/releases/latest/download/daemoxcp-web.jar https://github.com/DaemoxCP/DaemoxCP-web/releases/latest/download/daemoxcp-web-release.txt https://github.com/DaemoxCP/DaemoxCP-web/releases/latest/download/daemoxcp-web-release.txt.sig https://github.com/DaemoxCP/DaemoxCP-web/releases/latest/download/daemoxcp-web-update.sh
+```
+
+Controlla che lo SHA-256 del programma sia quello scritto nelle note della release:
+
+```bash
+sha256 daemoxcp-web-update.sh
+```
+
+Poi lascia che installi il pannello. Mette il jar in `/home/panel` solo se la firma Ed25519 della descrizione è quella
+del progetto (la chiave pubblica è scritta dentro il programma) e lo SHA-256 del jar è quello firmato, e installa se
+stesso come `/usr/local/sbin/daemoxcp-web-update`, per gli aggiornamenti:
+
+```bash
+sh daemoxcp-web-update.sh install --source /root/panel-release
+```
+
+Il pannello vive in `/home/panel`, non in `/root`: la sua parte web e la sua parte di lavoro girano con utenti loro,
+che devono poter leggere il jar, e `/root` è chiusa agli altri utenti. `/home` deve essere un dataset a sé
+(`zroot/home` in un'installazione standard), fuori dai boot environment, così il ritorno completo di un aggiornamento
+non riporta mai indietro i siti insieme al sistema: il programma avvisa se non lo è.
+
+**Oppure costruisci il jar da te**, su un qualsiasi computer con Java 25 e Maven, da questo repository:
+
+```bash
+tools/build-jar.sh
+```
+
+Scrive `target/daemoxcp-web.jar` con dentro la versione, il numero di build e il commit, e stampa lo SHA-256 del jar.
+Mettilo in `/home/panel` sul server:
+
+```bash
+install -d -m 755 /home/panel
+```
+
+```bash
+scp target/daemoxcp-web.jar root@203.0.113.10:/home/panel/
+```
+
+Il certificato TLS del pannello (per esempio un certificato d'origine Cloudflare per `panel.example.com`): copia il
+certificato e la sua chiave in una cartella leggibile solo da root. L'opzione 2 del menu li legge da lì, oppure li
+incolli; senza, all'avvio il pannello ne crea uno autofirmato e il browser avvisa.
+
+```bash
+install -d -m 700 /root/certs
+```
+
+```bash
+scp panel-cert.pem panel-key.pem root@203.0.113.10:/root/certs/
+```
+
+```bash
+chmod 600 /root/certs/*
+```
+
+### 3. Il menu nel terminale
+
+Aprilo in un terminale di almeno 160 × 70 caratteri (dal tuo computer: `ssh -t root@203.0.113.10`): il modulo dei
+dati del pannello, nell'opzione 2, è alto così.
+
+```bash
+cd /home/panel && java -jar daemoxcp-web.jar
+```
+
+```
+  1) Fuso orario e DNS di Cloudflare
+  2) Modifica i dati del pannello
+  3) Installa Nginx (+ PHP 8.4 nella sua jail)
+  4) Installa MySQL 8.4
+  5) Installa Kafka (KRaft) + Debezium
+  6) Cambia la password di root di MySQL
+  7) Codice d'accesso d'emergenza
+  8) Avvia il server web del pannello
+```
+
+<img src="docs/screenshots/it/terminal-menu.png" width="640" alt="Il menu nel terminale: le opzioni da 1 a 8, dal fuso orario all'avvio del server web del pannello, ed Esci">
+
+Il menu parla la lingua del terminale (`LANG=it_IT.UTF-8` è italiano), o quella che indichi con `--lang it` o
+`--lang en`; altrimenti la lingua scelta dagli amministratori nel pannello, altrimenti l'inglese. Ogni domanda ha
+Annulla o No per primo: Invio dice no.
+
+1. **1)** — il fuso orario (propone quello attuale: confermalo o scrivine un altro, come `Europe/London` o `UTC`),
+   l'orologio (NTP) e il risolutore DNS del sistema (Cloudflare).
+2. **2)** — nome (`panel.example.com`), porta (`2096`) e certificato TLS del pannello: i percorsi
+   `/root/certs/panel-cert.pem` e `/root/certs/panel-key.pem`, controllati prima di salvare.
+3. **3)** — nginx, e PHP 8.4 in una jail tutta sua: si scaricano la base di FreeBSD e i pacchetti di PHP, qualche
+   minuto; sul server vero e proprio PHP non si installa. Poi **4)** — MySQL 8.4 (i server con la 8.0 passano alla 8.4
+   dalla pagina *Aggiornamenti*).
+4. **5)** — solo se ti servono Kafka e Debezium.
+5. **7)** — il primo amministratore, e un **codice di 12 cifre** valido 15 minuti.
+6. **8)** — avvia il pannello in questo terminale (INVIO lo ferma).
+
+### 4. Il primo accesso
+
+1. Apri `https://panel.example.com:2096`, scegli **Codice dalla console del server** e scrivi il codice.
+2. In **Account** registra una passkey (meglio due, su due dispositivi) e l'email di accesso.
+3. Nella pagina **Server**, riquadro **Avvio automatico del pannello**: **Installa** mostra cosa scrive, **Installa e
+   abilita** scrive `/usr/local/etc/rc.d/daemoxcp_web` (prima ti chiede di confermare chi sei). Poi ferma il pannello
+   nel terminale (INVIO) e avvia il servizio:
+
+   ```bash
+   service daemoxcp_web start
+   ```
+
+4. Aggiungi il tuo account Cloudflare, poi crea il primo virtual host.
+
+---
+
+## Tenerlo aggiornato
+
+- **FreeBSD e i pacchetti**: la pagina *Aggiornamenti*, coi pacchetti dell'hosting protetti e aggiornati uno alla
+  volta.
+- **Il pannello**: col suo programma di aggiornamento, `daemoxcp-web-update.sh`, che controlla la firma della release
+  e lo SHA-256 del jar, fa un boot environment, avvia due volte il jar nuovo e confronta lo stato del server prima e
+  dopo; al primo segnale sbagliato rimette da solo il pannello di prima. `rollback` torna al pannello di prima,
+  `rollback --full` a tutto il sistema, tenendo tutto quello che i siti e i loro database hanno scritto nel
+  frattempo. [tools/upgrade/README.it.md](tools/upgrade/README.it.md) lo spiega. Ogni cambiamento su disco che serve a
+  una versione nuova lo fa la versione nuova stessa, al suo primo avvio.
+
+  Quando esce una versione nuova, il pannello te lo dice. Una volta al giorno legge l'elenco delle release di
+  [DaemoxCP/DaemoxCP-web](https://github.com/DaemoxCP/DaemoxCP-web/releases) su GitHub. Se una è più nuova del
+  pannello lo dice, col link alla pagina della release, nella pagina *Aggiornamenti* (che ha anche *Controlla adesso*)
+  e nel rapporto periodico. Il controllo da solo non scarica e non installa niente. Manda a GitHub solo la richiesta
+  (GitHub vede l'indirizzo del server), e si spegne dalla pagina *Aggiornamenti*. Un pannello beta (0.x) viene
+  avvisato anche delle pre-release; un pannello 1.x solo delle release. GitHub non ha indirizzi IPv6: su un server
+  senza IPv4 il controllo non lo raggiunge, e la pagina *Aggiornamenti* lo dice.
+
+  Con una release più nuova, la pagina *Aggiornamenti* mostra anche **Installa la versione X**: confermato, il
+  pannello scarica i file della release (lo fa la sua parte di lavoro: root non scarica mai niente) e li passa allo
+  stesso programma di aggiornamento, che prima di tutto ne controlla la firma. La pagina segue i passi mentre il
+  pannello riparte, poi dice com'è finito e, quando c'è, il comando per tornare indietro. Il pulsante aspetta, e dice
+  perché, quando un lavoro del pannello, un riavvio programmato o un salto di versione di FreeBSD resterebbero a metà
+  ([Dal pannello](tools/upgrade/README.it.md#dal-pannello)).
+
+  Un pannello più vecchio del pulsante (0.9.0) non ha né il pulsante né il programma: il suo primo aggiornamento si fa
+  dal terminale del server, coi quattro file della release, come in
+  [L'aggiornamento](tools/upgrade/README.it.md#2-laggiornamento):
+  `sh daemoxcp-web-update.sh upgrade --source <cartella>`. Da lì in poi il pannello installa il programma a ogni
+  avvio, e gli aggiornamenti successivi possono venire dal pulsante.
+
+  Un server su cui gira ancora FreeBSD Web Panel, il nome del pannello fino a novembre 2026 (il servizio
+  `webpanel`), passa a DaemoxCP Web allo stesso modo, con `upgrade` e mai con `install`: il programma dà al pannello
+  vecchio i suoi nomi nuovi, e i suoi ritorni indietro glieli ridanno
+  ([Da FreeBSD Web Panel](tools/upgrade/README.it.md#da-freebsd-web-panel)).
+
+---
+
+## Kafka e Debezium
+
+### A che cosa servono
+
+**La cattura delle modifiche** (change data capture). Debezium legge il log binario di MySQL e scrive ogni modifica in
+un topic di Kafka: ogni riga aggiunta, cambiata o cancellata nelle tabelle che scegli. Un altro programma, per esempio
+un indice di ricerca, una cache o un database per i resoconti, segue i dati mentre cambiano senza interrogare MySQL. Un
+server a cui non serve non installa Kafka, e niente di Kafka gira.
+
+### Installarli
+
+Dal menu nel terminale, opzione **5)**. L'installazione:
+
+- installa `kafka` e `librdkafka` dai pacchetti di FreeBSD. Vuole Kafka 3.9 o successivo e rifiuta una versione più
+  vecchia;
+- sceglie la versione di Debezium adatta a Kafka:
+
+  | Kafka | Debezium |
+  |---|---|
+  | 4.3 e successivi | 3.6.1 |
+  | 4.0–4.2 | 3.5.2 |
+  | 3.9 | 2.5.0 |
+
+- scarica il connettore MySQL di Debezium da Maven Central e lo confronta con lo SHA-512 scritto nel pannello prima di
+  scompattarlo. Il plugin in uso viene sostituito solo quando quello nuovo è pronto;
+- fa girare Kafka in modalità KRaft, col broker e il controller in un solo processo e senza ZooKeeper;
+- fa girare i servizi `kafka` e `kafka_connect` con l'utente `kafka`, che non ha una shell di accesso;
+- aggiunge il nome del server a `/etc/hosts` (127.0.0.1 e ::1) se non c'è, perché a Kafka Connect serve, e annota le
+  righe che ha aggiunto, così la disinstallazione toglie esattamente quelle;
+- dà a Kafka e a Kafka Connect un ottavo della memoria del server ciascuno, fra 512 MB e 2 GB, la prima volta. Lasciati
+  fare, Kafka prendeva 1 GB e Connect fino a 2 GB qualunque cosa avesse il server. La pagina *Kafka* la cambia, e una
+  scelta fatta lì resta alla prossima installazione;
+- cancella i registri di Kafka più vecchi di 14 giorni (`/usr/local/etc/cron.d/kafka-logs`).
+
+Subito dopo l'installazione il pannello accende l'autenticazione: vedi [Chi entra in Kafka](#chi-entra-in-kafka).
+
+Se un passo non riesce, l'installazione si ferma con un errore e il pannello non segna Kafka come installato.
+Rilanciarla tiene i topic, i connettori e il punto a cui sono arrivati nel binlog. Calcola la memoria come in
+[Requisiti](#requisiti).
+
+### I connettori
+
+Nella pagina *Kafka* crei un connettore per un database.
+
+**Quando MySQL gira su questo server**, ogni connettore ha un utente MySQL suo, che si chiama `cdc_<database>_<12
+caratteri>`. L'utente:
+
+- entra solo da 127.0.0.1;
+- ha solo quello che serve a Debezium: `SELECT` su quel database, e `RELOAD`, `SHOW DATABASES`, `REPLICATION SLAVE`
+  e `REPLICATION CLIENT`;
+- ha una password casuale che conosce solo Kafka Connect.
+
+L'utente viene tolto col suo connettore, e anche quando una creazione non riesce. All'avvio il pannello toglie anche
+gli utenti `cdc_` che nessun connettore usa più. Tiene ogni utente nominato in un connettore salvato prima del
+passaggio a Kafka 4.
+
+**Gli utenti MySQL dei siti non hanno mai i diritti di replica.** Prima del 26 novembre 2026 il pannello dava
+all'utente di ogni sito `REPLICATION SLAVE`, `REPLICATION CLIENT` e `RELOAD` su tutti i database, per Debezium. Con
+quei diritti un sito il cui PHP viene preso da qualcun altro poteva leggere dal binlog le righe di tutti gli altri
+database. Al primo avvio questa versione toglie quei diritti. Un connettore fatto prima che entra con l'utente di un
+sito riceve prima un utente suo, come un connettore nuovo: il nome, gli offset e i topic restano, e Debezium riprende
+da dove era. Se il suo task girava prima e con l'utente nuovo non gira entro due minuti, il connettore torna com'era,
+l'utente del sito tiene i suoi diritti, e il pannello lo scrive nel registro.
+
+**Quando MySQL gira su un altro server**, il connettore usa l'utente che indichi, che deve avere i diritti qui sopra.
+La connessione deve essere cifrata (`required`, `verify_ca` o `verify_identity`). `preferred` e `disabled` vengono
+rifiutati, perché con loro la password potrebbe viaggiare in chiaro. I modelli esportati in un file non portano mai le
+password: quella di un MySQL remoto si riscrive dopo l'importazione. Quando MySQL chiede un certificato client, il
+keystore di Debezium sta in `/usr/local/etc/kafka/debezium-ssl/` (di root, gruppo `kafka`, permessi 0640). La sua
+password è casuale e sta nel file dei segreti del pannello.
+
+**Prima di creare un connettore, il pannello controlla il MySQL che leggerà.** Per un altro server usa l'utente che
+hai dato, con TLS; per questo server, root. Controlla:
+
+- la connessione;
+- il binlog acceso e in formato `ROW`, e un `server_id`;
+- `REPLICATION` per un utente remoto;
+- che il database esista.
+
+Anche le tabelle da catturare le legge da quel MySQL: quelle con una chiave primaria che l'utente può leggere. Poi
+Kafka Connect controlla la configurazione (`config/validate`), e quello che rifiuta lo mostra campo per campo, senza
+creare niente. Senza quel passo Connect risponde a una configurazione così con un errore Java, senza un motivo. Mentre
+gira la prima copia dei dati (lo snapshot), il resto del pannello continua a rispondere, e la pagina ricontrolla dopo
+5, 10 e 20 secondi, poi ogni 30.
+
+### Aggiornamenti, la strada indietro e l'azzeramento
+
+- **Da Kafka 3 a Kafka 4** (la pagina *Kafka*, *Manutenzione*): una versione principale nuova vuole un cluster nuovo.
+  Prima di svuotare `/var/db/kafka`, il pannello salva in `/root/kafka-migration-backup/<data>/`, leggibile solo da
+  root:
+  - la configurazione di ogni connettore;
+  - la configurazione di Kafka;
+  - `meta.properties`;
+  - le impostazioni dei servizi e la versione del pacchetto.
+
+  L'ultimo passo della pagina crea di nuovo i connettori da quella copia. Una reinstallazione che non è il passaggio a
+  una versione nuova non svuota mai i dati.
+- **L'azzeramento completo** cancella ogni connettore (ognuno col suo utente MySQL), ogni topic e tutto
+  `/var/db/kafka`, poi riavvia Kafka vuoto. Prima ti chiede di confermare chi sei. I processi di Kafka rimasti vengono
+  chiusi per PID, solo quelli dell'utente `kafka`.
+- **Disinstallazione** (pagina *Kafka*, accanto all'azzeramento completo): Kafka e Debezium vanno via così come li ha
+  messi l'installazione. Chiede una parola scritta a mano e scrive ogni passo:
+  - ogni connettore col suo utente MySQL;
+  - i servizi fermati e le loro impostazioni in `rc.conf`;
+  - il pacchetto `kafka`, e `bash` solo se è arrivato con Kafka e non serve ad altro;
+  - le cartelle fatte dall'installazione;
+  - le righe di `/etc/hosts` che aveva annotato, e nessun'altra;
+  - l'utente e il gruppo `kafka`;
+  - le password di Kafka nel file dei segreti del pannello.
+
+  Cosa resta: i preset, i backup salvati in `/root/kafka-migration-backup`, la libreria `librdkafka` (può usarla
+  l'estensione `rdkafka` di PHP), e MySQL com'è.
+- **Un'operazione su Kafka alla volta.** Un azzeramento, una cancellazione, una creazione, un cambio di impostazioni
+  col suo riavvio, un aggiornamento o una disinstallazione: ognuno prende un turno. Chi chiede mentre ne gira un altro
+  viene avvisato di quale e da quando. Mentre gira un azzeramento o uno snapshot, il resto del pannello continua a
+  rispondere.
+- **Cancellare un connettore con i suoi topic** toglie anche la sua posizione in Kafka Connect (`connect-offsets`): il
+  connettore viene prima fermato, poi i suoi offset cancellati.
+- **Il rapporto periodico** dice quanti connettori girano, sono in pausa o falliti, nomina quelli falliti e li mette fra
+  le cose da fare.
+
+### Chi entra in Kafka
+
+Solo il pannello e Kafka Connect, ognuno con la sua password. Kafka (9092, 9093) e Kafka Connect (8083) ascoltano solo
+su 127.0.0.1, e sul server stesso:
+
+- **Kafka** chiede un utente e una password (SASL PLAIN). Gli utenti sono due: `panel`, per i comandi del pannello, e
+  `connect`, per Kafka Connect e per il registro degli schemi di Debezium. Anche la porta del controller KRaft chiede
+  una sua password. Senza password, un programma del server, compreso il PHP di un sito, non legge e non crea topic.
+- **L'API REST di Kafka Connect** chiede una password che ha solo il pannello. Senza password la risposta è 401.
+- **La configurazione di un connettore** non contiene password. La sua password MySQL e la sua password di Kafka
+  stanno in file che leggono solo root e l'utente `kafka`, e la configurazione li nomina (`${file:...}`).
+
+Le password le fa il pannello (32 lettere e cifre) e le tiene nel suo file dei segreti. I file che legge Kafka stanno
+in `/usr/local/etc/kafka/auth/`. I comandi del pannello passano le password in un file, mai sulla riga di comando, che
+ogni utente del server può leggere.
+
+Gli utenti stanno nella configurazione di Kafka, non nei suoi dati, quindi un riavvio, l'azzeramento completo e il
+passaggio a Kafka 4 li tengono. Con Kafka 4.3.1 gli utenti SCRAM creati con `kafka-configs` sparivano dopo un riavvio
+del broker: per questo il pannello usa PLAIN. PLAIN manda la password così com'è, qui solo sul loopback, che un utente
+senza root non può leggere.
+
+Un server installato prima del 26 novembre 2026 riceve l'autenticazione al primo avvio del pannello. Il pannello:
+
+1. scrive la configurazione;
+2. riavvia Kafka e Kafka Connect;
+3. controlla di entrare con la sua password e che senza password non entri nessuno;
+4. toglie le password dalle configurazioni dei connettori che ci sono già.
+
+Se un passo non riesce, tutto torna com'era e il registro dice perché. La diagnosi della pagina *Kafka* ha una riga
+*Autenticazione*.
+
+---
+
+## Da FreeBSD Web Panel
+
+DaemoxCP Web si chiamava *FreeBSD Web Panel* fino al 17 novembre 2026. Un server installato con quel nome passa al
+nuovo **da solo, al primo avvio di questa versione**:
+
+| Cosa | Prima | Adesso |
+|---|---|---|
+| servizio | `service webpanel …` | `service daemoxcp_web …` |
+| jar | `freebsd_web_panel-1.jar` | `daemoxcp-web.jar` |
+| dati | `/var/db/webpanel/` | `/var/db/daemoxcp-web/` |
+| database del pannello | `database/web_panel.db` | `database/daemoxcp-web.db` |
+| jail di fail2ban | `webpanel-auth` | `daemoxcp-web-auth` |
+| registro degli accessi | `/var/log/webpanel-auth.log` | `/var/log/daemoxcp-web-auth.log` |
+| opzioni di Java | `-Dwebpanel.*` | `-Ddaemoxcp.web.*` |
+
+Ogni passo viene controllato e, se non riesce, rimette le cose com'erano. I ban della jail di prima non passano alla
+nuova: scadono entro l'ora.
+
+**I siti** passano allo stesso avvio. Il file di nginx di ogni sito viene confrontato con quello che disegnano le sue
+impostazioni: un file fatto dal pannello di prima, o modificato a mano, viene disegnato di nuovo dalle sue impostazioni
+dopo un `nginx -t`, e le righe che il disegno non tiene vengono annotate e mostrate dal controllo dei siti; il file di
+prima resta nella storia del sito. Le copie `.conf.backup.<ms>` del pannello di prima lasciano la cartella di nginx
+per quella storia, e se ne tengono le ultime tre. Un sito il cui nuovo disegno nginx rifiuta resta com'era, e
+l'avvio dopo ci riprova. Un sito il cui PHP gira in una jail con tutta la sua cartella montata lì, come faceva il
+pannello di prima, tiene nella jail solo `public_html`, `tmp` e `site_logs`: mentre si sposta, il PHP-FPM della jail
+resta fermo per circa mezzo secondo, e le sue richieste aspettano invece di fallire. Il secondo avvio non scrive niente.
+
+---
+
+## Riferimento
+
+### Comandi
+
+| Comando (da `/home/panel`) | Cosa fa |
+|---|---|
+| `java -jar daemoxcp-web.jar` | il menu nel terminale |
+| `java -jar daemoxcp-web.jar --web` | solo il server web, senza menu (quello che esegue il servizio) |
+| `java -jar daemoxcp-web.jar --access-code` | un codice di accesso monouso di 12 cifre |
+| `java -jar daemoxcp-web.jar --panel-port everyone\|cloudflare` | la porta del pannello aperta a ogni indirizzo, o solo a quelli di Cloudflare quando il suo nome passa da Cloudflare (da root; il pf si riscrive subito) |
+| `java -jar daemoxcp-web.jar --ip-family both\|ipv4\|ipv6` | la famiglia che accettano i siti e il pannello (da root; il pf si riscrive subito, SSH non ne fa mai parte) |
+| `service daemoxcp_web start\|stop\|restart\|status` | il pannello come servizio |
+
+### In caso di emergenza, dal terminale del server
+
+Cosa fare quando il pannello non si raggiunge o non riesci a entrare. Tutto qui si fa da root via SSH: il pannello
+non chiude mai SSH, né nel pf né altrove, quindi il terminale è sempre la via d'ingresso. I comandi che cominciano con
+`java` si lanciano dalla cartella del pannello, `/home/panel`, col pannello acceso o spento.
+
+<img src="docs/screenshots/it/terminal-emergency.png" width="880" alt="Una shell di root in /home/panel: --panel-port everyone apre la porta 2096 a ogni indirizzo, --panel-port cloudflare fa entrare di nuovo solo Cloudflare, ognuno con la riga di registro del cambio di pf e dove è stato conservato il pf.conf di prima; --access-code stampa un codice monouso (qui 1234 5678 9012)">
+
+I valori d'esempio (`panel.example.com`, il codice `1234 5678 9012`) stanno al posto dei tuoi. Un cambio di pf
+stampa anche la sua riga di registro, in inglese, con la copia del `pf.conf` di prima.
+
+| Cosa è successo | Cosa fare |
+|---|---|
+| **Il pannello non si apre, e il suo nome passa da Cloudflare**: il nome è cambiato, il proxy di Cloudflare è stato spento, o Cloudflare non funziona, quindi il pf, che fa entrare la porta del pannello solo da Cloudflare, ti tiene fuori | `cd /home/panel && java -jar daemoxcp-web.jar --panel-port everyone` fa entrare subito ogni indirizzo. Sistema quello che serve dal pannello, poi riaccendila: `java -jar daemoxcp-web.jar --panel-port cloudflare` (o l'interruttore della pagina *Impostazioni*) |
+| **Il pannello non risponde più dopo un cambio di famiglia** (*Impostazioni* › *Indirizzi del server*): adesso accetta solo la famiglia da cui non arrivi, o Cloudflare lo raggiunge da quella chiusa | `cd /home/panel && java -jar daemoxcp-web.jar --ip-family both` fa entrare subito di nuovo tutte e due le famiglie |
+| **Cloudflare mostra la sua pagina di blocco**: il tuo indirizzo è cambiato e non è più nel tuo elenco su Cloudflare | non sul server: aggiungi l'indirizzo nuovo all'elenco nella dashboard di Cloudflare (*Configurations* › *Lists*), che raggiungi da ovunque |
+| **Il pannello risponde "Troppi accessi falliti dal tuo indirizzo"**: fail2ban l'ha bloccato dopo degli accessi falliti | finisce da solo dopo un'ora. Per finirlo subito: `fail2ban-client set daemoxcp-web-auth unbanip <indirizzo>` (l'indirizzo che la pagina mostra). Libera l'indirizzo in pf e nel pannello |
+| **Non riesci a entrare**: la passkey è persa, il codice per email non arriva | `cd /home/panel && java -jar daemoxcp-web.jar --access-code` (o `--access-code <nome>` per un amministratore preciso): un codice monouso per la pagina di accesso, *Codice dalla console del server*. Lo stesso comando dà il codice quando un'azione pericolosa chiede di confermare chi sei |
+| **Il pannello non risponde proprio** | `service daemoxcp_web status`, poi `service daemoxcp_web restart`. Cosa ha fatto è nel suo registro: `tail -n 50 /var/db/daemoxcp-web/panel.log`; quello della parte web è `/var/db/daemoxcp-web/panel-web.log` |
+| **Il pannello deve tornare a un processo solo**, come prima della separazione (per escluderla mentre cerchi un guasto) | `sysrc daemoxcp_web_opts="-Ddaemoxcp.web.separation=off"`, poi `service daemoxcp_web restart`. Per tornare a due processi: `sysrc -x daemoxcp_web_opts` e riavvio. Quando la separazione non può partire (un utente `daemoxcp_web` che non è del pannello, una porta sotto la 1024), il pannello non parte piuttosto che servire la sua porta da root: nel registro dice perché, e il menu del terminale funziona come sempre |
+| **Un aggiornamento del pannello è andato male** | `sh /root/panel-upgrade/daemoxcp-web-update.sh rollback --full`, poi `shutdown -r now` (solo il pannello, senza riavvio: `rollback`): vedi [tools/upgrade/README.it.md](tools/upgrade/README.it.md) |
+| **Il pf sembra bloccare qualcosa che non dovrebbe** | `pfctl -sr` mostra le regole in uso; il pannello tiene una copia di ogni `/etc/pf.conf` che ha sostituito in `/var/db/daemoxcp-web/config-backups/`. `pfctl -d` spegne il pf per il momento e `pfctl -e` lo riaccende: riaccendilo tu, perché il pannello lascia com'è un pf che qualcuno ha spento |
+| **Ti serve il menu del terminale** (cambiare nome, porta o certificato del pannello) | `service daemoxcp_web stop`, poi `cd /home/panel && java -jar daemoxcp-web.jar`; quando hai finito, `service daemoxcp_web start` |
+
+### Dove stanno le cose
+
+| Percorso | Cosa |
+|---|---|
+| `/home/panel/` | il jar, `database/` (i dati del pannello; `database/auth/`, gli amministratori, le loro passkey e i codici monouso), `config/` (i segreti), `install_scripts/` |
+| `/home/panel/<sito>/` | la cartella di un sito: i file del suo utente (`public_html/`, `tmp/`, `site_logs/`, le copie del gestore dei file), i registri di nginx del sito (`logs/`, leggibili dal suo utente) e `ssl/` (solo di root: il suo certificato e la sua chiave) |
+| `/home/panel/configurations_files/vhosts/` | i file di nginx dei siti, disegnati dal pannello |
+| `/home/panel/configurations_files/vhost-history/<sito>/` | le ultime tre copie del file di nginx di ogni sito; solo root |
+| `/home/panel/configurations_files/vhosts_deleted/` | i file di nginx e i crontab dei siti eliminati; solo root |
+| `/var/db/acme/` | la casa di acme.sh, del suo utente (`acme`): il suo account Let's Encrypt e i certificati ricevuti |
+| `/var/db/daemoxcp-web/acme-keys/`, `acme-requests/`, `acme-logs/` | le chiavi dei siti fatte per un ordine e i registri di ogni ordine, solo root; le richieste, leggibili da `acme` |
+| `/home/panel/websites_backups/` | le copie dei siti; solo root (0700, file 0600) |
+| `/home/panel/sql_exports/`, `sql_imports/` | i dump SQL e i file SQL da importare; solo della parte di lavoro (0700, file 0600). Un file copiato lì come root le viene dato al prossimo avvio, o quando lo si importa |
+| `/home/panel/work/`, `work-config/` | i dati della parte di lavoro (il suo database `work.db`), solo suoi (0700); il suo file di segreti, scritto da root |
+| `/var/db/daemoxcp-web/` | lo stato del pannello e il suo registro, `panel.log`; il registro della parte web, `panel-web.log`; quello della parte di lavoro, `panel-work.log` (ognuno, oltre i 10 MB, copiato in `.1` e svuotato) |
+| `/var/run/daemoxcp-web/` | il socket fra la parte root e la parte web, e i pid della parte web |
+| `/var/run/daemoxcp-web-work/` | il socket e i pid della parte di lavoro |
+| `/var/run/daemoxcp-web-ops/` | il socket delle operazioni di root che la parte di lavoro può chiedere |
+| `/var/log/daemoxcp-web-auth.log` | gli accessi, per fail2ban |
+| `/usr/local/etc/rc.d/daemoxcp_web` | il servizio |
+| `/usr/local/daemoxcp_php/php84/`, `php85/` | la jail di ogni versione di PHP, in un dataset ZFS tutto suo (`<pool>/daemoxcp_php/phpXY`), con le sue snapshot prima di ogni aggiornamento (`@before-update-<UTC>`) |
+| `/etc/jail.conf.d/daemoxcp_phpXY.conf`, `.fstab` | la configurazione di ogni jail, e le cartelle dei siti che monta |
+| `/var/db/daemoxcp-web/php-jails/` | i registri dei lavori sulle jail di PHP e (solo root) la configurazione del PHP del server messa da parte per la via del ritorno, una volta tolto |
+| `/var/run/mysql/` | il socket di MySQL, montato in sola lettura nelle jail |
+| `/var/db/mysql/` | MySQL |
+| `/var/db/kafka/` | il log di Kafka e i metadati KRaft |
+| `/usr/local/etc/kafka/` | la configurazione di Kafka e di Kafka Connect; `debezium-ssl/`, il keystore di Debezium; `auth/`, i file dell'autenticazione |
+| `/usr/local/share/kafka/plugins/debezium/` | il connettore MySQL di Debezium |
+| `/var/log/kafka/` | i registri di Kafka, tenuti 14 giorni |
+| `/root/kafka-migration-backup/` | quello che il passaggio a Kafka 4 ha salvato, solo root |
+
+### Porte
+
+| Porta | Servizio | Aperta a |
+|---|---|---|
+| 443 | i siti | tutti |
+| 80 | `http://` mandato su `https://`, solo se acceso nelle *Impostazioni* | tutti |
+| 2096 | il pannello | te (o Cloudflare) |
+| 3306 | MySQL | il server stesso, se non scegli altro nella pagina MySQL |
+| 9092, 9093 | broker e controller di Kafka | il server stesso |
+| 8083 | REST di Kafka Connect | il server stesso |
+
+---
+
+## Sostieni il progetto
+
+DaemoxCP Web è software libero, senza pubblicità e senza versioni a pagamento. Le donazioni pagano
+le macchine FreeBSD di prova su cui viene sviluppato e provato, e il tempo per tenerlo curato.
+
+- [Offrimi un caffè](https://buymeacoffee.com/pietrogdamico)
+- [PayPal](https://www.paypal.com/paypalme/pietrogdamico28)
+
+In ogni caso, una stella aiuta chi arriva dopo a fidarsi. **Bug e richieste** vanno nelle
+[Issues](../../issues) di questo repository.
+
+---
+
+## Autore e licenza
+
+**Created by Pietro Giuseppe D'Amico.**
+
+Copyright © 2024–2026 Pietro Giuseppe D'Amico.
+
+DaemoxCP Web è software libero, distribuito con la **GNU Affero General Public License, solo versione 3**
+([LICENSE](LICENSE)). Puoi usarlo, studiarlo, modificarlo e condividerlo. Se distribuisci una versione modificata, o
+la fai usare ad altri attraverso la rete, devi dare loro il suo codice sorgente con la stessa licenza, insieme a
+questa nota di copyright.
+
+Le note che i titolari dei marchi chiedono, parola per parola:
+
+FreeBSD is a registered trademark of The FreeBSD Foundation. Cloudflare, the Cloudflare logo, and Cloudflare Workers are
+trademarks and/or registered trademarks of Cloudflare, Inc. in the United States and other jurisdictions. Apache, Apache
+Kafka and Kafka are either registered trademarks or trademarks of The Apache Software Foundation in the United States
+and/or other countries; no endorsement by The Apache Software Foundation is implied by the use of these marks. Linux® is
+the registered trademark of Linus Torvalds in the U.S. and other countries.
+
+Le note di tutti gli altri titolari sono in [TRADEMARKS.md](TRADEMARKS.md): DaemoxCP non è affiliato a nessuno
+di loro, né sponsorizzato o approvato da loro, e non mostra nessuno dei loro loghi. Le librerie che il pannello
+contiene mantengono le loro licenze, elencate con i loro testi in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Il 😈 è
+una semplice emoji, un omaggio al BSD Daemon: il disegno ufficiale del BSD Daemon è © Marshall Kirk McKusick e qui
+non è incluso. Debezium e tutti gli altri programmi che DaemoxCP Web installa appartengono ai loro autori, con la loro
+licenza.

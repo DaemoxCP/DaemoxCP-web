@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+{{HEAD:php-config}}
+    <title>{{t:php.title}}</title>
+<link rel="stylesheet" href="/cm/lib/codemirror.css">
+<link rel="stylesheet" href="/cm/theme/dracula.css">
+</head>
+<body>
+{{LAYOUT:php}}
+<main id="main" tabindex="-1" class="content container-fluid mt-4 px-4">
+    <div class="content-container">
+        <h1 class="h2 mb-4"><i class="fas fa-code me-2" aria-hidden="true"></i>{{t:php.heading}}</h1>
+
+        <!-- PHP Info Card -->
+        <div class="card mb-4 php-info-card">
+            <div class="card-header bg-dark text-white"><h2 class="card-heading"><i class="fas fa-info-circle me-2" aria-hidden="true"></i>{{t:php.status}}</h2></div>
+            <div class="card-body">
+                <!-- Which PHP the page's controls act on: the server's, or a version's jail (PHP-JAILS.md stage 4) -->
+                <div class="row g-2 align-items-center mb-3" id="phpTargetBox" hidden>
+                    <div class="col-auto"><label for="phpTargetSelect" class="col-form-label fw-bold">{{t:php.target.label}}</label></div>
+                    <div class="col-12 col-sm-auto"><select id="phpTargetSelect" class="form-select" aria-describedby="phpTargetHint"></select></div>
+                    <div class="col-12 col-lg"><span id="phpTargetHint" class="text-muted small">{{t:php.target.hint}}</span></div>
+                </div>
+                <div class="row align-items-center">
+                    <div class="col-md-2"><strong>{{t:vhosts.diag.version}}</strong> <span id="phpVersion" class="badge bg-primary">-</span></div>
+                    <div class="col-md-2"><strong>PHP-FPM:</strong> <span id="phpFpmStatus" class="badge bg-secondary">-</span></div>
+                    <div class="col-md-2"><strong>{{t:php.processes}}</strong> <span id="fpmProcessCount" class="badge bg-info">-</span></div>
+                    <div class="col-md-2"><strong>{{t:php.memory}}</strong> <span id="fpmMemory" class="badge bg-info">-</span></div>
+                    <div class="col-md-4 text-end">
+                        <button type="button" class="btn btn-sm btn-outline-primary me-1" id="btnReloadPhp" title="{{t:php.reloadTitle}}"><i class="fas fa-redo me-1" aria-hidden="true"></i>{{t:php.reload}}</button>
+                        <button type="button" class="btn btn-sm btn-primary" id="btnRestartPhp"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:php.restart}}</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- The versions a site may choose, each in a jail of its own (PHP-JAILS.md) -->
+        <div class="card mb-4" id="phpVersionsCard">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h2 class="h6 mb-0"><i class="fas fa-layer-group me-2" aria-hidden="true"></i>{{t:php.versions.title}}</h2>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-action="loadVersions"><i class="fas fa-redo me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
+            </div>
+            <div class="card-body">
+                <p class="text-muted small mb-2">{{t:php.versions.hint}}</p>
+                <div id="phpVersionsList" aria-live="polite"><span class="text-muted"><i class="fas fa-spinner fa-spin me-1" aria-hidden="true"></i>{{t:common.loading}}</span></div>
+                <div id="phpVersionsLog" class="mt-2" hidden></div>
+            </div>
+        </div>
+
+        <!-- Main Tabs -->
+        <ul class="nav nav-pills mb-4" id="phpTabs">
+            <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#quick"><i class="fas fa-sliders-h me-1" aria-hidden="true"></i>{{t:mysqlConf.tab.quick}}</button></li>
+            <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#phpini"><i class="fas fa-file-code me-1" aria-hidden="true"></i>php.ini</button></li>
+            <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#wwwconf"><i class="fas fa-cogs me-1" aria-hidden="true"></i>PHP-FPM Pool</button></li>
+            <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#opcache"><i class="fas fa-bolt me-1" aria-hidden="true"></i>OPcache</button></li>
+            <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#errorlog"><i class="fas fa-exclamation-triangle me-1" aria-hidden="true"></i>{{t:php.tab.errorLog}}</button></li>
+            <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#security"><i class="fas fa-shield-alt me-1" aria-hidden="true"></i>{{t:mysqlConf.tab.security}}</button></li>
+            <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#backups"><i class="fas fa-history me-1" aria-hidden="true"></i>{{t:php.tab.backups}}</button></li>
+            <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#extensions"><i class="fas fa-puzzle-piece me-1" aria-hidden="true"></i>{{t:php.tab.extensions}}</button></li>
+        </ul>
+
+        <div class="tab-content">
+            <!-- Quick Params Tab -->
+            <div class="tab-pane fade show active" id="quick">
+                <div class="row">
+                    <div class="col-md-4">
+                        <div class="card param-card mb-3">
+                            <div class="card-header"><h2 class="card-heading"><i class="fas fa-memory me-2" aria-hidden="true"></i>{{t:php.memoryExecution}}</h2></div>
+                            <div class="card-body">
+                                <div class="mb-3"><label class="form-label" for="phpParam-memory_limit">memory_limit</label><input type="text" class="form-control php-param" id="phpParam-memory_limit" data-param="memory_limit" aria-describedby="phpParam-memory_limit-hint" placeholder="256M"><small class="text-muted" id="phpParam-memory_limit-hint">{{t:php.hint.memoryLimit}}</small></div>
+                                <div class="mb-3"><label class="form-label" for="phpParam-max_execution_time">max_execution_time</label><input type="number" class="form-control php-param" id="phpParam-max_execution_time" data-param="max_execution_time" aria-describedby="phpParam-max_execution_time-hint" placeholder="300"><small class="text-muted" id="phpParam-max_execution_time-hint">{{t:php.hint.maxExecution}}</small></div>
+                                <div class="mb-3"><label class="form-label" for="phpParam-max_input_time">max_input_time</label><input type="number" class="form-control php-param" id="phpParam-max_input_time" data-param="max_input_time" aria-describedby="phpParam-max_input_time-hint" placeholder="300"><small class="text-muted" id="phpParam-max_input_time-hint">{{t:php.hint.maxInputTime}}</small></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="card param-card mb-3">
+                            <div class="card-header"><h2 class="card-heading"><i class="fas fa-upload me-2" aria-hidden="true"></i>{{t:php.uploads}}</h2></div>
+                            <div class="card-body">
+                                <div class="mb-3"><label class="form-label" for="phpParam-upload_max_filesize">upload_max_filesize</label><input type="text" class="form-control php-param" id="phpParam-upload_max_filesize" data-param="upload_max_filesize" aria-describedby="phpParam-upload_max_filesize-hint" placeholder="64M"><small class="text-muted" id="phpParam-upload_max_filesize-hint">{{t:php.hint.uploadMax}}</small></div>
+                                <div class="mb-3"><label class="form-label" for="phpParam-post_max_size">post_max_size</label><input type="text" class="form-control php-param" id="phpParam-post_max_size" data-param="post_max_size" aria-describedby="phpParam-post_max_size-hint" placeholder="64M"><small class="text-muted" id="phpParam-post_max_size-hint">{{t:php.hint.postMax}}</small></div>
+                                <div class="mb-3"><label class="form-label" for="phpParam-max_file_uploads">max_file_uploads</label><input type="number" class="form-control php-param" id="phpParam-max_file_uploads" data-param="max_file_uploads" aria-describedby="phpParam-max_file_uploads-hint" placeholder="20"><small class="text-muted" id="phpParam-max_file_uploads-hint">{{t:php.hint.maxFileUploads}}</small></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="card param-card mb-3">
+                            <div class="card-header"><h2 class="card-heading"><i class="fas fa-bug me-2" aria-hidden="true"></i>{{t:php.errorsLog}}</h2></div>
+                            <div class="card-body">
+                                <div class="mb-3"><label class="form-label" for="phpParam-display_errors">display_errors</label>
+                                    <select class="form-select php-param" id="phpParam-display_errors" data-param="display_errors" aria-describedby="phpParam-display_errors-hint"><option value="Off">{{t:php.opt.offProduction}}</option><option value="On">{{t:php.opt.onDevelopment}}</option></select>
+                                    <small class="text-muted" id="phpParam-display_errors-hint">{{t:php.hint.displayErrors}}</small>
+                                </div>
+                                <div class="mb-3"><label class="form-label" for="phpParam-log_errors">log_errors</label>
+                                    <select class="form-select php-param" id="phpParam-log_errors" data-param="log_errors"><option value="On">On</option><option value="Off">Off</option></select>
+                                </div>
+                                <div class="mb-3"><label class="form-label" for="phpParam-expose_php">expose_php</label>
+                                    <select class="form-select php-param" id="phpParam-expose_php" data-param="expose_php" aria-describedby="phpParam-expose_php-hint"><option value="Off">{{t:php.opt.offSafe}}</option><option value="On">On</option></select>
+                                    <small class="text-muted" id="phpParam-expose_php-hint">{{t:php.hint.exposePhp}}</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <!-- OPcache Row -->
+                <div class="row mt-3">
+                    <div class="col-md-6">
+                        <div class="card param-card mb-3 param-ok">
+                            <div class="card-header bg-success text-white"><h2 class="card-heading"><i class="fas fa-bolt me-2" aria-hidden="true"></i>{{t:php.opcachePerformance}}</h2></div>
+                            <div class="card-body">
+                                <div class="row">
+                                    <div class="col-md-6">
+                                        <div class="mb-3"><label class="form-label" for="phpParam-opcache-jit">opcache.jit</label>
+                                            <select class="form-select php-param" id="phpParam-opcache-jit" data-param="opcache.jit" aria-describedby="phpParam-opcache-jit-hint">
+                                                <option value="disable">disable (Default)</option>
+                                                <option value="tracing">{{t:php.opt.tracing}}</option>
+                                                <option value="function">function</option>
+                                            </select>
+                                            <small class="text-muted" id="phpParam-opcache-jit-hint">{{t:php.hint.jit}}</small>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="mb-3"><label class="form-label" for="phpParam-opcache-jit_buffer_size">opcache.jit_buffer_size</label>
+                                            <input type="text" class="form-control php-param" id="phpParam-opcache-jit_buffer_size" data-param="opcache.jit_buffer_size" aria-describedby="phpParam-opcache-jit_buffer_size-hint" placeholder="64M">
+                                            <small class="text-muted" id="phpParam-opcache-jit_buffer_size-hint">{{t:php.hint.jitBuffer}}</small>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="row">
+                                    <div class="col-md-6">
+                                        <div class="mb-3"><label class="form-label" for="phpParam-opcache-memory_consumption">opcache.memory_consumption</label>
+                                            <input type="number" class="form-control php-param" id="phpParam-opcache-memory_consumption" data-param="opcache.memory_consumption" aria-describedby="phpParam-opcache-memory_consumption-hint" placeholder="128">
+                                            <small class="text-muted" id="phpParam-opcache-memory_consumption-hint">{{t:php.hint.opcacheMemory}}</small>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="mb-3"><label class="form-label" for="phpParam-opcache-max_accelerated_files">opcache.max_accelerated_files</label>
+                                            <input type="number" class="form-control php-param" id="phpParam-opcache-max_accelerated_files" data-param="opcache.max_accelerated_files" aria-describedby="phpParam-opcache-max_accelerated_files-hint" placeholder="10000">
+                                            <small class="text-muted" id="phpParam-opcache-max_accelerated_files-hint">{{t:php.hint.maxFiles}}</small>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="card param-card mb-3 param-warn">
+                            <div class="card-header bg-warning text-dark"><h2 class="card-heading"><i class="fas fa-server me-2" aria-hidden="true"></i>{{t:php.opcacheProduction}}</h2></div>
+                            <div class="card-body">
+                                <div class="row">
+                                    <div class="col-md-6">
+                                        <div class="mb-3"><label class="form-label" for="phpParam-opcache-validate_timestamps">opcache.validate_timestamps</label>
+                                            <select class="form-select php-param" id="phpParam-opcache-validate_timestamps" data-param="opcache.validate_timestamps" aria-describedby="phpParam-opcache-validate_timestamps-hint">
+                                                <option value="1">{{t:php.opt.validateOn}}</option>
+                                                <option value="0">{{t:php.opt.validateOff}}</option>
+                                            </select>
+                                            <small class="text-muted" id="phpParam-opcache-validate_timestamps-hint">{{t:php.hint.validateTimestamps}}</small>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="mb-3"><label class="form-label" for="phpParam-opcache-revalidate_freq">opcache.revalidate_freq</label>
+                                            <input type="number" class="form-control php-param" id="phpParam-opcache-revalidate_freq" data-param="opcache.revalidate_freq" aria-describedby="phpParam-opcache-revalidate_freq-hint" placeholder="2">
+                                            <small class="text-muted" id="phpParam-opcache-revalidate_freq-hint">{{t:php.hint.revalidateFreq}}</small>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="row">
+                                    <div class="col-md-6">
+                                        <div class="mb-3"><label class="form-label" for="phpParam-opcache-enable">opcache.enable</label>
+                                            <select class="form-select php-param" id="phpParam-opcache-enable" data-param="opcache.enable">
+                                                <option value="1">{{t:php.opt.enabled}}</option>
+                                                <option value="0">{{t:php.opt.disabled}}</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="mb-3"><label class="form-label" for="phpParam-opcache-interned_strings_buffer">opcache.interned_strings_buffer</label>
+                                            <input type="number" class="form-control php-param" id="phpParam-opcache-interned_strings_buffer" data-param="opcache.interned_strings_buffer" aria-describedby="phpParam-opcache-interned_strings_buffer-hint" placeholder="8">
+                                            <small class="text-muted" id="phpParam-opcache-interned_strings_buffer-hint">{{t:php.hint.internedStrings}}</small>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="d-flex justify-content-end mt-3">
+                    <button class="btn btn-success" id="btnSaveQuick"><i class="fas fa-save me-1" aria-hidden="true"></i>{{t:php.saveQuick}}</button>
+                </div>
+            </div>
+
+            <!-- php.ini Editor Tab -->
+            <div class="tab-pane fade" id="phpini">
+                <div class="editor-toolbar d-flex justify-content-between align-items-center">
+                    <div><strong id="phpIniTitle"><i class="fas fa-file-code me-2" aria-hidden="true"></i>/usr/local/etc/php.ini</strong></div>
+                    <div>
+                        <button class="btn btn-sm btn-outline-secondary me-1" id="btnValidateIni"><i class="fas fa-check me-1" aria-hidden="true"></i>{{t:mysqlConf.validate}}</button>
+                        <button class="btn btn-sm btn-outline-warning me-1" id="btnSecurityCheckIni"><i class="fas fa-shield-alt me-1" aria-hidden="true"></i>{{t:php.securityCheckButton}}</button>
+                        <button class="btn btn-sm btn-success" id="btnSaveIni"><i class="fas fa-save me-1" aria-hidden="true"></i>{{t:mysqlConf.saveRestart}}</button>
+                    </div>
+                </div>
+                <textarea id="phpIniEditor" aria-labelledby="phpIniTitle"></textarea>
+                <div id="iniValidationResult" class="mt-2"></div>
+            </div>
+
+            <!-- www.conf Editor Tab -->
+            <div class="tab-pane fade" id="wwwconf">
+                <div class="editor-toolbar d-flex justify-content-between align-items-center">
+                    <div><strong id="wwwConfTitle"><i class="fas fa-cogs me-2" aria-hidden="true"></i>/usr/local/etc/php-fpm.d/www.conf</strong></div>
+                    <div>
+                        <button class="btn btn-sm btn-success" id="btnSaveWwwConf"><i class="fas fa-save me-1" aria-hidden="true"></i>{{t:mysqlConf.saveRestart}}</button>
+                    </div>
+                </div>
+                <textarea id="wwwConfEditor" aria-labelledby="wwwConfTitle"></textarea>
+                <div class="alert alert-info mt-3">
+                    <i class="fas fa-info-circle me-2" aria-hidden="true"></i>{{t:php.fpmHelp.html}}
+                </div>
+            </div>
+
+            <!-- OPcache Tab -->
+            <div class="tab-pane fade" id="opcache">
+                <div class="row mb-4">
+                    <div class="col-12">
+                        <div class="d-flex justify-content-between align-items-center mb-3">
+                            <h2 class="h4"><i class="fas fa-bolt me-2" aria-hidden="true"></i>{{t:php.opcacheStatus}}</h2>
+                            <div>
+                                <button class="btn btn-outline-primary me-2" id="btnRefreshOpcache"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
+                                <button class="btn btn-warning" id="btnResetOpcache"><i class="fas fa-trash me-1" aria-hidden="true"></i>{{t:php.resetCache}}</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div id="opcacheContent">
+                    <div class="text-center py-5"><i class="fas fa-spinner fa-spin fa-2x" aria-hidden="true"></i><p class="mt-2">{{t:common.loading}}</p></div>
+                </div>
+            </div>
+
+            <!-- Error Log Tab -->
+            <div class="tab-pane fade" id="errorlog">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <div>
+                        <label class="me-2" for="logLines">{{t:mysqlConf.last}}</label>
+                        <select class="form-select d-inline-block w-auto" id="logLines">
+                            <option value="50">50</option>
+                            <option value="100" selected>100</option>
+                            <option value="200">200</option>
+                            <option value="500">500</option>
+                        </select>
+                        <label class="ms-2">{{t:php.lines}}</label>
+                    </div>
+                    <div>
+                        <button class="btn btn-outline-primary me-2" id="btnRefreshLog"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
+                        <button class="btn btn-danger" id="btnClearLog"><i class="fas fa-trash me-1" aria-hidden="true"></i>{{t:mysqlConf.clearLog}}</button>
+                    </div>
+                </div>
+                <div class="log-viewer" id="errorLogContent">{{t:common.loading}}</div>
+                <small class="text-muted mt-2 d-block">File: /var/log/php_errors.log</small>
+            </div>
+
+            <!-- Security Tab -->
+            <div class="tab-pane fade" id="security">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h2 class="h4"><i class="fas fa-shield-alt me-2" aria-hidden="true"></i>{{t:common.securityCheck}}</h2>
+                    <button class="btn btn-outline-primary" id="btnRefreshSecurity"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:mysqlConf.rerunCheck}}</button>
+                </div>
+                <div id="securityContent">
+                    <div class="text-center py-5"><i class="fas fa-spinner fa-spin fa-2x" aria-hidden="true"></i><p class="mt-2">{{t:mysqlConf.analyzing}}</p></div>
+                </div>
+            </div>
+
+            <!-- Backups Tab -->
+            <div class="tab-pane fade" id="backups">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h2 class="h4"><i class="fas fa-history me-2" aria-hidden="true"></i>{{t:php.backupsAvailable}}</h2>
+                    <button class="btn btn-outline-primary" id="btnRefreshBackups"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
+                </div>
+                <div class="alert alert-info">
+                    <i class="fas fa-info-circle me-2" aria-hidden="true"></i>{{t:mysqlConf.backupsIntro}}
+                </div>
+                <div id="backupsContent">
+                    <div class="text-center py-5"><i class="fas fa-spinner fa-spin fa-2x" aria-hidden="true"></i></div>
+                </div>
+            </div>
+
+            <!-- Extensions Tab -->
+            <div class="tab-pane fade" id="extensions">
+                <h2 class="h4 mb-3"><i class="fas fa-puzzle-piece me-2" aria-hidden="true"></i>{{t:php.extensionsInstalled}}</h2>
+                <div class="row" id="extensionsList"><div class="col-12 text-center"><i class="fas fa-spinner fa-spin" aria-hidden="true"></i> {{t:common.loading}}</div></div>
+            </div>
+        </div>
+    </div>
+</main>
+
+<!-- Restore Backup Modal -->
+<div class="modal fade" id="restoreModal" tabindex="-1" aria-labelledby="restoreModalTitle">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-warning"><h2 class="modal-title h5" id="restoreModalTitle"><i class="fas fa-exclamation-triangle me-2" aria-hidden="true"></i>{{t:mysqlConf.restoreTitle}}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button></div>
+            <div class="modal-body">
+                <p>{{t:mysqlConf.restoreQuestion}}</p>
+                <p><strong>{{t:mysqlConf.fileLabel}}</strong> <span id="restoreFileName"></span></p>
+                <p class="text-warning"><i class="fas fa-info-circle me-2" aria-hidden="true"></i>{{t:php.restoreNote}}</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</button>
+                <button type="button" class="btn btn-warning" id="confirmRestore"><i class="fas fa-undo me-1" aria-hidden="true"></i>{{t:mysqlConf.restore}}</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+{{FOOTER}}
+<input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
+
+<script src="/cm/lib/codemirror.js"></script>
+<script src="/cm/mode/properties/properties.js"></script>
+{{SCRIPTS:php-config}}
+</body>
+</html>

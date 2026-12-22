@@ -1,0 +1,22 @@
+# CLASS-SPLIT.md stage 4d: KafkaMaintenance (the Kafka page's maintenance actions) by what each part does.
+# KafkaMaintenance keeps what the parts share: where the move's backups are and the latest of them, the installation
+# script, a number read from a command.
+# Run: java tools/JavaSplit.java split <jar without org/daemoxcp> <this file>
+class   org.daemoxcp.web.handlers.kafka.KafkaMaintenance
+mode    members
+stage   4
+
+group org.daemoxcp.web.handlers.kafka.KafkaSnapshots actionSnapshotProgress actionSnapshotPhase actionOrphanTopics actionOrphanTopicsDelete SNAP_LOCK snapCache snapCacheAt SNAP_TTL_MS phaseCache phaseCacheAt cachedSnapshotProgress phaseText snapshotPhase runSnapshotProgress orphanTopics deleteOrphanTopics jsonField lastJsonField
+doc   The Debezium snapshot's progress and each connector's phase, both kept a while, and the orphan topics: listed and deleted.
+
+group org.daemoxcp.web.handlers.kafka.KafkaMigrationChecks actionMigrationPreflight actionMigrationSizing actionMigrationVerify runMigrationPreflight runMigrationSizing sizeMb runMigrationVerify MIGRATION_MIN_FREE_MB mysqlRootPassword
+doc   The checks around the move to KRaft: before it (what blocks it, the disk the new snapshot needs) and after it.
+
+group org.daemoxcp.web.handlers.kafka.KafkaMigration actionMigrationBackup runMigrationBackup actionMigrationLockPackages setKafkaPackageLock actionMigrationSetCompression setConnectCompression currentConnectCompression COMPRESSION_FILE actionMigrationStart runMigrationJob actionMigrationRestoreConnectors restoreConnectorsFromBackup
+doc   The move to KRaft: the connectors' backup, Kafka's packages locked, Kafka Connect's compression, the storage made again in a job, the connectors put back from a backup.
+
+group org.daemoxcp.web.handlers.kafka.KafkaUpgrade actionKafkaUpgrade4x runKafkaUpgradeJob
+doc   The upgrade to Kafka 4 with the Debezium that matches it, in a job, behind the same checks as the move to KRaft.
+
+group org.daemoxcp.web.handlers.kafka.KafkaRemoval actionFullCleanup runFullCleanupJob KAFKA_BOOTSTRAP actionKafkaUninstallPreview actionKafkaUninstall runUninstallJob
+doc   What takes away: the full reset (the connectors, the topics and the data, the services formatted and started again) and Kafka itself, each in a job.

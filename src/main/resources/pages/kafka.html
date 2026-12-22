@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+{{HEAD:kafka}}
+    <title>{{t:kafka.title}}</title>
+    <meta name="csrf-token" content="{{CSRF_TOKEN}}">
+</head>
+<body>
+{{LAYOUT:kafka}}
+<main id="main" tabindex="-1" class="content container mt-4">
+    <div class="content-container">
+        <div class="kafka-banner">
+            <h1 class="h2"><i class="fas fa-broadcast-tower me-2" aria-hidden="true"></i>Apache Kafka® (KRaft) + Debezium</h1>
+            <p class="mb-0">{{t:kafka.subtitle}}</p>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-header bg-dark text-white"><h2 class="card-heading"><i class="fas fa-cogs me-2" aria-hidden="true"></i>{{t:kafka.config}}</h2></div>
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-4"><strong>Controller KRaft:</strong> <span class="port-info">localhost:9093</span></div>
+                    <div class="col-md-4"><strong>Kafka:</strong> <span class="port-info">localhost:9092</span></div>
+                    <div class="col-md-4"><strong>Debezium:</strong> <span class="port-info">localhost:8083</span></div>
+                </div>
+            </div>
+        </div>
+
+        <h2 class="h3"><i class="fas fa-server me-2" aria-hidden="true"></i>{{t:home.services}}</h2>
+        <div class="row mb-4">
+            <div class="col-md-4 mb-3">
+                <div class="card service-card h-100">
+                    <div class="card-body">
+                        <h3 class="h5 card-title"><i class="fas fa-project-diagram me-2" aria-hidden="true"></i>Controller KRaft</h3>
+                        <p>{{t:mysqlConf.statusLabel}} <span id="controller-status" class="badge bg-secondary">-</span></p>
+                        <small class="text-muted d-block"><i class="fas fa-lock me-1" aria-hidden="true"></i>{{t:kafka.controlledByAll}}</small>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4 mb-3">
+                <div class="card service-card h-100">
+                    <div class="card-body">
+                        <h3 class="h5 card-title"><i class="fas fa-broadcast-tower me-2" aria-hidden="true"></i>Kafka</h3>
+                        <p>{{t:mysqlConf.statusLabel}} <span id="kafka-status" class="badge bg-secondary">-</span></p>
+                        <small class="text-muted d-block"><i class="fas fa-lock me-1" aria-hidden="true"></i>{{t:kafka.controlledByAll}}</small>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4 mb-3">
+                <div class="card service-card h-100">
+                    <div class="card-body">
+                        <h3 class="h5 card-title"><i class="fas fa-plug me-2" aria-hidden="true"></i>Debezium</h3>
+                        <p>{{t:mysqlConf.statusLabel}} <span id="connect-status" class="badge bg-secondary">-</span></p>
+                        <small class="text-muted d-block"><i class="fas fa-lock me-1" aria-hidden="true"></i>{{t:kafka.controlledByAll}}</small>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-header bg-dark text-white"><h2 class="card-heading"><i class="fas fa-bolt me-2" aria-hidden="true"></i>{{t:kafka.quickActions}}</h2></div>
+            <div class="card-body">
+                <button class="btn btn-success me-2" data-action="startAll"><i class="fas fa-play-circle me-1" aria-hidden="true"></i>{{t:kafka.startAll}}</button>
+                <button class="btn btn-danger me-2" data-action="stopAll"><i class="fas fa-stop-circle me-1" aria-hidden="true"></i>{{t:kafka.stopAll}}</button>
+                <button class="btn btn-primary me-2" data-action="refreshStatus"><i class="fas fa-sync-alt me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
+                <button class="btn btn-warning me-2" data-action="showDiagnostics"><i class="fas fa-file-medical-alt me-1" aria-hidden="true"></i>{{t:kafka.diagnostics}}</button>
+                <button class="btn btn-outline-secondary" data-action="clearLogs"><i class="fas fa-trash me-1" aria-hidden="true"></i>{{t:kafka.clearLogs}}</button>
+            </div>
+        </div>
+
+        <div class="card mb-4 border-info">
+            <div class="card-header bg-info text-dark d-flex justify-content-between align-items-center">
+                <h2 class="card-heading"><i class="fas fa-heartbeat me-2" aria-hidden="true"></i>{{t:kafka.health.title}}</h2>
+                <div>
+                    <button class="btn btn-sm btn-dark me-1" data-action="runHealthCheck"><i class="fas fa-stethoscope me-1" aria-hidden="true"></i>{{t:kafka.health.run}}</button>
+                    <button class="btn btn-sm btn-warning" data-action="runRepair"><i class="fas fa-wrench me-1" aria-hidden="true"></i>{{t:kafka.health.repair}}</button>
+                </div>
+            </div>
+            <div class="card-body">
+                <p class="small text-muted mb-2">
+                    {{t:kafka.health.intro.html}}
+                </p>
+                <div id="health-result"><span class="text-muted">{{t:kafka.health.hint}}</span></div>
+            </div>
+        </div>
+
+        <div class="card mb-4 border-warning">
+            <div class="card-header bg-warning text-dark">
+                <h2 class="card-heading"><i class="fas fa-route me-2" aria-hidden="true"></i>{{t:kafka.mig.title}}</h2>
+            </div>
+            <div class="card-body">
+                <p class="small text-muted mb-2">
+                    {{t:kafka.mig.intro}}
+                </p>
+                <div class="alert alert-danger small py-2 mb-3">
+                    <i class="fas fa-exclamation-triangle me-1" aria-hidden="true"></i>
+                    {{t:kafka.mig.warning.html}}
+                </div>
+
+                <div class="border rounded p-2 mb-2">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <strong><span class="badge bg-dark me-1">0</span>{{t:kafka.mig.step0}}</strong>
+                        <div>
+                            <button class="btn btn-sm btn-outline-success me-1" data-action="migLock" data-lock="true" title="{{t:kafka.mig.lockTitle}}"><i class="fas fa-lock me-1" aria-hidden="true"></i>{{t:kafka.mig.lock}}</button>
+                            <button class="btn btn-sm btn-outline-secondary me-1" data-action="migLock" data-lock="false" title="{{t:kafka.mig.unlockTitle}}"><i class="fas fa-lock-open me-1" aria-hidden="true"></i>{{t:kafka.mig.unlock}}</button>
+                            <button class="btn btn-sm btn-outline-primary" data-action="migSizing"><i class="fas fa-ruler me-1" aria-hidden="true"></i>{{t:kafka.mig.measure}}</button>
+                        </div>
+                    </div>
+                    <div class="row g-2 align-items-center mt-1">
+                        <div class="col-auto"><label class="form-label small mb-0" for="mig-compression">{{t:kafka.mig.compression}}</label></div>
+                        <div class="col-auto">
+                            <select id="mig-compression" class="form-select form-select-sm" data-on-change="migSetCompression">
+                                <option value="">{{t:kafka.mig.noCompression}}</option>
+                                <option value="lz4">{{t:kafka.mig.lz4}}</option>
+                                <option value="snappy">snappy</option>
+                                <option value="zstd">{{t:kafka.mig.zstd}}</option>
+                            </select>
+                        </div>
+                        <div class="col small text-muted">{{t:kafka.mig.compressionHelp.html}}</div>
+                    </div>
+                    <div id="mig-sizing" class="mt-2 small text-muted">{{t:kafka.mig.sizingHelp.html}}</div>
+                </div>
+
+                <div class="border rounded p-2 mb-2">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <strong><span class="badge bg-secondary me-1">1</span>{{t:kafka.mig.step1}}</strong>
+                        <button class="btn btn-sm btn-outline-primary" data-action="migPreflight"><i class="fas fa-clipboard-check me-1" aria-hidden="true"></i>{{t:kafka.mig.run}}</button>
+                    </div>
+                    <div id="mig-preflight" class="mt-2 small text-muted">{{t:kafka.mig.step1Help}}</div>
+                </div>
+
+                <div class="border rounded p-2 mb-2">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <strong><span class="badge bg-secondary me-1">2</span>{{t:php.tab.backups}}</strong>
+                        <button class="btn btn-sm btn-outline-primary" data-action="migBackup"><i class="fas fa-box-archive me-1" aria-hidden="true"></i>{{t:kafka.mig.backup}}</button>
+                    </div>
+                    <div id="mig-backup" class="mt-2 small text-muted">{{t:kafka.mig.step2Help.html}}</div>
+                </div>
+
+                <div class="border rounded p-2 mb-2">
+                    <div class="mb-2">
+                        <strong><span class="badge bg-danger me-1">3</span>{{t:kafka.mig.step3}} <span class="text-danger small">{{t:kafka.mig.destructive}}</span></strong>
+                        <div class="small text-muted mt-1">
+                            {{t:kafka.mig.step3Help.html}}
+                        </div>
+                    </div>
+
+                    <div class="border rounded p-2 mb-2">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <strong class="small"><span class="badge bg-secondary me-1">3A</span>{{t:kafka.mig.step3a}}</strong>
+                            <button class="btn btn-sm btn-danger" data-action="migStart"><i class="fas fa-play me-1" aria-hidden="true"></i>{{t:kafka.mig.start}}</button>
+                        </div>
+                        <div id="mig-run" class="mt-2 small text-muted">{{t:kafka.mig.step3aHelp.html}}</div>
+                        <pre id="mig-log" class="bg-dark text-light p-2 mt-2 small"></pre>
+                    </div>
+
+                    <div class="border rounded p-2">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <strong class="small"><span class="badge bg-secondary me-1">3B</span>{{t:kafka.mig.step3b}}</strong>
+                            <button class="btn btn-sm btn-danger" data-action="kafkaUpgrade4x"><i class="fas fa-arrow-up me-1" aria-hidden="true"></i>{{t:kafka.mig.upgrade}}</button>
+                        </div>
+                        <div id="mig-upgrade" class="mt-2 small text-muted">{{t:kafka.mig.step3bHelp.html}}</div>
+                        <pre id="mig-upgrade-log" class="bg-dark text-light p-2 mt-2 small"></pre>
+                    </div>
+                </div>
+
+                <div class="border rounded p-2">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <strong><span class="badge bg-secondary me-1">4</span>{{t:kafka.mig.step4}}</strong>
+                        <div>
+                            <button class="btn btn-sm btn-outline-primary me-1" data-action="migVerify"><i class="fas fa-check-double me-1" aria-hidden="true"></i>{{t:kafka.mig.verify}}</button>
+                            <button class="btn btn-sm btn-outline-success" data-action="migRestore"><i class="fas fa-rotate-left me-1" aria-hidden="true"></i>{{t:kafka.mig.restore}}</button>
+                        </div>
+                    </div>
+                    <div id="mig-verify" class="mt-2 small text-muted">{{t:kafka.mig.step4Help}}</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
+                <h2 class="card-heading"><i class="fas fa-chart-line me-2" aria-hidden="true"></i>{{t:kafka.snap.title}}</h2>
+                <div>
+                    <div class="form-check form-switch d-inline-block me-2 align-middle">
+                        <input class="form-check-input" type="checkbox" id="snapAuto" data-on-change="snapToggleAuto">
+                        <label class="form-check-label small text-white" for="snapAuto">{{t:kafka.snap.auto}}</label>
+                    </div>
+                    <button class="btn btn-sm btn-outline-warning me-1" data-action="orphanScan" title="{{t:kafka.snap.orphansTitle}}"><i class="fas fa-broom me-1" aria-hidden="true"></i>{{t:kafka.snap.orphans}}</button>
+                    <button class="btn btn-sm btn-outline-light" data-action="snapProgress"><i class="fas fa-sync-alt me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
+                </div>
+            </div>
+            <div class="card-body">
+                <p class="small text-muted mb-2">
+                    {{t:kafka.snap.intro.html}}
+                </p>
+                <div id="orphan-result"></div>
+                <div id="snap-result"><span class="text-muted">{{t:kafka.snap.hint}}</span></div>
+            </div>
+        </div>
+
+        <div class="row mb-4">
+            <div class="col-md-6 mb-3">
+                <div class="card h-100">
+                    <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
+                        <h2 class="card-heading"><i class="fas fa-list me-2" aria-hidden="true"></i>Kafka Topics</h2>
+                        <div>
+                            <button class="btn btn-sm btn-outline-light me-1" data-bs-toggle="modal" data-bs-target="#topicInfoModal" title="{{t:kafka.topics.whatTitle}}" aria-label="{{t:kafka.topics.whatTitle}}"><i class="fas fa-question-circle" aria-hidden="true"></i></button>
+                            <button class="btn btn-sm btn-outline-light" data-action="loadTopics" title="{{t:common.refresh}}" aria-label="{{t:common.refresh}}"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <p class="small text-muted mb-2">
+                            <i class="fas fa-info-circle me-1" aria-hidden="true"></i>{{t:kafka.topics.intro.html}}
+                        </p>
+                        <div id="topics-list"><p class="text-muted">{{t:common.loading}}</p></div>
+                        <hr>
+                        <div class="input-group input-group-sm">
+                            <input type="text" class="form-control" id="newTopicName" placeholder="{{t:kafka.topics.newPlaceholder}}" aria-label="{{t:kafka.topics.newPlaceholder}}">
+                            <button class="btn btn-primary" data-action="createTopic"><i class="fas fa-plus me-1" aria-hidden="true"></i>{{t:kafka.topics.create}}</button>
+                        </div>
+                        <small class="text-muted">{{t:kafka.topics.createHelp}}</small>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-6 mb-3">
+                <div class="card h-100">
+                    <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
+                        <h2 class="card-heading"><i class="fas fa-plug me-2" aria-hidden="true"></i>Debezium Connectors</h2>
+                        <button class="btn btn-sm btn-outline-light" data-action="loadConnectors" title="{{t:common.refresh}}" aria-label="{{t:common.refresh}}"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
+                    </div>
+                    <div class="card-body">
+                        <div id="connectors-list"><p class="text-muted">{{t:common.loading}}</p></div>
+                        <hr>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#addConnectorModal">
+                                <i class="fas fa-plus me-1" aria-hidden="true"></i>{{t:kafka.conn.new}}
+                            </button>
+                            <button class="btn btn-outline-warning btn-sm" data-action="cleanupFailedConnectors" title="{{t:kafka.conn.cleanFailedTitle}}">
+                                <i class="fas fa-broom me-1" aria-hidden="true"></i>{{t:kafka.conn.cleanFailed}}
+                            </button>
+                            <button class="btn btn-danger btn-sm" data-action="fullCleanup" title="{{t:kafka.conn.fullResetTitle}}">
+                                <i class="fas fa-skull-crossbones me-1" aria-hidden="true"></i>{{t:kafka.conn.fullReset}}
+                            </button>
+                            <button class="btn btn-outline-danger btn-sm" data-action="kafkaUninstall">
+                                <i class="fas fa-trash-can me-1" aria-hidden="true"></i>{{t:kafka.un.button}}
+                            </button>
+                        </div>
+                        <div id="kafka-uninstall-run" class="small mt-2" role="status" aria-live="polite"></div>
+                        <pre id="kafka-uninstall-log" class="small mt-2"></pre>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Connector presets (prefilled) -->
+        <div class="row mb-4">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header bg-info text-white d-flex justify-content-between align-items-center">
+                        <h2 class="card-heading"><i class="fas fa-bookmark me-2" aria-hidden="true"></i>{{t:kafka.preset.title}}</h2>
+                        <div class="d-flex gap-2">
+                            <button class="btn btn-sm btn-light" data-action="openPresetModal" title="{{t:kafka.preset.newTitle}}"><i class="fas fa-plus me-1" aria-hidden="true"></i>{{t:kafka.preset.new}}</button>
+                            <button class="btn btn-sm btn-outline-light" data-action="exportPresets" title="{{t:kafka.preset.exportTitle}}"><i class="fas fa-download me-1" aria-hidden="true"></i>{{t:kafka.preset.export}}</button>
+                            <button class="btn btn-sm btn-outline-light" data-action="triggerImportPresets" title="{{t:kafka.preset.importTitle}}"><i class="fas fa-upload me-1" aria-hidden="true"></i>{{t:kafka.preset.import}}</button>
+                            <input type="file" id="presetImportFile" accept="application/json,.json" hidden data-on-change="handlePresetImport" aria-label="{{t:kafka.preset.importTitle}}">
+                            <button class="btn btn-sm btn-outline-light" data-action="loadPresets" title="{{t:common.refresh}}" aria-label="{{t:common.refresh}}"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <p class="small text-muted mb-2">
+                            <i class="fas fa-info-circle me-1" aria-hidden="true"></i>{{t:kafka.preset.intro.html}}
+                        </p>
+                        <div id="presetResult" class="mb-2" role="status" aria-live="polite"></div>
+                        <div id="presets-list"><p class="text-muted">{{t:common.loading}}</p></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Kafka Broker Configuration -->
+        <div class="row mb-4">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header bg-secondary text-white d-flex justify-content-between align-items-center">
+                        <h2 class="card-heading"><i class="fas fa-server me-2" aria-hidden="true"></i>{{t:kafka.broker.title}}</h2>
+                        <button class="btn btn-sm btn-outline-light" data-action="loadBrokerConfig" title="{{t:kafka.reload}}" aria-label="{{t:kafka.reload}}"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
+                    </div>
+                    <div class="card-body">
+                        <p class="small text-muted mb-3">
+                            <i class="fas fa-info-circle me-1" aria-hidden="true"></i>{{t:kafka.broker.intro.html}}
+                        </p>
+                        <form id="brokerConfigForm">
+                            <div class="row">
+                                <div class="col-md-4 mb-3">
+                                    <label class="form-label" for="brokerMessageMaxBytes">Message Max Bytes</label>
+                                    <input type="number" class="form-control" id="brokerMessageMaxBytes" min="1048576" max="104857600" step="1" required aria-describedby="brokerMessageMaxHelp">
+                                    <small class="text-muted" id="brokerMessageMaxHelp">{{t:kafka.broker.messageMaxHelp}}</small>
+                                </div>
+                                <div class="col-md-4 mb-3">
+                                    <label class="form-label" for="brokerReplicaFetchMaxBytes">Replica Fetch Max Bytes</label>
+                                    <input type="number" class="form-control" id="brokerReplicaFetchMaxBytes" min="1048576" max="104857600" step="1" required aria-describedby="brokerReplicaFetchHelp">
+                                    <small class="text-muted" id="brokerReplicaFetchHelp">{{t:kafka.broker.replicaFetchHelp}}</small>
+                                </div>
+                                <div class="col-md-4 mb-3 d-flex align-items-end">
+                                    <button type="button" class="btn btn-warning w-100" data-action="saveBrokerConfig">
+                                        <i class="fas fa-save me-1" aria-hidden="true"></i>{{t:kafka.broker.save}}
+                                    </button>
+                                </div>
+                            </div>
+                        </form>
+                        <div id="brokerConfigResult" class="mt-2"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Kafka Memory Configuration -->
+        <div class="row mb-4">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header bg-warning text-dark d-flex justify-content-between align-items-center">
+                        <h2 class="card-heading"><i class="fas fa-memory me-2" aria-hidden="true"></i>{{t:kafka.memory.title}}</h2>
+                        <button class="btn btn-sm btn-outline-dark" data-action="loadMemoryConfig" title="{{t:kafka.reload}}" aria-label="{{t:kafka.reload}}"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
+                    </div>
+                    <div class="card-body">
+                        <p class="small text-muted mb-3">
+                            <i class="fas fa-exclamation-triangle me-1 text-warning" aria-hidden="true"></i>
+                            {{t:kafka.memory.intro.html}}
+                        </p>
+                        <form id="memoryConfigForm">
+                            <div class="row">
+                                <div class="col-md-6 mb-3">
+                                    <label class="form-label" for="connectHeapMb">Kafka Connect Heap (MB)</label>
+                                    <input type="number" class="form-control" id="connectHeapMb" min="512" max="32768" step="1" data-on-change="updateMemoryTotal">
+                                    <small class="text-muted">{{t:kafka.memory.connectHelp}}</small>
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label class="form-label" for="brokerHeapMb">Kafka Broker Heap (MB)</label>
+                                    <input type="number" class="form-control" id="brokerHeapMb" min="512" max="32768" step="1" data-on-change="updateMemoryTotal">
+                                    <small class="text-muted">{{t:kafka.memory.brokerHelp}}</small>
+                                </div>
+                            </div>
+                            <div class="row">
+                                <div class="col-md-6 mb-3">
+                                    <div id="memoryTotalDisplay" class="text-info" aria-live="polite"></div>
+                                </div>
+                                <div class="col-md-6 mb-3 d-flex align-items-end">
+                                    <button type="button" class="btn btn-warning w-100" data-action="saveMemoryConfig">
+                                        <i class="fas fa-save me-1" aria-hidden="true"></i>{{t:kafka.memory.save}}
+                                    </button>
+                                </div>
+                            </div>
+                        </form>
+                        <div id="memoryConfigResult" class="mt-2"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Modal Info Topic -->
+        <div class="modal fade" id="topicInfoModal" tabindex="-1" aria-labelledby="topicInfoModalTitle">
+            <div class="modal-dialog modal-lg">
+                <div class="modal-content">
+                    <div class="modal-header bg-info text-white">
+                        <h2 class="modal-title h5" id="topicInfoModalTitle"><i class="fas fa-question-circle me-2" aria-hidden="true"></i>{{t:kafka.info.title}}</h2>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button>
+                    </div>
+                    <div class="modal-body">
+                        <h3 class="h6"><i class="fas fa-stream me-2" aria-hidden="true"></i>{{t:kafka.info.definition}}</h3>
+                        <p>{{t:kafka.info.definitionText.html}}</p>
+
+                        <div class="alert alert-primary">
+                            {{t:kafka.info.example.html}}
+                        </div>
+
+                        <h3 class="h6"><i class="fas fa-cogs me-2" aria-hidden="true"></i>{{t:kafka.info.how}}</h3>
+                        <ol>
+                            <li>{{t:kafka.info.how1.html}}</li>
+                            <li>{{t:kafka.info.how2}}</li>
+                            <li>{{t:kafka.info.how3.html}}</li>
+                            <li>{{t:kafka.info.how4.html}}</li>
+                        </ol>
+
+                        <h3 class="h6"><i class="fas fa-folder me-2" aria-hidden="true"></i>{{t:kafka.info.types}}</h3>
+                        <table class="table table-sm">
+                            <caption class="visually-hidden">{{t:kafka.info.types}}</caption>
+                            <tr><td><code>db.db.tabella</code></td><td>{{t:kafka.info.typeTables}}</td></tr>
+                            <tr><td><code>schema-changes.*</code></td><td>{{t:kafka.info.typeSchema}}</td></tr>
+                            <tr><td><code>connect-*</code></td><td>{{t:kafka.info.typeConnect}}</td></tr>
+                            <tr><td><code>__consumer_offsets</code></td><td>{{t:kafka.info.typeOffsets}}</td></tr>
+                        </table>
+
+                        <h3 class="h6"><i class="fas fa-plus-circle me-2 text-success" aria-hidden="true"></i>{{t:kafka.info.when}}</h3>
+                        <p>{{t:kafka.info.whenText}}</p>
+                        <ul>
+                            <li>{{t:kafka.info.when1}}</li>
+                            <li>{{t:kafka.info.when2}}</li>
+                            <li>{{t:kafka.info.when3}}</li>
+                        </ul>
+
+                        <h3 class="h6"><i class="fas fa-trash me-2 text-danger" aria-hidden="true"></i>{{t:kafka.info.delete}}</h3>
+                        <div class="alert alert-danger">
+                            {{t:kafka.info.deleteWarning.html}}
+                        </div>
+                        <p>{{t:kafka.info.system.html}}</p>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.close}}</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- New Connector modal -->
+        <div class="modal fade" id="addConnectorModal" tabindex="-1" aria-labelledby="addConnectorModalTitle">
+            <div class="modal-dialog modal-lg">
+                <div class="modal-content">
+                    <div class="modal-header bg-dark text-white">
+                        <h2 class="modal-title h5" id="addConnectorModalTitle"><i class="fas fa-plug me-2" aria-hidden="true"></i>{{t:kafka.conn.newTitle}}</h2>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button>
+                    </div>
+                    <div class="modal-body">
+                        <form id="connectorForm">
+                            <input type="hidden" id="conn-description">
+                            <h3 class="h6"><i class="fas fa-database me-2" aria-hidden="true"></i>{{t:kafka.conn.type}}</h3>
+                            <div class="btn-group w-100 mb-3" role="group">
+                                <input type="radio" class="btn-check" name="connType" id="connTypeLocal" value="local" checked data-on-change="toggleConnType">
+                                <label class="btn btn-outline-primary" for="connTypeLocal"><i class="fas fa-home me-1" aria-hidden="true"></i>{{t:kafka.conn.local}}</label>
+                                <input type="radio" class="btn-check" name="connType" id="connTypeRemote" value="remote" data-on-change="toggleConnType">
+                                <label class="btn btn-outline-primary" for="connTypeRemote"><i class="fas fa-globe me-1" aria-hidden="true"></i>{{t:kafka.conn.remote}}</label>
+                            </div>
+
+                            <!-- Local section -->
+                            <div id="localSection">
+                                <div class="mb-3">
+                                    <label class="form-label" for="dbConnection">{{t:kafka.conn.userDb}}</label>
+                                    <select class="form-select" id="dbConnection" data-on-change="onConnectionChange">
+                                        <option value="">-- {{t:common.loading}} --</option>
+                                    </select>
+                                    <small class="text-muted">{{t:kafka.conn.autoConfig}}</small>
+                                </div>
+                            </div>
+
+                            <!-- Remote section (hidden by default) -->
+                            <div id="remoteSection">
+                                <div class="row">
+                                    <div class="col-md-8 mb-3">
+                                        <label class="form-label" for="remoteHost">Hostname</label>
+                                        <input type="text" class="form-control" id="remoteHost" placeholder="{{t:kafka.conn.hostPlaceholder}}">
+                                    </div>
+                                    <div class="col-md-4 mb-3">
+                                        <label class="form-label" for="remotePort">{{t:kafka.conn.port}}</label>
+                                        <input type="number" class="form-control" id="remotePort" value="3306">
+                                    </div>
+                                </div>
+                                <div class="row">
+                                    <div class="col-md-6 mb-3">
+                                        <label class="form-label" for="remoteUser">{{t:kafka.conn.user}}</label>
+                                        <input type="text" class="form-control" id="remoteUser" placeholder="{{t:kafka.conn.userPlaceholder}}">
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label class="form-label" for="remotePassword">Password</label>
+                                        <input type="password" class="form-control" id="remotePassword" placeholder="{{t:kafka.conn.passwordPlaceholder}}">
+                                    </div>
+                                </div>
+                                <div class="row">
+                                    <div class="col-md-8 mb-3">
+                                        <label class="form-label" for="remoteDatabase">Database</label>
+                                        <input type="text" class="form-control" id="remoteDatabase" placeholder="{{t:kafka.conn.dbPlaceholder}}">
+                                    </div>
+                                    <div class="col-md-4 mb-3">
+                                        <label class="form-label" for="remoteSslMode">SSL Mode</label>
+                                        <select class="form-select" id="remoteSslMode" aria-describedby="remoteSslHelp">
+                                            <option value="verify_identity" selected>Verify identity</option>
+                                            <option value="verify_ca">Verify CA</option>
+                                            <option value="required">Required</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-12 mb-3">
+                                        <small class="text-muted" id="remoteSslHelp">{{t:kafka.conn.sslRemoteHelp}}</small>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Hidden fields for the final values -->
+                            <input type="hidden" id="dbUser">
+                            <input type="hidden" id="dbName">
+                            <input type="hidden" id="dbPassword">
+                            <input type="hidden" id="dbHost" value="localhost">
+                            <input type="hidden" id="dbPort" value="3306">
+                            <input type="hidden" id="sslMode" value="disabled">
+
+                            <hr>
+                            <h3 class="h6"><i class="fas fa-cog me-2" aria-hidden="true"></i>{{t:kafka.conn.config}}</h3>
+                            <div class="row">
+                                <div class="col-md-6 mb-3">
+                                    <label class="form-label" for="connectorName">{{t:kafka.conn.name}}</label>
+                                    <input type="text" class="form-control bg-light" id="connectorName" readonly>
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label class="form-label" for="topicPrefix">Topic Prefix</label>
+                                    <input type="text" class="form-control bg-light" id="topicPrefix" readonly>
+                                </div>
+                            </div>
+
+                            <hr>
+                            <h3 class="h6 d-flex justify-content-between align-items-center clickable" data-bs-toggle="collapse" data-bs-target="#advancedConfig">
+                                <span><i class="fas fa-sliders-h me-2" aria-hidden="true"></i>{{t:kafka.conn.advanced}}</span>
+                                <i class="fas fa-chevron-down" aria-hidden="true"></i>
+                            </h3>
+                            <div class="collapse" id="advancedConfig">
+                                <div class="row">
+                                    <div class="col-md-6 mb-3">
+                                        <label class="form-label" for="tableIncludeList">{{t:kafka.conn.include}}</label>
+                                        <input type="text" class="form-control" id="tableIncludeList" placeholder="users,orders,products" aria-describedby="tableIncludeHelp tableIncludeValidation">
+                                        <small class="text-muted" id="tableIncludeHelp">{{t:kafka.conn.includeHelp.html}}</small>
+                                        <div id="tableIncludeValidation" class="invalid-feedback"></div>
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label class="form-label" for="tableExcludeList">{{t:kafka.conn.exclude}}</label>
+                                        <input type="text" class="form-control" id="tableExcludeList" placeholder="logs,sessions,cache" aria-describedby="tableExcludeHelp tableExcludeValidation">
+                                        <small class="text-muted" id="tableExcludeHelp">{{t:kafka.conn.excludeHelp.html}}</small>
+                                        <div id="tableExcludeValidation" class="invalid-feedback"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </form>
+                        <div id="connectorResult" class="mt-3" role="status" aria-live="polite"></div>
+                    </div>
+                    <div class="modal-footer">
+                        <div class="me-auto d-flex gap-2 align-items-center">
+                            <input type="text" class="form-control form-control-sm" id="presetSaveName" placeholder="{{t:kafka.preset.namePlaceholder}}" aria-label="{{t:kafka.preset.namePlaceholder}}">
+                            <button type="button" class="btn btn-outline-info btn-sm" data-action="savePresetFromForm" title="{{t:kafka.preset.saveAsTitle}}">
+                                <i class="fas fa-bookmark me-1" aria-hidden="true"></i>{{t:kafka.preset.saveAs}}
+                            </button>
+                        </div>
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</button>
+                        <button type="button" class="btn btn-success" data-action="createConnector">
+                            <i class="fas fa-check me-1" aria-hidden="true"></i>{{t:kafka.conn.create}}
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Connector preset window -->
+        <div class="modal fade" id="presetModal" tabindex="-1" aria-labelledby="presetModalTitle">
+            <div class="modal-dialog modal-lg">
+                <div class="modal-content">
+                    <div class="modal-header bg-info text-white">
+                        <h2 class="modal-title h5" id="presetModalTitle"><i class="fas fa-bookmark me-2" aria-hidden="true"></i>{{t:kafka.preset.modalTitle}}</h2>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button>
+                    </div>
+                    <div class="modal-body">
+                        <form id="presetForm">
+                            <div class="row">
+                                <div class="col-md-6 mb-3">
+                                    <label class="form-label" for="preset-presetName">{{t:kafka.preset.name}} *</label>
+                                    <input type="text" class="form-control" id="preset-presetName" placeholder="{{t:kafka.preset.namePlaceholderEx}}" maxlength="64">
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label class="form-label" for="preset-description">{{t:kafka.preset.description}}</label>
+                                    <input type="text" class="form-control" id="preset-description" maxlength="255" placeholder="{{t:kafka.preset.descriptionPlaceholder}}">
+                                </div>
+                            </div>
+                            <div class="row">
+                                <div class="col-md-8 mb-3">
+                                    <label class="form-label" for="preset-dbHost">{{t:kafka.preset.dbHost}}</label>
+                                    <input type="text" class="form-control" id="preset-dbHost" maxlength="253" value="127.0.0.1">
+                                </div>
+                                <div class="col-md-4 mb-3">
+                                    <label class="form-label" for="preset-dbPort">{{t:kafka.conn.port}}</label>
+                                    <input type="number" class="form-control" id="preset-dbPort" value="3306">
+                                </div>
+                            </div>
+                            <div class="row">
+                                <div class="col-md-6 mb-3">
+                                    <label class="form-label" for="preset-dbUser">{{t:kafka.conn.user}}</label>
+                                    <input type="text" class="form-control" id="preset-dbUser" maxlength="32" placeholder="{{t:kafka.conn.userPlaceholder}}">
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label class="form-label" for="preset-dbPassword">Password</label>
+                                    <input type="password" class="form-control" id="preset-dbPassword" maxlength="128" placeholder="{{t:kafka.preset.passwordKeep}}" autocomplete="new-password">
+                                    <small class="text-muted" id="preset-pw-hint"></small>
+                                </div>
+                            </div>
+                            <div class="row">
+                                <div class="col-md-6 mb-3">
+                                    <label class="form-label" for="preset-dbName">Database</label>
+                                    <input type="text" class="form-control" id="preset-dbName" maxlength="64" placeholder="{{t:kafka.conn.dbPlaceholder}}">
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label class="form-label" for="preset-sslMode">SSL Mode</label>
+                                    <select class="form-select" id="preset-sslMode" aria-describedby="presetSslHelp">
+                                        <option value="disabled">Disabled</option>
+                                        <option value="preferred">Preferred</option>
+                                        <option value="required">Required</option>
+                                        <option value="verify_ca">Verify CA</option>
+                                        <option value="verify_identity">Verify identity</option>
+                                    </select>
+                                    <small class="text-muted" id="presetSslHelp">{{t:kafka.conn.sslRemoteHelp}}</small>
+                                </div>
+                            </div>
+                            <div class="row">
+                                <div class="col-md-6 mb-3">
+                                    <label class="form-label" for="preset-topicPrefix">Topic Prefix</label>
+                                    <input type="text" class="form-control" id="preset-topicPrefix" maxlength="100" placeholder="{{t:kafka.preset.prefixDefault}}">
+                                </div>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label" for="preset-tableIncludeList">{{t:kafka.preset.include}}</label>
+                                <textarea class="form-control" id="preset-tableIncludeList" rows="2" placeholder="{{t:kafka.preset.includePlaceholder}}"></textarea>
+                                <small class="text-muted">{{t:kafka.preset.includeHelp.html}}</small>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label" for="preset-tableExcludeList">{{t:kafka.conn.exclude}}</label>
+                                <textarea class="form-control" id="preset-tableExcludeList" rows="2" placeholder="cms_badges,logs"></textarea>
+                            </div>
+                            <h3 class="h6 d-flex justify-content-between align-items-center clickable" data-bs-toggle="collapse" data-bs-target="#presetAdvanced">
+                                <span><i class="fas fa-sliders-h me-2" aria-hidden="true"></i>{{t:kafka.preset.advanced}}</span><i class="fas fa-chevron-down" aria-hidden="true"></i>
+                            </h3>
+                            <div class="collapse" id="presetAdvanced">
+                                <div class="mb-2"><label class="form-label" for="preset-baseName">{{t:kafka.preset.baseName}}</label><input type="text" class="form-control" id="preset-baseName" maxlength="80" placeholder="{{t:kafka.preset.baseNamePlaceholder}}"></div>
+                            </div>
+                        </form>
+                        <div id="presetModalResult"></div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</button>
+                        <button type="button" class="btn btn-info" data-action="savePreset"><i class="fas fa-save me-1" aria-hidden="true"></i>{{t:kafka.preset.save}}</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Full Reset modal -->
+        <div class="modal fade" id="fullCleanupModal" tabindex="-1" data-bs-backdrop="static" aria-labelledby="fullCleanupModalTitle">
+            <div class="modal-dialog">
+                <div class="modal-content border-danger">
+                    <div class="modal-header bg-danger text-white">
+                        <h2 class="modal-title h5" id="fullCleanupModalTitle"><i class="fas fa-skull-crossbones me-2" aria-hidden="true"></i>{{t:kafka.reset.title}}</h2>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="alert alert-danger">
+                            <h3 class="h5"><i class="fas fa-exclamation-triangle me-2" aria-hidden="true"></i>{{t:kafka.reset.warning}}</h3>
+                            <p class="mb-2">{{t:kafka.reset.intro.html}}</p>
+                            <ul class="mb-2">
+                                <li>{{t:kafka.reset.item1}}</li>
+                                <li>{{t:kafka.reset.item2}}</li>
+                                <li>{{t:kafka.reset.item3}}</li>
+                                <li>{{t:kafka.reset.item4}}</li>
+                            </ul>
+                            <p class="mb-0"><strong>{{t:kafka.reset.restart}}</strong></p>
+                        </div>
+                        <p class="mb-2">{{t:kafka.reset.typeExactly}}</p>
+                        <code class="d-block p-2 bg-light border rounded mb-3">{{t:kafka.reset.word}}</code>
+                        <input type="text" class="form-control" id="confirmCleanupText" placeholder="{{t:kafka.reset.typePlaceholder}}" aria-label="{{t:kafka.reset.typePlaceholder}}" autocomplete="off">
+                        <div id="cleanupProgress" class="mt-3">
+                            <div class="d-flex justify-content-between mb-1">
+                                <span id="cleanupStepText">Step 1/8</span>
+                                <span id="cleanupPercentText">0%</span>
+                            </div>
+                            <div class="progress progress-20">
+                                <div id="cleanupProgressBar" class="progress-bar progress-bar-striped progress-bar-animated bg-danger"></div>
+                            </div>
+                            <p id="cleanupMessage" class="text-center mt-2 mb-1 fw-bold" role="status" aria-live="polite">{{t:kafka.reset.starting}}</p>
+                            <p id="cleanupError" class="text-center text-danger fw-bold mt-2 mb-1" role="alert"></p>
+                            <p id="cleanupDetail" class="text-center text-muted small mb-0"></p>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</button>
+                        <button type="button" class="btn btn-danger" id="confirmCleanupBtn" data-action="executeFullCleanup" disabled>
+                            <i class="fas fa-skull-crossbones me-1" aria-hidden="true"></i>{{t:kafka.reset.deleteAll}}
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Delete Connector Modal -->
+        <div class="modal fade" id="deleteConnectorModal" tabindex="-1" data-bs-backdrop="static" aria-labelledby="deleteConnectorModalTitle">
+            <div class="modal-dialog">
+                <div class="modal-content border-danger">
+                    <div class="modal-header bg-danger text-white">
+                        <h2 class="modal-title h5" id="deleteConnectorModalTitle"><i class="fas fa-trash me-2" aria-hidden="true"></i>{{t:kafka.del.title}}</h2>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p>{{t:kafka.del.intro}} <strong id="deleteConnectorName"></strong></p>
+                        <div class="alert alert-warning mb-3">
+                            <i class="fas fa-exclamation-triangle me-2" aria-hidden="true"></i>
+                            {{t:kafka.del.question.html}}
+                            <ul class="mt-2 mb-0 small">
+                                <li>{{t:kafka.del.cdcTopics.html}}</li>
+                                <li>{{t:kafka.del.schemaTopics.html}}</li>
+                            </ul>
+                        </div>
+                        <p class="text-muted small mb-0">{{t:kafka.del.note}}</p>
+                    </div>
+                    <div class="modal-footer flex-wrap gap-2">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</button>
+                        <button type="button" class="btn btn-outline-danger" data-action="confirmDeleteConnector" data-with-topics="false">
+                            <i class="fas fa-unlink me-1" aria-hidden="true"></i>{{t:kafka.del.onlyConnector}}
+                        </button>
+                        <button type="button" class="btn btn-danger" data-action="confirmDeleteConnector" data-with-topics="true">
+                            <i class="fas fa-trash me-1" aria-hidden="true"></i>{{t:kafka.del.withTopics}}
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card mb-3">
+            <div class="card-header bg-dark text-white"><h2 class="card-heading"><i class="fas fa-lock me-2" aria-hidden="true"></i>SSL — Debezium / MySQL</h2></div>
+            <div class="card-body">
+                <p class="text-muted small mb-2">{{t:kafka.ssl.intro.html}}</p>
+                <button class="btn btn-outline-primary btn-sm" data-action="loadKafkaSslDiag"><i class="fas fa-stethoscope me-1" aria-hidden="true"></i>{{t:kafka.ssl.diag}}</button>
+                <div id="kafka-ssl-diag" class="mt-2 small" hidden></div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header bg-dark text-white"><h2 class="card-heading"><i class="fas fa-terminal me-2" aria-hidden="true"></i>{{t:kafka.activityLog}}</h2></div>
+            <div class="card-body"><pre id="activity-log">{{t:kafka.ready}}</pre></div>
+        </div>
+    </div>
+</main>
+
+{{FOOTER}}
+
+<script src="{{ASSET:databases.js}}"></script>
+{{SCRIPTS:kafka}}
+</body>
+</html>

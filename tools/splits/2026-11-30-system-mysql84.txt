@@ -1,0 +1,18 @@
+# CLASS-SPLIT.md stage 4c: SystemMysql84 (MySQL 8.0 -> 8.4) by what each part does. SystemMysql84 keeps what the parts
+# share: where mysqld, its data and its log are, a query, the packages' names.
+# Run: java tools/JavaSplit.java split <jar without org/daemoxcp> <this file>
+class   org.daemoxcp.web.handlers.system.SystemMysql84
+mode    members
+stage   4
+
+group org.daemoxcp.web.handlers.system.Mysql84Config actionMycnfValidate actionMycnfFix84 NO_REPLACEMENT_84 transformMycnf checkMycnf fixMycnfFor84 commentOutDirective replaceMycnf addMysqldDirective healConfigForNewMysqld
+doc   my.cnf for MySQL 8.4: checked, the directives 8.4 refuses taken out or replaced, and healed for a new mysqld.
+
+group org.daemoxcp.web.handlers.system.Mysql84Preflight actionMysql84Preflight mysql84Preflight countFiles logicalBytes
+doc   The checks before the move to MySQL 8.4: the version, the space, the connectors, the configuration.
+
+group org.daemoxcp.web.handlers.system.Mysql84Upgrade actionMysql84Upgrade runMysql84UpgradeJob waitMysqlStopped waitMysqlReady pauseConnectors activeConnectors validConnectorName
+doc   The move to MySQL 8.4 in a job: the copy, the packages replaced, mysqld started again, the connectors paused and resumed.
+
+group org.daemoxcp.web.handlers.system.Mysql84Backups MYSQL84_BACKUP_ROOT actionMysql84Backups actionMysql84Rollback actionMysql84BackupDelete mysql84Backups validBackupId runMysql84RollbackJob
+doc   The copies made before the move to MySQL 8.4: listed, deleted, and the way back to 8.0 from one of them.
