@@ -627,6 +627,16 @@ Cancel or No first: Enter says no.
 ## Keeping it up to date
 
 - **FreeBSD and the packages**: the *Updates* page, with the hosting packages protected and updated one at a time.
+  *Update everything* does FreeBSD, the packages and the PHP jails in one job. It is never left halfway: if the power
+  goes or the panel stops in the middle, at the next start the panel puts the packages and the services in order, then
+  goes on by itself with the changes you confirmed and nothing else, once, and says how it ended. An update of FreeBSD
+  that somebody left halfway is finished first: until it is, `freebsd-update` refuses every new patch. Two moves are
+  not resumed, because each has its own copy and its own way back: MySQL 8.0 to 8.4 and Kafka 3 to 4.
+- **A new FreeBSD release** (15.2 after 15.1): the panel reads which releases there are, and until when each is
+  supported, on [FreeBSD's own page](https://www.freebsd.org/security/), once a day and with *Check for updates*. The
+  *Updates* page then offers the move, within the same major version, and guides you through it: the download of the new
+  release is one command at the terminal, the rest is on the page. Once it has started, neither a restart nor a power
+  cut leaves it halfway: the server goes on by itself. The request says nothing about your server (FreeBSD sees its address, as with every update).
 - **The panel**: with its update program, `daemoxcp-web-update.sh`, which checks the release's signature and the
   jar's SHA-256, makes a boot environment, starts the new jar twice and compares the server's state before and
   after; at the first wrong sign it puts the panel from before back by itself. `rollback` goes back to the panel from

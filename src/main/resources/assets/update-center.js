@@ -115,8 +115,8 @@ function ucJailSteps() {
 function ucPlanned() {
     const os = uc.os || {}, pk = uc.pk || {}, rows = pk.packages || [], sum = pk.summary || {};
     const out = [];
-    if (os.success && os.updatableWithFreebsdUpdate && os.readyExist && !os.restartNeeded)
-        out.push({ kind: 'os', label: t('uc.allOs', { target: os.readyTarget || '?' }) });
+    if (os.success && os.updatableWithFreebsdUpdate && os.readyExist && (!os.restartNeeded || os.beforeRestart))
+        out.push({ kind: 'os', label: os.halfway ? t('uc.allOsHalfway') : t('uc.allOs', { target: os.readyTarget || '?' }) });
     if (pk.success && !pk.catalogError) {
         const plain = (sum.updates || 0) - rows.filter(p => p.update && p.locked).length;
         const steps = [], order = pk.order || [], needs = pk.needs || {};
@@ -162,13 +162,15 @@ function ucRender() {
         } else ucHead('all', 'ok', t('uc.everythingTitle'), uc.done || t('uc.everythingNone'));
     }
 
-    // 1. The base system: a missing restart first, then the patches ready, then what the check found. A newer release
+    // 1. The base system: an update left halfway first (or the restart it waits for), then a missing restart, then the patches ready, then what the check found. A newer release
     //    only when there is one, with its guide inside the row.
     const restart = () => canRestart ? [ucButton('btn-warning', 'fa-rotate-right', t('rb.open'), 'panelRebootOpen')] : [];
     const releaseOpen = ucOpened('os');
     if (!uc.os) reading('os', t('uc.os'));
     else if (!os.success) ucHead('os', 'error', t('uc.os'), os.error || t('common.errorShort'));
-    else if (os.restartNeeded) ucHead('os', 'todo', t('uc.os'), t('uc.osRestart', { now: os.userland, kernel: os.installedKernel || '' }), restart());
+    else if (os.beforeRestart) ucHead('os', 'todo', t('uc.os'), t('uc.osHalfway'));
+    else if (os.restartNeeded) ucHead('os', 'todo', t('uc.os'), os.halfway ? t('uc.osHalfwayRestart', { kernel: os.installedKernel || '' })
+        : t('uc.osRestart', { now: os.userland, kernel: os.installedKernel || '' }), restart());
     else if (!os.updatableWithFreebsdUpdate) ucHead('os', 'info', t('uc.os'), os.updatesNote || '');
     else if (os.readyExist) {
         ucHead('os', 'todo', t('uc.os'), t('uc.osReady', { now: os.userland, target: os.readyTarget || '?' })

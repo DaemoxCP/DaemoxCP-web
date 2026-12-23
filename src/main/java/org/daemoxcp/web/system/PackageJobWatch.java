@@ -35,11 +35,14 @@ public final class PackageJobWatch {
 
     /** The startup's restore of the locks (SystemApi.restoreLocksAfterCrash), given by whoever starts the watch. */
     private static volatile Supplier<String> relock = () -> "";
+    /** What goes on by itself after an interruption or a restart (SystemApi.goOn), given by whoever starts the watch. */
+    private static volatile Supplier<String> goOn = () -> "";
 
     /** Starts the watch once; the restore of the locks is the one the startup runs. */
-    public static void start(Supplier<String> restoreLocks) {
+    public static void start(Supplier<String> restoreLocks, Supplier<String> goesOn) {
         synchronized (PackageJobWatch.class) {
             relock = restoreLocks;
+            goOn = goesOn;
             if (watch != null && watch.isAlive()) return;
             watch = new Thread(() -> {
                 while (true) {
@@ -59,33 +62,44 @@ public final class PackageJobWatch {
         }
     }
 
-    /** One round: the locks put back if whoever wrote the list is gone, then the interrupted job completed. */
+    /**
+     * One round: the locks put back if whoever wrote the list is gone, then the interrupted job completed, then what was
+     * left of it started again; not while a pkg or a freebsd-update that outlived the panel still installs, and not with a
+     * restart of the server scheduled, which would cut it halfway once more: after the restart it goes on, once rc has started
+     * the services (ServerStart).
+     */
     static String watchOnce() {
         String relocked = relockOnce();
+        if (RestartLock.ahead() || ServerStart.going.getAsBoolean()) return relocked;
         String completed = InterruptedJobRecovery.completeIfInterrupted(new RealMachine());
-        return relocked + completed;
+        // Asked again: completing may take minutes, and a restart scheduled meanwhile would cut what goes on.
+        return relocked + completed + (installing().isEmpty() && !RestartLock.ahead() ? goOn.get() : "");
     }
 
     private static String relockOnce() {
-        if (!PackageQueue.statePresent()) return "";
-        JSONObject job = PackageQueue.jobRecord();
-        long pid = job.optLong("pid", 0);
-        long self = ProcessHandle.current().pid();
-        if (pid == self && PackageQueue.holder() != null) return "";     // a job of this process
-        if (pid > 0 && pid != self && ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false)) return "";
+        if (!PackageQueue.statePresent() || PackageQueue.listAtWork()) return "";
         return relock.get();
     }
 
-    /** The pkg working right now ("pid name arguments"), or "" if none. */
-    static String pkgRunning() {
-        return Shell.runShell(Duration.ofSeconds(15), "pgrep -lfx 'pkg(-static)? .*' 2>/dev/null").outputTrim();
+    /**
+     * What installs on this server, as pgrep -x reads a whole command line: root's pkg, by its name or by its path (a jail's
+     * is started so), and freebsd-update (a script of /bin/sh), for this system or for a jail. They outlive a panel that dies: a recovery that started meanwhile would run a second
+     * freebsd-update, or put back a jail that the first one still writes. A variable only for the tests.
+     */
+    static String installers = "((/usr/(local/)?sbin/)?pkg(-static)?|/bin/sh /usr/sbin/freebsd-update) .*";
+
+    /** The pkg or freebsd-update working right now ("pid name arguments"), or "" if none. */
+    static String installing() {
+        return Shell.runShellWith(Duration.ofSeconds(15), "pgrep -U 0 -lfx \"$1\" 2>/dev/null", installers).outputTrim();
     }
 
     /** The real system for InterruptedJobRecovery: pkg and the rc.d services. */
     static final class RealMachine implements InterruptedJobRecovery.Machine {
         @Override public long now() { return java.time.Instant.now().getEpochSecond(); }
 
-        @Override public boolean pkgRunning() { return !PackageJobWatch.pkgRunning().isEmpty(); }
+        @Override public org.json.JSONObject jailPutBack() { return JailUpdates.putBackInterrupted(); }
+
+        @Override public boolean installing() { return !PackageJobWatch.installing().isEmpty(); }
 
         @Override public Map<String, String> inventory() {
             Map<String, String> out = new LinkedHashMap<>();
@@ -142,16 +156,20 @@ public final class PackageJobWatch {
         }
 
         @Override public boolean restart(String service) {
-            return PackagePlan.validName(service) && PackagePlan.run("service \"$1\" restart 2>&1", 300, service).succeeded();
+            return PackagePlan.validName(service) && PackagePlan.run("service \"$1\" restart 2>&1", PackageServices.RESTART_SECONDS, service).succeeded();
         }
 
         @Override public boolean start(String service) {
-            return PackagePlan.validName(service) && PackagePlan.run("service \"$1\" start 2>&1", 300, service).succeeded();
+            return PackagePlan.validName(service) && PackagePlan.run("service \"$1\" start 2>&1", PackageServices.RESTART_SECONDS, service).succeeded();
         }
 
         @Override public boolean running(String service) {
-            return PackagePlan.validName(service) && PackagePlan.run("service \"$1\" status >/dev/null 2>&1", 20, service).succeeded();
+            return PackagePlan.validName(service) && PackageServices.cameUp(service, 0);
         }
+
+        @Override public boolean cameUp(String service) { return PackagePlan.validName(service) && PackageServices.cameUp(service, 30); }
+
+        @Override public boolean starting(String service) { return PackageServices.atWork(service); }
 
         @Override public List<String> checksumFailures(Collection<String> pkgs) {
             List<String> names = new ArrayList<>();
@@ -171,6 +189,12 @@ public final class PackageJobWatch {
          * Reinstalls from the catalogue already downloaded, the same version (pkg install -f -U): a locked package is
          * unlocked for it, written in the list first (as every job does), and locked again whatever happens.
          */
+        @Override public void protect(String pkg) {
+            if (!PackagePlan.validName(pkg)) return;
+            if (!PackagePlan.run("pkg lock -y \"$1\" 2>&1", 60, pkg).succeeded())
+                LOGGER.warning("[PackageJobWatch] " + pkg + " was brought back but not protected again (pkg lock)");
+        }
+
         @Override public String reinstall(List<String> pkgs) {
             for (String p : pkgs) if (!PackagePlan.validName(p)) return "invalid package name: " + p;
             List<String> locked = new ArrayList<>();

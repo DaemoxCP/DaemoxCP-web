@@ -88,6 +88,73 @@ public final class PackageServices {
         return PackagePlan.run("service \"$1\" status", 20, service).succeeded();
     }
 
+    /** How long a service may take to stop and start: a big MySQL writes its memory out first, and cut there it stays stopped. */
+    static final int RESTART_SECONDS = 600;
+
+    /**
+     * Is it running, given the time it needs to start? MySQL updates its own data at its first start with a new version,
+     * and until it has finished "service mysql-server status" says it is not running (24 seconds on the VM on 23/12/2026,
+     * from 8.4.11 to 8.4.13): a single look took it for stopped, and "Update everything" ended there.
+     *
+     * @param secondsWhenDown how long to wait for one with no sign of starting: some after a restart, 0 to only look
+     */
+    static boolean cameUp(String service, int secondsWhenDown) {
+        return waitUp(() -> isActive(service), () -> starting(service), secondsWhenDown, RESTART_SECONDS, 2000);
+    }
+
+    /** True as soon as it is up; false when it is down after secondsWhenDown, or still starting after secondsStarting. */
+    static boolean waitUp(java.util.function.BooleanSupplier up, java.util.function.BooleanSupplier starting,
+                          int secondsWhenDown, int secondsStarting, long pauseMs) {
+        long from = System.currentTimeMillis();
+        while (true) {
+            if (up.getAsBoolean()) return true;
+            long waited = System.currentTimeMillis() - from;
+            if (waited >= secondsStarting * 1000L || (waited >= secondsWhenDown * 1000L && !starting.getAsBoolean())) return false;
+            try {
+                Thread.sleep(pauseMs);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+    }
+
+    /** MySQL's own programs, as pgrep -f reads their command lines. */
+    private static final String MYSQL_PROGRAMS = "^(/bin/sh )?/usr/local/(bin/mysqld_safe|libexec/mysqld)( |$)";
+
+    /** The processes of a service at work, whatever its status says; only MySQL's are known. */
+    private static String processes(String service) {
+        if (!"mysql-server".equals(service)) return "";
+        org.daemoxcp.web.util.Shell.Result r = org.daemoxcp.web.util.Shell.run(java.time.Duration.ofSeconds(20), "pgrep", "-j", "none", "-d", ",", "-f", MYSQL_PROGRAMS);
+        return r.success() ? r.outputTrim() : "";
+    }
+
+    /** Its program is at work and its service does not say so: a second start would only disturb it. */
+    static boolean atWork(String service) {
+        return !processes(service).isEmpty();
+    }
+
+    /**
+     * MySQL's own programs at work since less than {@link #RESTART_SECONDS} while its service does not say it is running:
+     * it is starting. One at work for longer has another reason (a pid file that is no longer its own), and nobody waits
+     * for it. False for the other services.
+     */
+    static boolean starting(String service) {
+        String pids = processes(service);
+        if (!pids.matches("[0-9]{1,7}(,[0-9]{1,7})*")) return false;
+        return young(org.daemoxcp.web.util.Shell.run(java.time.Duration.ofSeconds(20), "ps", "-o", "etimes=", "-p", pids).output(), RESTART_SECONDS);
+    }
+
+    /** Among the ages ps wrote, in seconds, is one under the limit? Pure. */
+    static boolean young(String ages, int limit) {
+        return ages != null && ages.lines().map(String::trim).anyMatch(l -> l.matches("[0-9]{1,9}") && Integer.parseInt(l) < limit);
+    }
+
+    /** One look, without waiting: it runs, or it is starting. For a page, and for what is noted before a job. */
+    static boolean runsOrStarts(String service) {
+        return isActive(service) || starting(service);
+    }
+
     /** The pid of a service, or empty string. Before and after: if it does not change, it did not restart. */
     static String pid(String service) {
         String o = PackagePlan.run("service \"$1\" status 2>/dev/null", 20, service).output().toLowerCase();
@@ -138,7 +205,7 @@ public final class PackageServices {
      */
     public static boolean restart(String service, Consumer<String> log) {
         if (!PackagePlan.validName(service)) return false;
-        if (!isActive(service)) {
+        if (!cameUp(service, 0)) {
             log.accept("    " + I18n.tr("server.svcpkg.wasOff", java.util.Map.of("svc", String.valueOf(service))));
             return true;
         }
@@ -153,7 +220,7 @@ public final class PackageServices {
             log.accept("    " + I18n.tr("server.svcpkg.accepted", java.util.Map.of("svc", String.valueOf(service))));
         }
         String before = pid(service);
-        boolean restarted = PackagePlan.run("service \"$1\" restart 2>&1", 300, service).succeeded();
+        boolean restarted = PackagePlan.run("service \"$1\" restart 2>&1", RESTART_SECONDS, service).succeeded();
         int port = portOf(service);
         boolean portOk = true;
         if (port > 0) {
@@ -163,7 +230,7 @@ public final class PackageServices {
                 if (!portOk) try { Thread.sleep(2000); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; }
             }
         }
-        boolean alive = isActive(service);
+        boolean alive = cameUp(service, 30);
         String after = pid(service);
         boolean fresh = before.isEmpty() || after.isEmpty() || !before.equals(after);
         log.accept("    " + service + ": " + (restarted ? I18n.tr("server.svcpkg.restarted") : I18n.tr("server.svcpkg.restartFailed"))

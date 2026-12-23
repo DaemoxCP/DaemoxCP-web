@@ -28,7 +28,17 @@ public final class PackageJobs {
      * @param work  the steps; they set the job's status, the end is written here
      */
     public static JSONObject startOnTurn(String id, String type, String label, String kind, Consumer<UpdateJob> work) {
-        return start(id, type, label, kind, work, true);
+        return start(id, type, label, kind, work, true, null, null);
+    }
+
+    /**
+     * Like {@link #startOnTurn}, for a job the panel resumes by itself if it is interrupted (JobResume.of).
+     *
+     * @param ended run once at its end, however it went: also when its boot environment could not be made and no step ran
+     */
+    public static JSONObject startResumable(String id, String type, String label, String kind, JSONObject resume, Consumer<UpdateJob> work,
+                                            Consumer<UpdateJob> ended) {
+        return start(id, type, label, kind, work, true, resume, ended);
     }
 
     /**
@@ -38,12 +48,14 @@ public final class PackageJobs {
      * anyway, since no package of the server changed.
      */
     public static JSONObject startOnTurnWithoutPackageWayBack(String id, String type, String label, String kind, Consumer<UpdateJob> work) {
-        return start(id, type, label, kind, work, false);
+        return start(id, type, label, kind, work, false, null, null);
     }
 
-    private static JSONObject start(String id, String type, String label, String kind, Consumer<UpdateJob> work, boolean packageWayBack) {
+    private static JSONObject start(String id, String type, String label, String kind, Consumer<UpdateJob> work, boolean packageWayBack, JSONObject resume,
+                                    Consumer<UpdateJob> ended) {
         String refusal = PackageQueue.take(id, label);
         if (refusal != null) return new JSONObject().put("success", false).put("error", refusal);
+        if (resume != null) PackageQueue.addToTrace(id, "resume", resume);
         UpdateJob j = UpdateJob.create(id, type, label);
         PackageQueue.start(id, kind, () -> {
             try {
@@ -54,7 +66,14 @@ public final class PackageJobs {
                 java.util.logging.Logger.getLogger(PackageJobs.class.getName())
                         .log(java.util.logging.Level.WARNING, "Package job " + id + " stopped by an exception", e);
             } finally {
-                j.finish();
+                try {
+                    if (ended != null) ended.accept(j);
+                } catch (RuntimeException e) {
+                    java.util.logging.Logger.getLogger(PackageJobs.class.getName())
+                            .log(java.util.logging.Level.WARNING, "Package job " + id + ": what follows its end failed", e);
+                } finally {
+                    j.finish();
+                }
             }
         });
         return new JSONObject().put("success", true).put("jobId", id).put("async", true);
@@ -84,18 +103,13 @@ public final class PackageJobs {
      * @return true if one fell
      */
     public static boolean fallenServices(UpdateJob job, Map<String, Boolean> before) {
-        Map<String, Boolean> now = JobSnapshot.servicesState();
-        boolean fallen = false;
+        List<String> fallen = JobSnapshot.fallen(before);
         for (Map.Entry<String, Boolean> e : before.entrySet()) {
-            boolean was = Boolean.TRUE.equals(e.getValue()), is = Boolean.TRUE.equals(now.get(e.getKey()));
-            if (was && !is) {
-                job.write("    NO  " + I18n.tr("server.packageJobs.fell", Map.of("svc", e.getKey())));
-                fallen = true;
-            } else if (was) {
-                job.write("    ok  " + I18n.tr("server.packageJobs.running", Map.of("svc", e.getKey())));
-            }
+            if (!Boolean.TRUE.equals(e.getValue())) continue;
+            if (fallen.contains(e.getKey())) job.write("    NO  " + I18n.tr("server.packageJobs.fell", Map.of("svc", e.getKey())));
+            else job.write("    ok  " + I18n.tr("server.packageJobs.running", Map.of("svc", e.getKey())));
         }
-        return fallen;
+        return !fallen.isEmpty();
     }
 
     /**

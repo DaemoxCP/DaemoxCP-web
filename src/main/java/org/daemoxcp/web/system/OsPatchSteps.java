@@ -104,6 +104,26 @@ public final class OsPatchSteps {
             return;
         }
 
+        // An update left halfway is finished first: until then freebsd-update refuses every new patch.
+        String be = null;
+        boolean systemFinished = false;
+        FreebsdHalfway.Left left = FreebsdHalfway.left(kernelInstalledBefore, kernelRunning);
+        if (left == FreebsdHalfway.Left.RESTART) {
+            VersionJump.goOnAfterRestart(OsPatch.target(read(workDir.resolve("tag"))));
+            j.fail(I18n.tr("server.osPatch.halfway.restart", Map.of("installed", kernelInstalledBefore, "running", kernelRunning)));
+            return;
+        }
+        if (left != FreebsdHalfway.Left.NOTHING) {
+            j.write("");
+            j.write(I18n.tr("server.osPatch.halfway.found"));
+            be = wayBack(j);
+            if (be == null || !configWritten(j, be) || install(j, be) == Installed.NOT) return;
+            systemFinished = left == FreebsdHalfway.Left.WORLD;
+            VersionJump.finishedElsewhere();
+            j.write("    " + I18n.tr("server.osPatch.halfway.finished"));
+            LOGGER.info("[OsPatchSteps] DONE: an update of FreeBSD left halfway is finished (" + left + ")");
+        }
+
         // 2. The patches downloaded; nothing to install, nothing more
         j.advance(2, TOTAL);
         j.write("");
@@ -111,56 +131,41 @@ public final class OsPatchSteps {
         StringBuilder fetched = new StringBuilder();
         int code = fetch(j, fetched);
         if (code != 0 && !OsPatch.nothingToFetch(fetched.toString())) {
-            j.fail(I18n.tr("server.osPatch.fetchFailed", Map.of("code", String.valueOf(code))));
+            j.fail((be == null ? "" : I18n.tr("server.osPatch.halfway.finished") + " ")
+                    + I18n.tr("server.osPatch.fetchFailed", Map.of("code", String.valueOf(code))));
             return;
         }
-        if (nothingReady()) {
+        boolean nothingNew = nothingReady();
+        if (nothingNew && !systemFinished) {
             j.write("");
-            j.complete(I18n.tr("server.osPatch.upToDate", Map.of("userland", fromUserland)));
+            j.complete((be == null ? "" : I18n.tr("server.osPatch.halfway.finished") + " ")
+                    + I18n.tr("server.osPatch.upToDate", Map.of("userland", out(15, freebsdVersion, "-u"))));
             j.write(j.outcome);
             return;
         }
-        String target = OsPatch.target(read(workDir.resolve("tag")));
-        boolean kernelInside = kernelInside();
-        j.write("    " + I18n.tr("server.osPatch.toInstall", Map.of("target", target.isEmpty() ? "?" : target))
-                + (kernelInside ? " " + I18n.tr("server.osPatch.withKernel") : ""));
-
-        // 3. The way back, made and checked before anything is installed
-        j.advance(3, TOTAL);
-        j.write("");
-        j.write(I18n.tr("server.osPatch.step3", Map.of("total", String.valueOf(TOTAL))));
-        String be = "before-patches-" + DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC).format(Instant.now());
-        Shell.Result made = quiet(300, bectl, "create", be);
-        Shell.Result listed = quiet(30, bectl, "list", "-H");
-        if (!made.success() || !listed.success() || !BootEnvironments.listed(listed.output(), be)) {
-            if (!made.outputTrim().isEmpty()) j.write("    " + made.outputTrim());
-            j.fail(I18n.tr("server.osPatch.beFailed", Map.of("be", be)));
-            return;
-        }
-        j.write("    " + I18n.tr("server.osPatch.beCreated", Map.of("be", be)));
-
-        // 4. Installed, with the panel's configuration: no boot environment of freebsd-update's own
-        j.advance(4, TOTAL);
-        j.write("");
-        j.write(I18n.tr("server.osPatch.step4", Map.of("total", String.valueOf(TOTAL))));
-        try {
-            writeRootOnly(config, OsPatch.installConfig(Files.readString(systemConfig, StandardCharsets.UTF_8)));
-        } catch (Exception e) {
-            LOGGER.log(Level.WARNING, "[OsPatchSteps] cannot write " + config, e);
-            j.fail(I18n.tr("server.osPatch.configNotWritten", Map.of("be", be)));
-            return;
-        }
         boolean rebootFirst = false;
-        for (int round = 1; round <= 3; round++) {
-            StringBuilder installed = new StringBuilder();
-            code = j.run("env PAGER=cat \"$1\" -f \"$2\" install 2>&1", 3600, installed, freebsdUpdate, config.toString());
-            // 2 is freebsd-update's "nothing to install" (its manual), an answer and not a failure
-            if (code != 0 && code != 2 && !OsPatch.nothingToInstall(installed.toString())) {
-                j.fail(I18n.tr("server.osPatch.installFailed", Map.of("code", String.valueOf(code), "be", be)));
-                return;
-            }
-            if (OsPatch.asksRebootFirst(installed.toString())) { rebootFirst = true; break; }
-            if (nothingReady()) break;
+        if (!nothingNew) {
+            String target = OsPatch.target(read(workDir.resolve("tag")));
+            boolean kernelInside = kernelInside();
+            j.write("    " + I18n.tr("server.osPatch.toInstall", Map.of("target", target.isEmpty() ? "?" : target))
+                    + (kernelInside ? " " + I18n.tr("server.osPatch.withKernel") : ""));
+
+            // 3. The way back, made and checked before anything is installed
+            j.advance(3, TOTAL);
+            j.write("");
+            j.write(I18n.tr("server.osPatch.step3", Map.of("total", String.valueOf(TOTAL))));
+            if (be == null) be = wayBack(j);
+            if (be == null) return;
+
+            // 4. Installed, with the panel's configuration: no boot environment of freebsd-update's own
+            j.advance(4, TOTAL);
+            j.write("");
+            j.write(I18n.tr("server.osPatch.step4", Map.of("total", String.valueOf(TOTAL))));
+            if (!configWritten(j, be)) return;
+            Installed how = install(j, be);
+            if (how == Installed.NOT) return;
+            rebootFirst = how == Installed.RESTART_FIRST;
+            if (rebootFirst) VersionJump.goOnAfterRestart(target);
         }
 
         // 5. The versions read again, the restart state on disk
@@ -185,14 +190,78 @@ public final class OsPatchSteps {
         }
         boolean reboot = rebootFirst || (!installedKernel.isEmpty() && !installedKernel.equals(runningKernel));
         j.write("");
-        j.complete(reboot
+        j.complete((left == FreebsdHalfway.Left.NOTHING ? "" : I18n.tr("server.osPatch.halfway.finished") + " ")
+                + (reboot
                 ? I18n.tr("server.osPatch.doneReboot", Map.of("to", userland, "kernel", installedKernel))
-                : I18n.tr("server.osPatch.doneAdvised", Map.of("to", userland)));
+                : I18n.tr("server.osPatch.doneAdvised", Map.of("to", userland))));
         j.write(j.outcome);
         if (rebootFirst) j.write(I18n.tr("server.osPatch.continueAfterReboot"));
         j.write(I18n.tr("server.osPatch.wayBack", Map.of("be", be)));
         LOGGER.info("[OsPatchSteps] FreeBSD's patches installed: " + fromUserland + " -> " + userland
                 + (reboot ? ", restart needed" : "") + "; the way back: " + be);
+    }
+
+    /** The boot environment made and seen in the list, before anything is installed; null if not, and the job says why. */
+    private static String wayBack(UpdateJob j) {
+        String be = "before-patches-" + DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC).format(Instant.now());
+        Shell.Result made = quiet(300, bectl, "create", be);
+        Shell.Result listed = quiet(30, bectl, "list", "-H");
+        if (!made.success() || !listed.success() || !BootEnvironments.listed(listed.output(), be)) {
+            if (!made.outputTrim().isEmpty()) j.write("    " + made.outputTrim());
+            j.fail(I18n.tr("server.osPatch.beFailed", Map.of("be", be)));
+            return null;
+        }
+        j.write("    " + I18n.tr("server.osPatch.beCreated", Map.of("be", be)));
+        return be;
+    }
+
+    /** The panel's configuration for freebsd-update, from the system's; false if not written, and the job says it. */
+    private static boolean configWritten(UpdateJob j, String be) {
+        try {
+            writeRootOnly(config, OsPatch.installConfig(Files.readString(systemConfig, StandardCharsets.UTF_8)));
+            return true;
+        } catch (Exception e) {
+            LOGGER.log(Level.WARNING, "[OsPatchSteps] cannot write " + config, e);
+            j.fail(I18n.tr("server.osPatch.configNotWritten", Map.of("be", be)));
+            return false;
+        }
+    }
+
+    /** How the installation ended: whole, to go on after a restart, or not (the job has already failed and says why). */
+    private enum Installed { WHOLE, RESTART_FIRST, NOT }
+
+    /**
+     * freebsd-update install, again until nothing is left: a run that ends well can still leave the next one to do. Before
+     * the run that takes the old libraries away, those still in use are kept (FreebsdHalfway). It never says "whole" with
+     * an update still halfway.
+     */
+    private static Installed install(UpdateJob j, String be) {
+        for (int round = 1; round <= 3; round++) {
+            if (halfway() == FreebsdHalfway.Left.LIBRARIES) {
+                String why = FreebsdHalfway.keepWanted(j::write);
+                if (why != null) {
+                    j.fail(why + " " + I18n.tr("server.osPatch.wayBack", Map.of("be", be)));
+                    return Installed.NOT;
+                }
+            }
+            StringBuilder installed = new StringBuilder();
+            int code = j.run("env PAGER=cat \"$1\" -f \"$2\" install 2>&1", 3600, installed, freebsdUpdate, config.toString());
+            // 2 is freebsd-update's "nothing to install" (its manual), an answer and not a failure
+            if (code != 0 && code != 2 && !OsPatch.nothingToInstall(installed.toString())) {
+                j.fail(I18n.tr("server.osPatch.installFailed", Map.of("code", String.valueOf(code), "be", be)));
+                return Installed.NOT;
+            }
+            if (OsPatch.asksRebootFirst(installed.toString())) return Installed.RESTART_FIRST;
+            if (nothingReady()) break;
+        }
+        if (halfway() == FreebsdHalfway.Left.NOTHING) return Installed.WHOLE;
+        j.fail(I18n.tr("server.osPatch.halfway.still", Map.of("be", be)));
+        return Installed.NOT;
+    }
+
+    /** What is left now of an update of FreeBSD already begun (FreebsdHalfway). */
+    static FreebsdHalfway.Left halfway() {
+        return FreebsdHalfway.left(out(15, freebsdVersion, "-k"), out(15, uname, "-r"));
     }
 
     /** Is there nothing ready to install? freebsd-update updatesready says so with its code 2, and in words. */
@@ -222,8 +291,10 @@ public final class OsPatchSteps {
             // Ready only on exit 0: freebsd-update's other answers (2, nothing to install; an error) never offer a step
             Shell.Result ready = Shell.runWithEnvironment(Duration.ofSeconds(60), Map.of("PAGER", "cat", "PATH", Shell.fullPath()), freebsdUpdate, "updatesready");
             boolean exist = ready.exitCode() == 0 && !OsPatch.nothingToInstall(ready.output());
-            r.put("readyExist", exist);
-            if (exist) r.put("readyTarget", OsPatch.target(read(workDir.resolve("tag")))).put("readyKernel", kernelInside());
+            FreebsdHalfway.Left left = FreebsdHalfway.left(kernel, running);
+            r.put("readyExist", exist || left != FreebsdHalfway.Left.NOTHING).put("halfway", left != FreebsdHalfway.Left.NOTHING)
+                    .put("beforeRestart", left.beforeRestart());
+            if (exist && left == FreebsdHalfway.Left.NOTHING) r.put("readyTarget", OsPatch.target(read(workDir.resolve("tag")))).put("readyKernel", kernelInside());
         }
         return r.put("success", true);
     }
@@ -244,6 +315,11 @@ public final class OsPatchSteps {
             return null;
         }
         if (quiet(10, pgrep, "-f", freebsdUpdate).success()) return I18n.tr("server.osPatch.otherRunning");
+        // freebsd-update refuses to download with an update halfway: "Update everything" finishes it, then downloads.
+        if (halfway() != FreebsdHalfway.Left.NOTHING) {
+            j.write("    " + I18n.tr("server.osPatch.halfway.search"));
+            return null;
+        }
         StringBuilder fetched = new StringBuilder();
         int code = fetch(j, fetched);
         if (code != 0 && !OsPatch.nothingToFetch(fetched.toString()))
@@ -263,15 +339,9 @@ public final class OsPatchSteps {
         return code;
     }
 
-    /** Do the downloaded patches install a kernel file? Read from freebsd-update's own lists. */
+    /** Do the downloaded patches install a kernel file? Read from freebsd-update's own list for this system. */
     static boolean kernelInside() {
-        try (var dirs = Files.list(workDir)) {
-            for (Path d : dirs.filter(p -> p.getFileName().toString().endsWith("-install")).toList())
-                if (OsPatch.kernelFiles(read(d.resolve("INDEX-NEW"))) > 0) return true;
-        } catch (Exception e) {
-            return false;
-        }
-        return false;
+        return OsPatch.kernelFiles(read(FreebsdHalfway.pending().resolve("INDEX-NEW"))) > 0;
     }
 
     /** The free kilobytes from "df -k /": the fourth column of its second line; -1 if not read. */
@@ -286,7 +356,7 @@ public final class OsPatchSteps {
         }
     }
 
-    private static String read(Path p) {
+    static String read(Path p) {
         try {
             return Files.readString(p, StandardCharsets.UTF_8);
         } catch (Exception e) {

@@ -223,10 +223,88 @@ public final class JailUpdates {
     // ---------- the update ----------
 
     /**
+     * The jail being updated and its snapshot, on disk while it lasts: if the panel dies or the power goes meanwhile, the
+     * jail stays between two versions, and the next update would take its snapshot of that. A variable only for the tests.
+     */
+    static java.nio.file.Path inProgress = java.nio.file.Path.of(RcService.DATA_DIR, "php-jail-update.json");
+
+    private static void begun(String version, String snapshot) {
+        try {
+            StateFiles.write(inProgress, new org.json.JSONObject().put("version", version).put("snapshot", snapshot), "rw-------");
+        } catch (java.io.IOException e) {
+            LOGGER.log(java.util.logging.Level.WARNING, "[JailUpdates] " + inProgress + " not written: an interruption could not put the jail back by itself", e);
+        }
+    }
+
+    private static void over() {
+        try {
+            java.nio.file.Files.deleteIfExists(inProgress);
+        } catch (java.io.IOException e) {
+            LOGGER.log(java.util.logging.Level.WARNING, "[JailUpdates] " + inProgress + " not removed", e);
+        }
+    }
+
+    /** How many times a jail caught halfway is put back when the server stops during that too. */
+    static final int PUT_BACK_TIMES = 3;
+
+    /**
+     * A jail whose update was interrupted goes back to its snapshot, as when the update does not go well: {version, ok,
+     * why}, or null if there is none. Tried once: a jail that cannot go back is said, not tried every half a minute; only
+     * a try that was interrupted too is made again, since the file goes when the try has ended. The caller holds the
+     * package turn (InterruptedJobRecovery).
+     */
+    public static synchronized org.json.JSONObject putBackInterrupted() {
+        if (!java.nio.file.Files.exists(inProgress)) return null;
+        StateFiles.Read r = StateFiles.read(inProgress);
+        if (!r.found()) {
+            over();
+            return null;
+        }
+        String version = r.state().optString("version"), snapshot = r.state().optString("snapshot"), why;
+        int times = r.state().optInt("times", 0);
+        try {
+            if (PhpJails.pkgName(version) == null || !PhpJails.present().contains(version)) why = "PHP " + version + " has no jail here";
+            else if (times >= PUT_BACK_TIMES) why = "interrupted " + times + " times while it was put back";
+            else {
+                try {
+                    StateFiles.write(inProgress, r.state().put("times", times + 1), "rw-------");
+                } catch (java.io.IOException e) {      // a full disk: the way back is needed even more
+                    LOGGER.log(java.util.logging.Level.WARNING, "[JailUpdates] " + inProgress + " not written", e);
+                }
+                why = rollBack(version, snapshot, true, l -> LOGGER.info("[JailUpdates] " + l));
+            }
+        } catch (RuntimeException e) {
+            LOGGER.log(java.util.logging.Level.WARNING, "[JailUpdates] PHP " + version + "'s jail was not put back", e);
+            why = e.getClass().getSimpleName();
+        }
+        over();
+        if (why == null) LOGGER.info("[JailUpdates] DONE: PHP " + version + "'s jail, caught in the middle of its update, is back to " + snapshot);
+        else LOGGER.warning("[JailUpdates] PHP " + version + "'s jail, caught in the middle of its update, is NOT back to " + snapshot + ": " + why);
+        return new org.json.JSONObject().put("version", version).put("ok", why == null).put("why", why == null ? "" : why);
+    }
+
+    /**
      * The jail updated: null when done, otherwise why not (and the jail put back to its snapshot when it had been taken).
      * The caller holds the package turn.
      */
     public static synchronized String update(String version, PhpJails.Log log) {
+        return putBackIfItBreaks(() -> updateNow(version, log));
+    }
+
+    /**
+     * An update that ends with an exception puts its jail back at once: the file of the jail caught in the middle would
+     * otherwise stay, and the recovery of another job, another day, would take the jail back to that old snapshot.
+     */
+    private static String putBackIfItBreaks(java.util.function.Supplier<String> update) {
+        try {
+            return update.get();
+        } catch (RuntimeException e) {
+            putBackInterrupted();
+            throw e;
+        }
+    }
+
+    private static String updateNow(String version, PhpJails.Log log) {
         if (PhpJails.pkgName(version) == null || !PhpJails.present().contains(version)) return "PHP " + version + " has no jail here";
         if (!PhpJails.running(version)) return "PHP " + version + "'s jail is not running";
         String name = PhpJails.jailName(version), ds = dataset(version);
@@ -252,6 +330,7 @@ public final class JailUpdates {
         log.line("== PHP " + version + "'s jail: snapshot " + ds + "@" + snap);
         if (!step(log, Duration.ofMinutes(2), null, "/sbin/zfs", "snapshot", "-o", POOLS_PROPERTY + "=" + (poolsNow(version).isEmpty() ? "-" : poolsNow(version)), ds + "@" + snap))
             return "the snapshot was not taken: nothing changed";
+        begun(version, snap);
         boolean changed = false;
         String why = null;
 
@@ -291,8 +370,10 @@ public final class JailUpdates {
         if (why != null) {
             log.line("NOT updated: " + why + ". PHP " + version + "'s jail goes back to " + snap);
             String back = rollBack(version, snap, true, log);
+            over();
             return why + (back == null ? " (put back to before the update)" : "; NOT put back: " + back);
         }
+        over();
         prune(version, log);
         log.line("== DONE: PHP " + version + "'s jail updated" + (changed ? "" : " (nothing to do)") + "; the way back: " + snap);
         LOGGER.info("[JailUpdates] DONE: PHP " + version + "'s jail updated" + (changed ? "" : " (nothing to do)"));
@@ -364,6 +445,10 @@ public final class JailUpdates {
      * reloaded, the sites and php checked as an update is. The caller holds the package turn.
      */
     public static synchronized String releaseUpgrade(String version, PhpJails.Log log) {
+        return putBackIfItBreaks(() -> releaseUpgradeNow(version, log));
+    }
+
+    private static String releaseUpgradeNow(String version, PhpJails.Log log) {
         if (PhpJails.pkgName(version) == null || !PhpJails.present().contains(version)) return "PHP " + version + " has no jail here";
         if (!PhpJails.running(version)) return "PHP " + version + "'s jail is not running";
         String name = PhpJails.jailName(version), ds = dataset(version);
@@ -386,6 +471,7 @@ public final class JailUpdates {
         log.line("== PHP " + version + "'s jail: " + jr + " -> " + hr + (major ? " (a major version: its packages reinstalled)" : "") + "; snapshot " + ds + "@" + snap);
         if (!step(log, Duration.ofMinutes(2), null, "/sbin/zfs", "snapshot", "-o", POOLS_PROPERTY + "=" + (poolsNow(version).isEmpty() ? "-" : poolsNow(version)), ds + "@" + snap))
             return "the snapshot was not taken: nothing changed";
+        begun(version, snap);
         Map<String, String> env = Map.of("PAGER", "cat", "PATH", Shell.fullPath());
         String why = null;
         // Its questions on the components are read from its input: answered yes (the configuration names only the world).
@@ -427,8 +513,10 @@ public final class JailUpdates {
         if (why != null) {
             log.line("NOT upgraded: " + why + ". PHP " + version + "'s jail goes back to " + snap);
             String back = rollBack(version, snap, true, log);
+            over();
             return why + (back == null ? " (put back to before the upgrade)" : "; NOT put back: " + back);
         }
+        over();
         prune(version, log);
         log.line("== DONE: PHP " + version + "'s jail runs " + jailFreebsd(version) + ", as the server; the way back: " + snap);
         LOGGER.info("[JailUpdates] DONE: PHP " + version + "'s jail upgraded to " + hr);

@@ -54,7 +54,10 @@ public class OsPatchStepsTest {
                 "fetch.out", "pgrep.code", "check.code", "create.code", "pkg.out", "df.out", "userland", "kernel", "running"))
             Files.deleteIfExists(d.resolve(f));
         Files.deleteIfExists(OsPatchSteps.state);
+        Files.deleteIfExists(VersionJump.jumpState);
         Files.deleteIfExists(OsPatchSteps.config);
+        for (String m : List.of("kerneldone", "worlddone", "kernelfirst")) Files.deleteIfExists(FreebsdHalfway.pending().resolve(m));
+        for (String f : List.of("stubborn", "fetch.brings")) Files.deleteIfExists(d.resolve(f));
         put("userland", "15.1-RELEASE-p2\n");
         put("kernel", "15.1-RELEASE-p2\n");
         put("running", "15.1-RELEASE-p2\n");
@@ -130,18 +133,27 @@ public class OsPatchStepsTest {
         OsPatchSteps.systemConfig = d.resolve("freebsd-update.conf.system");
         put("freebsd-update.conf.system", "KeyPrint 800651ef4b4c71c27e60786d7b487188970f4b4169cc055784e21eb71d410cc5\nServerName update.FreeBSD.org\nCreateBootEnv yes\n");
         OsPatchSteps.workDir = d.resolve("fu");
-        Files.createDirectories(OsPatchSteps.workDir.resolve("abc-install"));
+        Files.createDirectories(OsPatchSteps.workDir.resolve(FreebsdHalfway.HOST + "-install"));
         Files.writeString(OsPatchSteps.workDir.resolve("tag"), "freebsd-update|arm64|15.1-RELEASE|3|abc|1806537600\n");
-        Files.writeString(OsPatchSteps.workDir.resolve("abc-install/INDEX-NEW"), "/bin/sh|f|0|0|0555|0|abc|\n");
+        Files.writeString(OsPatchSteps.workDir.resolve(FreebsdHalfway.HOST + "-install/INDEX-NEW"), "/bin/sh|f|0|0|0555|0|abc|\n");
         OsPatchSteps.config = d.resolve("data/freebsd-update.conf");
         OsPatchSteps.state = d.resolve("data/os-patch.json");
+        VersionJump.jumpState = d.resolve("data/version-jump.json");
         script("freebsd-update", """
                 echo "freebsd-update $*" >> "$D/calls"
+                I=$(echo "$D"/fu/f465*-install)
                 case "$*" in
-                  *fetch*) cat "$D/fetch.out"; exit $(cat "$D/fetch.code") ;;
-                  *updatesready*) n=$(cat "$D/ready.left"); if [ "$n" -gt 0 ]; then echo "There are updates available to install."; exit 0; fi
+                  *fetch*) if [ -e "$I/kerneldone" ]; then echo "You have a partially completed upgrade pending"; exit 1; fi
+                           [ -e "$D/fetch.brings" ] && cp "$D/fetch.brings" "$D/ready.left"
+                           cat "$D/fetch.out"; exit $(cat "$D/fetch.code") ;;
+                  *updatesready*) [ -e "$I/kerneldone" ] && { echo "There are updates available to install."; exit 0; }
+                                  n=$(cat "$D/ready.left"); if [ "$n" -gt 0 ]; then echo "There are updates available to install."; exit 0; fi
                                   echo "No updates are available to install."; exit 2 ;;
-                  *install*) cat "$D/install.out"; c=$(cat "$D/install.code")
+                  *install*) if [ -e "$I/kerneldone" ] && [ ! -e "$D/stubborn" ]; then
+                                if [ -e "$I/worlddone" ]; then rm -f "$I/kerneldone" "$I/worlddone" "$I/kernelfirst"; echo "Installing updates... done."; exit 0; fi
+                                : > "$I/worlddone"; echo "Completing this upgrade requires removing old shared object files. Please upgrade or rebuild all installed 3rd party software"; exit 0
+                             fi
+                             cat "$D/install.out"; c=$(cat "$D/install.code")
                              if [ "$c" = 0 ]; then n=$(cat "$D/ready.left"); [ "$n" -gt 0 ] && echo $((n - 1)) > "$D/ready.left"
                                 [ -e "$D/install.newkernel" ] && cp "$D/install.newkernel" "$D/kernel"; fi
                              exit $c ;;
@@ -230,12 +242,12 @@ public class OsPatchStepsTest {
 
         machine();
         put("install.newkernel", "15.1-RELEASE-p3\n");
-        Files.writeString(OsPatchSteps.workDir.resolve("abc-install/INDEX-NEW"), "/boot/kernel/kernel|f|0|0|0555|0|def|\n");
+        Files.writeString(OsPatchSteps.workDir.resolve(FreebsdHalfway.HOST + "-install/INDEX-NEW"), "/boot/kernel/kernel|f|0|0|0555|0|def|\n");
         UpdateJob kernel = run("os-kernel");
         check("a new kernel: completed, the restart needed and said", "completed".equals(kernel.status)
                 && kernel.outcome.contains("starts with a restart") && kernel.outcome.contains("15.1-RELEASE-p3"));
         check("  and the log said it before installing", log(kernel).contains("a restart will be needed"));
-        Files.writeString(OsPatchSteps.workDir.resolve("abc-install/INDEX-NEW"), "/bin/sh|f|0|0|0555|0|abc|\n");
+        Files.writeString(OsPatchSteps.workDir.resolve(FreebsdHalfway.HOST + "-install/INDEX-NEW"), "/bin/sh|f|0|0|0555|0|abc|\n");
 
         machine();
         put("install.out", "Kernel updates have been installed.  Please reboot and run\n'/usr/sbin/freebsd-update install' again to finish installing updates.\n");
@@ -243,8 +255,14 @@ public class OsPatchStepsTest {
         UpdateJob first = run("os-rebootfirst");
         check("restart before going on: one install round, the restart needed, said what to do after",
                 "completed".equals(first.status) && count(get("calls"), "freebsd-update -f") == 1
-                        && first.outcome.contains("starts with a restart") && log(first).contains("install the patches again")
+                        && first.outcome.contains("starts with a restart") && log(first).contains("goes on by itself")
                         && new JSONObject(get("data/os-patch.json")).optBoolean("continueAfterReboot"));
+        JSONObject goesOn = new JSONObject(get("data/version-jump.json"));
+        check("  and what is left is on disk for after the restart: " + goesOn, goesOn.optString("phase").equals("awaiting-reboot")
+                && goesOn.optString("target").equals("15.1") && goesOn.optInt("byItself", -1) == 0 && goesOn.optString("language").equals("en"));
+        machine();
+        run("os-ordinary");
+        check("  ordinary patches leave nothing to go on with", !Files.exists(VersionJump.jumpState));
 
         machine();
         put("ready.left", "9");
@@ -264,6 +282,83 @@ public class OsPatchStepsTest {
         put("install.out", "No updates are available to install.\n");
         UpdateJob two = run("os-code2");
         check("install's code 2 (nothing left to install) is an answer, not a failure", "completed".equals(two.status));
+
+        System.out.println("== 3. An update left halfway ==");
+        FreebsdHalfway.roots = List.of();
+        FreebsdHalfway.known = List.of(d.resolve("known"));
+        Files.createDirectories(d.resolve("known"));
+        Files.write(d.resolve("known/pkg"), new byte[]{0x7f, 'E', 'L', 'F', 0, 'l', 'i', 'b', 'c', '.', 's', 'o', '.', '7', 0});
+        Files.setPosixFilePermissions(d.resolve("known/pkg"), PosixFilePermissions.fromString("rwxr-xr-x"));
+        FreebsdHalfway.base = d.resolve("base");
+        Files.writeString(FreebsdHalfway.pending().resolve("INDEX-OLD"), "/bin/sh|f|0|0|0555|0|aaa|\n");
+
+        machine();
+        Files.createFile(FreebsdHalfway.pending().resolve("kerneldone"));
+        Files.createFile(FreebsdHalfway.pending().resolve("worlddone"));
+        JSONObject ready = OsPatchSteps.readiness();
+        check("the page: a step to make, said to be halfway, with no target to promise", ready.optBoolean("readyExist") && ready.optBoolean("halfway")
+                && !ready.has("readyTarget"));
+        check("  and to be finished before any restart", ready.optBoolean("beforeRestart"));
+        UpdateJob search = UpdateJob.create("os-half-search", "updates_search", "test");
+        check("the search does not fail and does not download: it says who finishes it", OsPatchSteps.fetchOnly(search) == null
+                && !get("calls").contains(" fetch") && log(search).contains("\"Update everything\" finishes it"));
+        put("calls", "");
+        // As the real one: once the old update is finished nothing is ready, until the download brings the new patches.
+        put("ready.left", "0");
+        put("fetch.brings", "1");
+        UpdateJob half = run("os-half");
+        calls = get("calls");
+        check("only the last run left: made first, then the new patches downloaded and installed", "completed".equals(half.status)
+                && count(calls, "freebsd-update -f") == 2 && calls.indexOf(" install") < calls.indexOf(" fetch") && half.outcome.contains("restart of the server is advised")
+                && half.outcome.startsWith("The update left halfway is finished. "));
+        check("  one way back, made before anything", count(calls, "bectl create") == 1 && calls.indexOf("bectl create") < calls.indexOf(" install"));
+        check("  nothing halfway after it", OsPatchSteps.halfway() == FreebsdHalfway.Left.NOTHING && !OsPatchSteps.readiness().optBoolean("halfway"));
+
+        machine();
+        put("ready.left", "0");
+        Files.createFile(FreebsdHalfway.pending().resolve("kerneldone"));
+        Files.createFile(FreebsdHalfway.pending().resolve("worlddone"));
+        UpdateJob onlyLast = run("os-half-last");
+        check("the last run left and no new patch: completed, both things said", "completed".equals(onlyLast.status)
+                && onlyLast.outcome.contains("left halfway is finished") && onlyLast.outcome.contains("has all its patches"));
+
+        machine();
+        put("ready.left", "0");
+        put("kernel", "15.1-RELEASE-p3\n");
+        Files.createFile(FreebsdHalfway.pending().resolve("kerneldone"));
+        UpdateJob world = run("os-half-world");
+        check("patches interrupted after the kernel: the files, then the libraries, then what is new", "completed".equals(world.status)
+                && count(get("calls"), "freebsd-update -f") == 2 && OsPatchSteps.halfway() == FreebsdHalfway.Left.NOTHING);
+        check("  the restart for the new kernel is said", world.outcome.contains("starts with a restart"));
+
+        machine();
+        put("kernel", "15.1-RELEASE\n");
+        put("running", "15.0-RELEASE-p4\n");
+        Files.createFile(FreebsdHalfway.pending().resolve("kerneldone"));
+        Files.createFile(FreebsdHalfway.pending().resolve("kernelfirst"));
+        UpdateJob wait = run("os-half-restart");
+        check("a release upgrade that waits for its restart: said, nothing touched", "error".equals(wait.status)
+                && wait.errorMessage.contains("Restart the server") && !get("calls").contains(" install") && count(get("calls"), "bectl create") == 0);
+        check("  after the restart it goes on by itself", new JSONObject(get("data/version-jump.json")).optString("phase").equals("awaiting-reboot"));
+
+        machine();
+        put("stubborn", "1");
+        put("ready.left", "9");
+        Files.createFile(FreebsdHalfway.pending().resolve("kerneldone"));
+        UpdateJob still = run("os-half-still");
+        check("still halfway after three runs: an error with the way back, never \"done\"", "error".equals(still.status)
+                && still.errorMessage.contains("still halfway") && still.errorMessage.contains("bectl activate before-patches-") && !get("calls").contains(" fetch"));
+
+        machine();
+        Files.deleteIfExists(d.resolve("known/pkg"));
+        Files.createDirectories(d.resolve("base/usr/lib"));
+        Files.writeString(d.resolve("base/usr/lib/libold.so.12"), "x");
+        Files.writeString(FreebsdHalfway.pending().resolve("INDEX-OLD"), "/usr/lib/libold.so.12|f|0|0|0444|0|aaa|\n");
+        Files.createFile(FreebsdHalfway.pending().resolve("kerneldone"));
+        Files.createFile(FreebsdHalfway.pending().resolve("worlddone"));
+        UpdateJob blind = run("os-half-blind");
+        check("who uses the old libraries not known: the run that removes them is not made", "error".equals(blind.status)
+                && blind.errorMessage.contains("nothing was removed") && !get("calls").contains(" install"));
 
         System.out.println(failed == 0 ? "\nALL OK" : "\n" + failed + " FAILED");
         System.exit(failed == 0 ? 0 : 1);

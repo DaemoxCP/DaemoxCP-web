@@ -44,6 +44,8 @@ public final class RunningWork {
         if (held != null) return held;
         held = KafkaOperation.holder();
         if (held != null) return held;
+        held = interrupted();
+        if (held != null) return held;
         for (Supplier<String> s : SOURCES) {
             String w;
             try {
@@ -56,6 +58,28 @@ public final class RunningWork {
             if (w != null) return w;
         }
         return null;
+    }
+
+    /**
+     * A job that was interrupted: within half a minute the panel puts back in order what it had changed, and goes on with
+     * it (PackageJobWatch). A restart scheduled meanwhile would cut it a second time, and then it waits for a person.
+     */
+    private static String interrupted() {
+        for (org.json.JSONObject job : List.of(PackageQueue.runningRecord(), JobResume.left()))
+            if (recent(job, System.currentTimeMillis())) return described(job.optString("description"), job.optString("id"));
+        return VersionJump.goesOnByItself() ? org.daemoxcp.web.i18n.I18n.tr("server.w.System_API.21") : null;
+    }
+
+    /**
+     * Started less than six hours ago? What is left of an older one has not been put in order in all that time: it must not
+     * prevent the restart for ever. A restart scheduled then is waited for: what is left goes on after it.
+     */
+    static boolean recent(org.json.JSONObject job, long now) {
+        try {
+            return now - java.time.Instant.parse(job.optString("startedUtc")).toEpochMilli() < STUCK_MS;
+        } catch (java.time.format.DateTimeParseException e) {
+            return false;
+        }
     }
 
     /** Is a job with this status, started then, still running? Pending counts: its thread is about to start. Pure. */

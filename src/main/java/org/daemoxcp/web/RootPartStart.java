@@ -204,7 +204,7 @@ final class RootPartStart {
                 if (!policy.isEmpty()) System.out.println(policy);
                 // And while the panel runs: a package job that dies halfway (here or in another panel process) gets
                 // its locks back and is completed within a minute, not at the next start (UPDATES-LIKE-MAIL.md, 1b).
-                if (Main.nonInteractive) org.daemoxcp.web.system.PackageJobWatch.start(() -> SystemApi.restoreLocksAfterCrash(false));
+                if (Main.nonInteractive) org.daemoxcp.web.system.PackageJobWatch.start(() -> SystemApi.restoreLocksAfterCrash(false), SystemApi::goOn);
 
                 // The service, as two processes (PanelSeparation, 27/11/2026): this one stays root with no port, the web
                 // part answers on the port as daemoxcp_web. The menu's "start" stays one process.

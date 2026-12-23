@@ -165,7 +165,62 @@ public class CommandTimeLimitTest {
         synchronized (job) { return job.consoleLog.toString(); }
     }
 
+    /** What installs, updates or removes is waited for past its limit; what only looks or downloads is stopped (23/12/2026). */
+    static void slowInstallations() throws Exception {
+        System.out.println("\n== 2b. A pkg or a freebsd-update that installs is never stopped for being slow ==");
+        Method changes = Shell.class.getDeclaredMethod("changesTheSystem", String.class);
+        changes.setAccessible(true);
+        for (String c : List.of("pkg upgrade -y -U", "/usr/local/sbin/pkg upgrade -y -U nginx", "sh -c pkg upgrade -y -U 2>&1", "/usr/sbin/pkg -j daemoxcp_php85 upgrade -y",
+                "pkg-static install -f -y kafka", "pkg -o PKG_DBDIR=/x delete -y a", "/bin/sh /usr/sbin/freebsd-update -f /var/db/x.conf install",
+                "/bin/sh /usr/sbin/freebsd-update -j daemoxcp_php85 install", "freebsd-update fetch && freebsd-update install", "pkg update && pkg autoremove -y"))
+            check("waited for: " + c, Boolean.TRUE.equals(changes.invoke(null, c)));
+        for (String c : List.of("pkg upgrade -F -y -U 2>&1", "pkg upgrade -n -U", "pkg -j daemoxcp_php85 upgrade -n -U", "pkg install --dry-run nginx", "pkg update", "pkg query %n",
+                "/bin/sh /usr/sbin/freebsd-update --not-running-from-cron fetch", "sleep 30", "grep upgrade /var/log/pkg.log", "pkg info install"))
+            check("stopped at its limit: " + c, Boolean.FALSE.equals(changes.invoke(null, c)));
+
+        Path dir = Files.createTempDirectory(Path.of("/var/tmp"), "ctl-pkg", PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+        Object savedPast = staticField(Shell.class.getName(), "pastLimitMs");
+        setStatic(Shell.class.getName(), "pastLimitMs", 300L);
+        try {
+            // A pkg of the test's own, slow: three seconds, then its last line.
+            String pkg = dir.resolve("pkg").toString();
+            Files.writeString(Path.of(pkg), "#!/bin/sh\necho begins\nsleep 3\necho installed\nexit 0\n");
+            Files.setPosixFilePermissions(Path.of(pkg), PosixFilePermissions.fromString("rwx------"));
+            List<String> lines = new java.util.concurrent.CopyOnWriteArrayList<>();
+            Took<Shell.Result> t = took(() -> Shell.pour(Duration.ofSeconds(1), List.of("sh", "-c", "\"$1\" upgrade -y -U 2>&1", "sh", pkg), Map.of(), lines::add));
+            check("a slow upgrade in a job's log: waited for to its end (" + t.ms() + " ms), its own code, not out of time", t.value() != null
+                    && t.ms() >= 2500 && t.value().exitCode() == 0 && !t.value().timedOut() && lines.contains("installed"));
+            check("  and the log says so, once", lines.stream().filter(l -> l.contains("still installing")).count() == 1);
+            t = took(() -> Shell.runShellWith(Duration.ofSeconds(1), "\"$1\" install -y x", pkg));
+            check("a slow installation read whole (runShellWith): the same (" + t.ms() + " ms)", t.value() != null && t.ms() >= 2500
+                    && t.value().exitCode() == 0 && t.value().output().contains("installed"));
+            t = took(() -> Shell.pour(Duration.ofSeconds(1), List.of("sh", "-c", "\"$1\" upgrade -F -y -U 2>&1", "sh", pkg), Map.of(), null));
+            check("a slow download: stopped at its limit (" + t.ms() + " ms)", t.value() != null && t.ms() < 2500 && t.value().timedOut() && t.value().exitCode() == -1);
+            t = took(() -> Shell.pour(Duration.ofSeconds(1), List.of("sh", "-c", "\"$1\" install -y x; sleep 30", "sh", pkg), Map.of(), lines::add));
+            check("a script that hangs after its pkg has ended: stopped then (" + t.ms() + " ms)", t.value() != null && t.ms() >= 2500 && t.ms() < 12000 && t.value().timedOut());
+            for (boolean poured : new boolean[] {true, false}) {
+                Shell.Result[] got = new Shell.Result[1];
+                boolean[] flagged = new boolean[1];
+                Thread waits = new Thread(() -> {
+                    got[0] = poured ? Shell.pour(Duration.ofSeconds(60), List.of("sh", "-c", "\"$1\" upgrade -y", "sh", pkg), Map.of(), null)
+                            : Shell.runShellWith(Duration.ofSeconds(60), "\"$1\" upgrade -y", pkg);
+                    flagged[0] = Thread.currentThread().isInterrupted();
+                });
+                waits.start();
+                Thread.sleep(1000);
+                waits.interrupt();
+                waits.join(20_000);
+                check("its thread told to stop (" + (poured ? "pour" : "run") + "): the pkg ends first, its code given, and the thread knows it was told",
+                        got[0] != null && got[0].exitCode() == 0 && flagged[0]);
+            }
+        } finally {
+            setStatic(Shell.class.getName(), "pastLimitMs", savedPast);
+            try (Stream<Path> f = Files.walk(dir)) { for (Path x : f.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(x); }
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        org.daemoxcp.web.i18n.I18n.setProcessLanguage("en");
         System.out.println("== 1. Shell.pour: the lines as they come, a real limit, what the command started stopped too ==");
         List<String> lines = new java.util.concurrent.CopyOnWriteArrayList<>();
         Took<Shell.Result> t = took(() -> Shell.pour(Duration.ofSeconds(1), List.of("sh", "-c", HANGS), Map.of(), lines::add));
@@ -204,6 +259,8 @@ public class CommandTimeLimitTest {
                 o.value() != null && o.ms() < QUICK_MS && o.value().timedOut());
         o = took(() -> Shell.runWithInput(Duration.ofSeconds(10), "\u00e8\n", "od", "-An", "-tx1"));
         check("runWithInput still writes its text as UTF-8", o.value() != null && o.value().outputTrim().replaceAll("\\s+", " ").equals("c3 a8 0a"));
+
+        slowInstallations();
 
         System.out.println("\n== 3. The panel's commands stop at their limit ==");
         String sysApi = "org.daemoxcp.web.handlers.system.SystemApi";

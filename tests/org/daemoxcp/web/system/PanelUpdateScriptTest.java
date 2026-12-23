@@ -468,6 +468,29 @@ public class PanelUpdateScriptTest {
     // ---------------------------------------------------------------------------------------------------------------
     // Its functions alone
 
+    /** The update started while the server still starts its services (23/12/2026: "service redis: DOWN", two minutes after a start). */
+    static void serverStarting() throws Exception {
+        System.out.println("== The server is still starting ==");
+        // As ps wrote them two minutes after a start (23/12/2026), then what stays in the background, what only names it, a jail's.
+        String rc = "    1 Is+  /bin/sh -o verify /etc/rc autoboot";
+        String[] not = {"    1 I    /bin/sh -o verify /etc/rc autoboot", "    1 Is   vi /etc/rc", "  700 Is   /bin/sh /etc/rc autoboot", "    1 Is   /bin/sh /etc/rc", ""};
+        String is = fn("rc_at_work") + "printf '%s\\n' \"$1\" | rc_at_work\n";
+        boolean told = run(true, is, "   18 I+   /bin/sh -o verify /etc/rc autoboot\n" + rc).code() == 0;
+        for (String l : not) told &= run(true, is, l).code() != 0;
+        check("the server's start is recognised, and nothing else is taken for it", told);
+        Path left = base.resolve("starting");
+        String body = "status() { echo \"status $3\"; }\nsleep() { :; }\nps() { n=$(cat \"$LEFT\"); [ $n -gt 0 ] || return 0; echo $((n - 1)) > \"$LEFT\"; echo '" + rc + "'; }\n"
+                + fn("rc_at_work") + fn("wait_for_services") + "LEFT=$1; wait_for_services; echo \"then $(cat \"$LEFT\")\"\n";
+        Files.writeString(left, "4\n");
+        Result r = run(true, body, left.toString());
+        check("the update waits for its end, and says it: " + r.out().replace('\n', '|'), r.out().contains("still starting its services: I wait for them")
+                && r.out().contains("status the server is still starting its services") && r.out().endsWith("then 0\n"));
+        Files.writeString(left, "0\n");
+        check("  a server that has started: nothing said, nothing waited", run(true, body, left.toString()).out().equals("then 0\n"));
+        Files.writeString(left, "9000\n");
+        check("  a start that never ends is not waited for ever", run(true, body, left.toString()).out().endsWith("then 8549\n"));
+    }
+
     static void segments() throws Exception {
         System.out.println("== A start's lines, from its mark ==");
         Path d = Files.createDirectories(base.resolve("segment"));
@@ -1568,6 +1591,28 @@ public class PanelUpdateScriptTest {
         check("  and nothing written into that folder", Files.readString(notOne.resolve("summary.txt"))
                 .equals("someone's own file\n"));
 
+        // The last update cut before its copies were whole (the power): nothing to go back from, and the one before it named.
+        Path beside = Files.createDirectories(base.resolve("updates-beside"));
+        for (String when : List.of("2026-01-01-000000", "2026-02-01-000000", "2026-04-01-000000"))
+            for (String f : List.of("summary.txt", "panel-data.tar", "previous.jar"))
+                Files.writeString(Files.createDirectories(beside.resolve("daemoxcp-web-update-" + when)).resolve(f), "x\n");
+        Path cut = Files.createDirectories(beside.resolve("daemoxcp-web-update-2026-03-01-000000"));
+        Files.writeString(cut.resolve("summary.txt"), "x\n");
+        Files.delete(beside.resolve("daemoxcp-web-update-2026-02-01-000000/previous.jar"));
+        String lastState = "state=failed\nstep=copy\ncommand=upgrade\nwork=" + cut + "\n";
+        Files.writeString(state.resolve("panel-update.status"), lastState);
+        r = update("rollback");
+        check("a rollback after an update cut before it changed anything: nothing to go back from, and the whole one before it named", r.code() == 1
+                && r.says("there is nothing to go back from") && r.says("daemoxcp-web-update rollback " + beside.resolve("daemoxcp-web-update-2026-01-01-000000")));
+        check("  nothing written: asked again, it says the same", Files.readString(state.resolve("panel-update.status")).equals(lastState)
+                && Files.readString(cut.resolve("summary.txt")).equals("x\n"));
+        Files.delete(beside.resolve("daemoxcp-web-update-2026-01-01-000000/previous.jar"));
+        r = update("rollback");
+        check("  with no whole one before it: said, and none named", r.code() == 1 && r.says("there is nothing to go back from") && !r.says("before it: "));
+        r = update("rollback", cut.toString());
+        check("  that folder named by hand: refused", r.code() == 1 && r.says("is not the folder of an update"));
+        Files.deleteIfExists(state.resolve("panel-update.status"));
+
         Path w = fakeUpdate("jail daemoxcp_php99 configuration yes dataset zroot/daemoxcp_php/php99 guid 1 freebsd"
                 + " 15.0-RELEASE newest-update-snapshot \n");
         r = update("rollback", "--full", w.toString());
@@ -1819,6 +1864,7 @@ public class PanelUpdateScriptTest {
             release = base.resolve("release");
             textRules();
             sharedNames();
+            serverStarting();
             segments();
             threeLogs();
             olderPanelStart();

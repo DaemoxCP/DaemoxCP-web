@@ -150,6 +150,7 @@ public class UpdateEverythingTest {
         Files.writeString(df, "#!/bin/sh\necho 'Filesystem 1024-blocks Used Avail Capacity Mounted on'\necho 'zroot/ROOT/default 30000000 5000000 25000000 17% /'\n");
         Files.setPosixFilePermissions(df, PosixFilePermissions.fromString("rwx------"));
         set("freebsdUpdate", fu.toString());
+        set("workDir", Files.createDirectories(d.resolve("fu-files")));     // not this server's own, which may be halfway
         set("bectl", ok.toString());
         set("pgrep", no.toString());
         set("df", df.toString());
@@ -209,6 +210,21 @@ public class UpdateEverythingTest {
         check("every new action answered by the system API", List.of("update_everything", "updates_search", "interruption_dismiss", "package_turn",
                 "reboot_state", "interruption_status", "os_patch_status").stream().allMatch(SystemApi.ACTIONS::containsKey));
         check("the body bound holds the most approved changes", SystemApi.MAX_BODY >= UpdateEverything.MAX_APPROVED * 80);
+
+        System.out.println("== FreeBSD left halfway, the order ==");
+        List<UpdateEverything.Step> asked = List.of(st("os", "", ""), st("plain", "", SIG), st("package", "nginx", SIG), st("jail", "8.4", ""));
+        UpdateEverything.oldLibrariesInUse = () -> false;
+        check("FreeBSD first, as always", UpdateEverything.packagesFirst(asked).equals(asked));
+        UpdateEverything.oldLibrariesInUse = () -> true;
+        check("a package still asks for an old library: the packages, then FreeBSD, then the jails",
+                UpdateEverything.packagesFirst(asked).stream().map(UpdateEverything.Step::kind).toList().equals(List.of("plain", "package", "os", "jail")));
+        check("  with no package to update the order does not change", UpdateEverything.packagesFirst(List.of(st("os", "", ""), st("jail", "8.4", ""))).get(0).kind().equals("os"));
+        UpdateEverything.oldLibrariesInUse = () -> false;
+        JSONObject never = UpdateEverything.resume(new JSONObject().put("resume", new JSONObject().put("approved", new JSONObject())
+                .put("steps", new JSONArray().put(new JSONObject().put("kind", "jail").put("name", "8.2").put("signature", "")))));
+        check("resuming a step that is no longer possible: refused for good, with the reason", never.optBoolean("never") && !never.optBoolean("success")
+                && never.optString("error").contains("8.2"));
+        check("  and so is something that is not a list of steps", UpdateEverything.resume(new JSONObject()).optBoolean("never"));
 
         System.out.println(failed == 0 ? "\nALL OK" : "\n" + failed + " FAILED");
         System.exit(failed == 0 ? 0 : 1);

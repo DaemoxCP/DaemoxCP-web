@@ -318,6 +318,13 @@ final class PackageUpdates {
         return new LockedUpdates(arr, "");
     }
 
+    /** Nothing nobody protects is left to update: read from the plan, false when it cannot be read. */
+    static boolean nothingPlain() {
+        JSONObject plan = plainPlan();
+        return plan.optBoolean("measured") && plan.optJSONArray("changes") != null && plan.getJSONArray("changes").isEmpty()
+                && (plan.optJSONArray("pkgErrors") == null || plan.getJSONArray("pkgErrors").isEmpty());
+    }
+
     /**
      * The plan of the packages nobody protects, with its fingerprint: the same for the read that shows it and for the
      * step that runs it, which starts only if it is still the one read.

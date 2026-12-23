@@ -416,6 +416,14 @@ public class SystemApi implements HttpHandler {
         }
     }
 
+    /**
+     * What goes on by itself, at each round of the running panel's watch: the rest of an "Update everything" that was
+     * interrupted (JobResume), and a jump to a new FreeBSD that waited for its restart, or was interrupted.
+     */
+    public static String goOn() {
+        return org.daemoxcp.web.system.JobResume.once(UpdateEverything::resume) + SystemFreebsd.continueJump();
+    }
+
     private static String restoreLocksHoldingTurn(java.nio.file.Path f, boolean atStartup) {
         // The notice for the page, once per interrupted job: which job, which packages (InterruptedJobNotice)
         org.daemoxcp.web.system.InterruptedJobNotice.recordOnce(org.daemoxcp.web.system.PackageQueue.jobRecord(),

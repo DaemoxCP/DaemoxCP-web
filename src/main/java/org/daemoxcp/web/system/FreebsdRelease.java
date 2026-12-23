@@ -35,8 +35,8 @@ public final class FreebsdRelease {
      * The sensible target versions starting from the installed one.
      *
      * <p>Only <strong>minor</strong> upgrades within the same major series, and only to
-     * versions the panel knows. A free text field would let you write 16.0 (major
-     * upgrade, everything to redo), 15.9 (does not exist) or 14.4 (backwards).
+     * releases on FreeBSD's own list ({@link FreebsdSupport}), the newest first. A free text field would let you write
+     * 16.0 (major upgrade, everything to redo), 15.9 (does not exist) or 14.4 (backwards).
      */
     public static JSONObject targetVersions() {
         JSONObject v = SystemStatus.version();
@@ -46,24 +46,18 @@ public final class FreebsdRelease {
             return r.put("success", false)
                     .put("error", I18n.tr("server.os.targetVersions.1"));
         }
-        int p = series.indexOf('.');
-        String major = series.substring(0, p);
-        int min = Integer.parseInt(series.substring(p + 1));
+        String major = series.substring(0, series.indexOf('.'));
 
         JSONArray choices = new JSONArray();
-        for (String[] e : new String[][]{{"15.1"}, {"15.0"}, {"14.4"}}) {
-            String s = e[0];
-            int q = s.indexOf('.');
-            if (!s.substring(0, q).equals(major)) continue;          // no major jumps
-            if (Integer.parseInt(s.substring(q + 1)) <= min) continue;  // neither backwards nor standing still
-            JSONObject sup = SystemStatus.supportOf(s);
-            choices.put(new JSONObject().put("version", s)
+        for (FreebsdSupport.Release e : FreebsdSupport.targets(series)) {
+            JSONObject sup = SystemStatus.supportOf(e.series());
+            choices.put(new JSONObject().put("version", e.series())
                     .put("endOfSupport", sup.optString("endOfSupport"))
                     .put("daysToEnd", sup.opt("daysToEnd")));
         }
         return r.put("success", true).put("versions", choices)
                 .put("note", choices.length() == 0
-                    ? I18n.tr("server.os.targetVersions.2", java.util.Map.of("tableReadOn", String.valueOf(SystemStatus.TABLE_READ_ON), "series", String.valueOf(series), "supportSource", String.valueOf(SystemStatus.SUPPORT_SOURCE)))
+                    ? I18n.tr("server.os.targetVersions.2", java.util.Map.of("tableReadOn", FreebsdSupport.readOn(), "series", String.valueOf(series), "supportSource", FreebsdSupport.SOURCE))
                     : I18n.tr("server.os.targetVersions.3", java.util.Map.of("major", String.valueOf(major), "p", String.valueOf((Integer.parseInt(major) + 1)))));
     }
 

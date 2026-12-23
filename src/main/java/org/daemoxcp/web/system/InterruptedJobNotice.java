@@ -89,23 +89,44 @@ public final class InterruptedJobNotice {
      * the job's trace.
      */
     static void recordRecovery(JSONObject running, JSONObject recovery) {
+        List<String> names = new ArrayList<>();
+        JSONArray ch = recovery.optJSONArray("changed");
+        for (int i = 0; ch != null && i < ch.length(); i++) names.add(ch.getJSONObject(i).optString("name"));
+        write(of(running, names).put("recovery", recovery));
+    }
+
+    /** That job's notice: the one on disk if it is its own, otherwise a new one with the earlier inside. */
+    private static JSONObject of(JSONObject trace, List<String> packages) {
+        String id = trace.optString("id", "");
         JSONObject n = notice();
-        if (n.isEmpty()) {
-            List<String> names = new ArrayList<>();
-            JSONArray ch = recovery.optJSONArray("changed");
-            for (int i = 0; ch != null && i < ch.length(); i++) names.add(ch.getJSONObject(i).optString("name"));
-            n.put("description", running.optString("description", ""))
-             .put("startedUtc", running.optString("startedUtc", ""))
-             .put("detectedUtc", now())
-             .put("packages", new JSONArray(names));
+        if (n.isEmpty() || !id.equals(n.optString("turnId", id))) {
+            recordInterruption(new JSONObject().put("turnId", id).put("description", trace.optString("description", ""))
+                    .put("startedUtc", trace.optString("startedUtc", "")), packages);
+            n = notice();
         }
-        write(n.put("recovery", recovery));
+        return n;
+    }
+
+    /**
+     * What the panel does with the rest of the interrupted job (JobResume): "waiting", "running", "done", "failed" (why
+     * in {@code detail}), or not at all: "twice".
+     */
+    static void recordResume(JSONObject trace, String state, String detail) {
+        write(of(trace, List.of()).put("resume", new JSONObject().put("state", state).put("detail", detail == null ? "" : detail).put("atUtc", now())));
+    }
+
+    /** A PHP jail caught in the middle of its update was put back: {version, ok, why}. */
+    static void recordJail(JSONObject trace, JSONObject jail) {
+        write(of(trace, List.of()).put("jail", jail));
     }
 
     /** The notice states a completed and verified job: something to read, not something to do. */
     static boolean completed(JSONObject n) {
-        JSONObject r = n.optJSONObject("recovery");
-        return r != null && r.optBoolean("ok");
+        JSONObject r = n.optJSONObject("recovery"), jail = n.optJSONObject("jail"), s = n.optJSONObject("resume");
+        // Resumed and ended well: whatever the recovery still found wrong was put right by the rest of the update.
+        if (s != null) return "done".equals(s.optString("state"));
+        if (r == null && jail == null) return false;
+        return (r == null || r.optBoolean("ok")) && (jail == null || jail.optBoolean("ok"));
     }
 
     /** The notice, or an empty object if there is none. */
@@ -119,7 +140,7 @@ public final class InterruptedJobNotice {
         JSONObject r = new JSONObject().put("success", true);
         JSONObject n = notice();
         r.put("notice", n.isEmpty() ? JSONObject.NULL : n.put("text", text(n)).put("completed", completed(n)));
-        if (PackageQueue.statePresent()) r.put("stillUnprotected", new JSONArray(statePackages()));
+        if (PackageQueue.statePresent() && !PackageQueue.listAtWork()) r.put("stillUnprotected", new JSONArray(statePackages()));
         return r;
     }
 
@@ -181,6 +202,14 @@ public final class InterruptedJobNotice {
         if (re != null && re.length() > 0)
             parts.add(I18n.tr("server.recovery.actions.reinstalled", Map.of("list",
                     String.join(" ", re.toList().stream().map(String::valueOf).toList()))));
+        JSONArray last = r.optJSONArray("lastInstalled");
+        if (last != null && last.length() > 0)
+            parts.add(I18n.tr("server.recovery.actions.lastInstalled", Map.of("list",
+                    String.join(" ", last.toList().stream().map(String::valueOf).toList()))));
+        JSONArray back = r.optJSONArray("broughtBack");
+        if (back != null && back.length() > 0)
+            parts.add(I18n.tr("server.recovery.actions.broughtBack", Map.of("list",
+                    String.join(" ", back.toList().stream().map(String::valueOf).toList()))));
         JSONArray sv = r.optJSONArray("services");
         List<String> handled = new ArrayList<>();
         for (int i = 0; sv != null && i < sv.length(); i++) {
@@ -201,7 +230,20 @@ public final class InterruptedJobNotice {
         String state = !n.optString("relockedUtc").isEmpty()
                 ? I18n.tr("server.recovery.relocked", Map.of("when", n.optString("relockedUtc")))
                 : I18n.tr("server.recovery.notYetRelocked");
-        JSONObject r = n.optJSONObject("recovery");
+        JSONObject r = n.optJSONObject("recovery"), jail = n.optJSONObject("jail"), s = n.optJSONObject("resume");
+        if (jail != null || s != null) {
+            List<String> parts = new ArrayList<>();
+            parts.add(I18n.tr("server.recovery.stoppedText", Map.of("what", what.isEmpty() ? I18n.tr("server.recovery.unknownJob") : what,
+                    "started", n.optString("startedUtc", "?"), "detected", n.optString("detectedUtc", "?"))));
+            if (r != null) parts.add(actions(r));
+            if (jail != null) parts.add(I18n.tr(jail.optBoolean("ok") ? "server.recovery.jailBack" : "server.recovery.jailNotBack",
+                    Map.of("v", jail.optString("version"), "why", jail.optString("why"))));
+            String how = s == null ? "" : s.optString("state");
+            if (r != null && !"done".equals(how) && r.optJSONArray("problems") != null)
+                for (Object p : r.getJSONArray("problems").toList()) parts.add(String.valueOf(p));
+            if (s != null) parts.add(I18n.tr("server.recovery.resume." + how, Map.of("when", s.optString("atUtc", "?"), "why", s.optString("detail"))));
+            return String.join(" ", parts);
+        }
         if (r != null) {
             // The panel completed it: what it did, and only if something does not add up, what is left.
             Map<String, String> v = new java.util.HashMap<>();

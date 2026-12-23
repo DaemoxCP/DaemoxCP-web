@@ -254,6 +254,9 @@ public class PhpJailsTest {
             @Override public void set(String k, String v) { settings.put(k, v); }
         };
         List<String> log = new ArrayList<>();
+        // What the server's last check for patches found: none here, never this machine's own.
+        Path keepWork = OsPatchSteps.workDir;
+        OsPatchSteps.workDir = Files.createDirectories(root.resolve("freebsd-update"));
         try {
             System.out.println("\n== 5. Made ==");
             reset();
@@ -353,6 +356,20 @@ public class PhpJailsTest {
             jailVersion = "15.1-RELEASE-p3";
             r = PhpJails.make("8.5", log::add);
             check("the jail's FreeBSD not the host's after the patch: undone (" + r + ")", r != null && r.contains("15.1-RELEASE-p3") && !Files.exists(root.resolve("jails/php85")));
+            reset();
+            jailVersion = "15.1-RELEASE-p8";
+            r = PhpJails.make("8.5", log::add);
+            check("the server behind FreeBSD's newest patches: the jail undone, and the reason says what to do", PhpJails.PATCHES_FIRST.equals(r)
+                    && !Files.exists(root.resolve("jails/php85")) && !PhpJails.said(r).equals(r) && PhpJails.said("another").equals("another") && PhpJails.said(null) == null);
+            reset();
+            Files.writeString(OsPatchSteps.workDir.resolve("tag"), "freebsd-update|arm64|15.1-RELEASE|8|abc|1790000000\n");
+            r = PhpJails.make("8.5", log::add);
+            check("  known from the last check for patches: said before anything is made or downloaded", PhpJails.PATCHES_FIRST.equals(r)
+                    && !askedStart("/sbin/zfs create") && !askedStart("/usr/bin/fetch"));
+            check("  not with the same patches, older ones or a new release only downloaded", !PhpJails.newerThanHost("15.1-RELEASE-p8", "15.1-RELEASE-p8")
+                    && !PhpJails.newerThanHost("15.1-RELEASE-p8", "15.1-RELEASE") && !PhpJails.newerThanHost("15.1-RELEASE-p8", "15.2-RELEASE-p9")
+                    && !PhpJails.newerThanHost("15.1-RELEASE-p8", "") && PhpJails.newerThanHost("15.1-RELEASE", "15.1-RELEASE-p1"));
+            Files.delete(OsPatchSteps.workDir.resolve("tag"));
             reset();
             hostVersion = "15.1-STABLE";
             r = PhpJails.make("8.5", log::add);
@@ -460,6 +477,7 @@ public class PhpJailsTest {
             Files.walk(hostSide).sorted(Comparator.reverseOrder()).forEach(q -> q.toFile().delete());
         } finally {
             PhpJails.runner = keep;
+            OsPatchSteps.workDir = keepWork;
             PhpJails.pause = keepPause;
             JailCron.runner = keepCron;
             SitePhp.settings = keepSettings;

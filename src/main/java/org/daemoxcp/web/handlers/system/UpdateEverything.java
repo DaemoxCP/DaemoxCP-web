@@ -4,6 +4,7 @@ import org.daemoxcp.web.i18n.I18n;
 import org.daemoxcp.web.system.InterruptedJobNotice;
 import org.daemoxcp.web.system.JailSteps;
 import org.daemoxcp.web.system.JailUpdates;
+import org.daemoxcp.web.system.JobResume;
 import org.daemoxcp.web.system.OsPatchSteps;
 import org.daemoxcp.web.system.PackageJobs;
 import org.daemoxcp.web.system.PackageQueue;
@@ -167,6 +168,8 @@ final class UpdateEverything {
             j.fail(why);
             return;
         }
+        // Which releases there are: a page that does not answer leaves the list of before, and is no reason to fail
+        j.write("    " + org.daemoxcp.web.system.FreebsdSupport.refreshSaid());
         j.write("");
         j.complete(I18n.tr("server.search.done") + (jailsLeft.isEmpty() ? ""
                 : " " + I18n.tr("server.search.jailsLeft", Map.of("list", String.join(", ", jailsLeft)))));
@@ -177,11 +180,44 @@ final class UpdateEverything {
     static JSONObject start(List<Step> steps, Map<String, String> approved) {
         String bad = problem(steps, approved, JailUpdates.jails());
         if (bad != null) return new JSONObject().put("success", false).put("error", bad);
+        return start(steps, approved, 0, j -> { });
+    }
+
+    private static JSONObject start(List<Step> steps, Map<String, String> approved, int attempt, java.util.function.Consumer<UpdateJob> atTheEnd) {
         List<Step> list = new ArrayList<>(steps);
         Map<String, String> ok = new HashMap<>(approved);
-        return PackageJobs.startOnTurn("all-" + System.currentTimeMillis(), "update_everything",
+        JSONArray kept = new JSONArray();
+        for (Step st : list) kept.put(new JSONObject().put("kind", st.kind()).put("name", st.name()).put("signature", st.signature()));
+        JSONObject r = PackageJobs.startResumable("all-" + System.currentTimeMillis(), "update_everything",
                 counted(list.size(), "server.everything.job.one", "server.everything.job.other"), "update-everything",
-                j -> run(j, list, ok));
+                JobResume.of(kept, new JSONObject(ok), attempt), j -> run(j, list, ok, attempt > 0), atTheEnd);
+        // Whatever an older interruption had left, this one covers it: the page plans it on the server as it is now.
+        if (r.optBoolean("success")) JobResume.forget();
+        return r;
+    }
+
+    /**
+     * The rest of an interrupted "Update everything" (JobResume): the same steps and the same approved changes. "never" in
+     * the answer when it cannot start at all, for example a jail deleted meanwhile.
+     */
+    static JSONObject resume(JSONObject left) {
+        JSONObject kept = left.optJSONObject("resume");
+        List<Step> steps = new ArrayList<>();
+        Map<String, String> approved = new HashMap<>();
+        JSONArray list = kept == null ? null : kept.optJSONArray("steps");
+        JSONObject shown = kept == null ? null : kept.optJSONObject("approved");
+        for (int i = 0; list != null && i < list.length(); i++) {
+            JSONObject st = list.optJSONObject(i);
+            steps.add(st == null ? null : new Step(st.optString("kind"), st.optString("name"), st.optString("signature")));
+        }
+        if (shown != null) for (String k : shown.keySet()) approved.put(k, shown.optString(k));
+        String bad = problem(steps, approved, JailUpdates.jails());
+        if (bad != null) return new JSONObject().put("success", false).put("never", true).put("error", bad);
+        JSONObject r = start(steps, approved, kept.optInt("attempt", 0) + 1,
+                j -> JobResume.ended(left, "completed".equals(j.status), j.errorMessage));
+        if (r.optBoolean("success"))
+            org.daemoxcp.web.security.AuthStore.audit("", "UPDATE_EVERYTHING_RESUMED", left.optString("id") + " -> " + r.optString("jobId"), "");
+        return r;
     }
 
     /**
@@ -224,6 +260,12 @@ final class UpdateEverything {
 
     /** The steps one after the other; the first that does not go well stops the job. The end is written by the caller. */
     static void run(UpdateJob job, List<Step> steps, Map<String, String> approved) {
+        run(job, steps, approved, false);
+    }
+
+    /** @param resumed the steps of an interrupted job: those it had already done have nothing left to do */
+    private static void run(UpdateJob job, List<Step> asked, Map<String, String> approved, boolean resumed) {
+        List<Step> steps = packagesFirst(asked);
         int total = steps.size();
         SignedPlans.APPROVED_CHANGES.set(approved);
         // The outcome of FreeBSD's patches ("installed ... a restart is needed"): the chain's outcome would replace
@@ -243,9 +285,14 @@ final class UpdateEverything {
                         OsPatchSteps.steps(job);
                         if ("completed".equals(job.status)) osNote = job.outcome;
                     }
-                    case "plain" -> PackageUpdates.plainSteps(job, st.signature());
+                    case "plain" -> {
+                        if (resumed && PackageUpdates.nothingPlain()) {
+                            job.write(I18n.tr("server.everything.already", Map.of("name", label)));
+                            job.status = "completed";
+                        } else PackageUpdates.plainSteps(job, st.signature());
+                    }
                     case "package" -> {
-                        if (i > 0 && PackageUpgrade.nothingNewer(st.name())) {
+                        if ((i > 0 || resumed) && PackageUpgrade.nothingNewer(st.name())) {
                             job.write(I18n.tr("server.everything.already", Map.of("name", label)));
                             job.status = "completed";
                         } else PackageUpgrade.guidedSteps(job, st.name(), st.signature());
@@ -274,6 +321,23 @@ final class UpdateEverything {
             SignedPlans.APPROVED_CHANGES.remove();
         }
     }
+
+    /**
+     * FreeBSD first, except when all that is left of it is an older update's last run and a package still asks for a
+     * library that run takes away: then after the packages, whose new versions no longer ask for it (FreebsdHalfway).
+     */
+    static List<Step> packagesFirst(List<Step> steps) {
+        boolean packages = steps.stream().anyMatch(s -> "plain".equals(s.kind()) || "package".equals(s.kind()));
+        if (!packages || !"os".equals(steps.get(0).kind()) || !oldLibrariesInUse.getAsBoolean()) return steps;
+        List<Step> out = new ArrayList<>(steps.subList(1, steps.size()));
+        int at = 0;
+        while (at < out.size() && !"jail".equals(out.get(at).kind())) at++;
+        out.add(at, steps.get(0));
+        return out;
+    }
+
+    /** FreebsdHalfway.waitsForPackages; a test may put another in its place. */
+    static java.util.function.BooleanSupplier oldLibrariesInUse = org.daemoxcp.web.system.FreebsdHalfway::waitsForPackages;
 
     /** A text with a number: its form for one, or for the others. */
     static String counted(int n, String one, String other) {

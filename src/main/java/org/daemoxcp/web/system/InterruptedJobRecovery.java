@@ -32,6 +32,8 @@ import java.util.logging.Logger;
  *       that concerns it) it restarts it, after having it test its configuration, and checks that the pid has
  *       changed; if it was running at the start and is stopped now it starts it again;</li>
  *   <li>verifies that the services running at the start are running;</li>
+ *   <li>puts back a PHP jail caught in the middle of its update (JailUpdates), and keeps what was left of "Update
+ *       everything" for JobResume, which goes on with it;</li>
  *   <li>writes in the notice (InterruptedJobNotice) what it did. If everything matches, the notice is still there to
  *       be read but is no longer something to do; if something does not match, it says what and how to fix it.</li>
  * </ol>
@@ -47,7 +49,7 @@ public final class InterruptedJobRecovery {
     interface Machine {
         long now();
         /** Is pkg working right now? */
-        boolean pkgRunning();
+        boolean installing();
         /** The packages installed now, name -> version. */
         Map<String, String> inventory();
         /** When each one was installed (seconds since the epoch), for the given names. */
@@ -66,10 +68,18 @@ public final class InterruptedJobRecovery {
         boolean restart(String service);
         boolean start(String service);
         boolean running(String service);
+        /** After its start: is it running, given the time it needs? */
+        default boolean cameUp(String service) { return running(service); }
+        /** Its program is at work and the service does not say that it runs: a second start would only disturb it. */
+        default boolean starting(String service) { return false; }
         /** The packages among those given whose files do not match (pkg check -s). */
         List<String> checksumFailures(Collection<String> pkgs);
         /** Reinstalls those packages from the same catalogue, removing and putting back the locks: null if it succeeds. */
         String reinstall(List<String> pkgs);
+        /** Protects a package again (pkg lock): one that was missing had lost it. */
+        default void protect(String pkg) { }
+        /** A PHP jail whose update was interrupted, put back as it was before it: {version, ok, why}, or null if none. */
+        default JSONObject jailPutBack() { return null; }
     }
 
     /** A service to put back in service, and why. */
@@ -100,7 +110,7 @@ public final class InterruptedJobRecovery {
 
     /**
      * At each round of the watch (PackageJobWatch.watchOnce), only in the panel in service. "" if there was
-     * nothing to do or if it is too early (pkg is still working, the list is still there, someone else holds the turn).
+     * nothing to do or if it is too early (pkg or freebsd-update is still working, the list is still there, someone else holds the turn).
      */
     static String completeIfInterrupted(Machine m) {
         JSONObject rec = PackageQueue.runningRecord();
@@ -108,9 +118,9 @@ public final class InterruptedJobRecovery {
         long pid = rec.optLong("pid", 0), self = ProcessHandle.current().pid();
         if (pid == self && PackageQueue.holder() != null) return "";           // a job of this process
         if (PackageQueue.otherWriterAlive(rec)) return "";
-        // First the locks (the restore does that) and pkg idle: completing while pkg writes would mean
-        // restarting services halfway through an update.
-        if (PackageQueue.statePresent() || m.pkgRunning()) return "";
+        // First the locks (the restore does that), and pkg and freebsd-update idle: completing while they write would
+        // mean restarting services halfway through an update.
+        if (PackageQueue.statePresent() || m.installing()) return "";
         String refusal = PackageQueue.takeForLocks("interrupted-recovery", I18n.tr("server.recovery.turnComplete"));
         if (refusal != null) return "";
         try {
@@ -125,14 +135,84 @@ public final class InterruptedJobRecovery {
                 // for ever. The notice keeps saying to check by hand.
                 LOGGER.log(java.util.logging.Level.WARNING, "[InterruptedJobRecovery] job " + rec.optString("id")
                         + " could not be completed; its trace is removed, the notice stays", e);
-                PackageQueue.deleteRunning();
+                afterRecovery(m, rec);
                 return "";
             }
-            PackageQueue.deleteRunning();
+            afterRecovery(m, rec);
             return outcome == null ? "" : outcome.optString("summary");
         } finally {
             PackageQueue.release("interrupted-recovery");
         }
+    }
+
+    /**
+     * The packages and the services are in order: a jail caught halfway goes back to before its update, what was left of
+     * the job is kept to go on with (JobResume), and the trace goes, last.
+     */
+    private static void afterRecovery(Machine m, JSONObject rec) {
+        try {
+            JSONObject jail = m.jailPutBack();
+            if (jail != null) InterruptedJobNotice.recordJail(rec, jail);
+            JobResume.keep(rec);
+        } catch (RuntimeException e) {
+            LOGGER.log(java.util.logging.Level.WARNING, "[InterruptedJobRecovery] job " + rec.optString("id") + ": what was left is not resumed", e);
+        }
+        PackageQueue.deleteRunning();
+    }
+
+    /**
+     * The packages the job was installing (its plan, PackageQueue.planInTrace) and that are not there at all: pkg had
+     * taken the old version away and the new one had not come yet. An upgrade does not bring back what is missing, so
+     * they are installed here, from the same catalogue, and protected again if they were at the start. A package the plan
+     * removed is not among the targets, and stays removed.
+     */
+    private static void broughtBack(Machine m, JSONObject rec, Map<String, String[]> changed, JSONObject r, List<String> problems, List<String> problemsLog) {
+        List<String> missing = missing(rec, m.inventory());
+        if (missing.isEmpty()) return;
+        String err = m.reinstall(missing);
+        Map<String, String> now = m.inventory();
+        List<String> still = missing(rec, now);
+        JSONArray locked = rec.optJSONArray("locked");
+        JSONArray back = new JSONArray();
+        for (String name : missing) {
+            if (still.contains(name)) continue;
+            back.put(name);
+            String before = changed.containsKey(name) ? changed.get(name)[0] : "";
+            changed.put(name, new String[]{before, now.get(name)});
+            if (locked != null && locked.toList().contains(name)) m.protect(name);
+        }
+        r.put("broughtBack", back);
+        if (!still.isEmpty())
+            problem(problems, problemsLog, "server.recovery.complete.missing", Map.of("list", String.join(" ", still), "err", err == null ? "pkg" : err));
+    }
+
+    /** The packages that were there when the job started, that its plan wanted there, and that are not installed. An empty inventory is one pkg did not give: nothing is missing. */
+    static List<String> missing(JSONObject rec, Map<String, String> inventory) {
+        JSONObject targets = rec.optJSONObject("targets"), before = rec.optJSONObject("inventory");
+        List<String> out = new ArrayList<>();
+        if (targets != null && before != null && !inventory.isEmpty())
+            for (String name : new java.util.TreeSet<>(targets.keySet())) if (before.has(name) && !inventory.containsKey(name)) out.add(name);
+        return out;
+    }
+
+    /** How long before the last package installed a script may have lost what it wrote: ZFS goes back up to five seconds after a power cut. */
+    private static final long LAST_SECONDS = 10;
+
+    /**
+     * The packages whose own installation script may not have finished: pkg records a package before it runs its script,
+     * and a power cut takes away the last seconds written on the disk. Their files are right and pkg check says so, but
+     * what the script does is missing (measured on 23/12/2026: Postfix cut there, a folder of its queue left with the
+     * wrong owner). They are the last one installed, those of the seconds before it, and the one before them, which was
+     * still at work then. Not the Java this panel runs on: its update has its own script, with the panel stopped.
+     */
+    static List<String> lastInstalled(Map<String, Long> times) {
+        long newest = 0, before = 0;
+        for (long t : times.values()) newest = Math.max(newest, t);
+        for (long t : times.values()) if (t < newest - LAST_SECONDS) before = Math.max(before, t);
+        List<String> out = new ArrayList<>();
+        for (Map.Entry<String, Long> e : new TreeMap<>(times).entrySet())
+            if ((e.getValue() >= newest - LAST_SECONDS || e.getValue() == before) && !e.getKey().startsWith("openjdk")) out.add(e.getKey());
+        return out;
     }
 
     /** The interrupted job, completed and verified. null if it had not changed anything. */
@@ -171,27 +251,35 @@ public final class InterruptedJobRecovery {
         }
 
         JSONObject r = new JSONObject().put("startedUtc", iso(m.now()));
+        List<String> problems = new ArrayList<>();
+        // The same problems in English, for the log: the logs are in English for everyone (EnglishLogsTest).
+        List<String> problemsLog = new ArrayList<>();
+        // Read before anything is installed here: what this recovery installs, it installs to the end.
+        List<String> present = new ArrayList<>();
+        for (Map.Entry<String, String[]> e : changed.entrySet()) if (!e.getValue()[1].isEmpty()) present.add(e.getKey());
+        List<String> last = lastInstalled(m.installTimes(present));
+        broughtBack(m, rec, changed, r, problems, problemsLog);
         JSONArray changedJson = new JSONArray();
         for (Map.Entry<String, String[]> e : changed.entrySet())
             changedJson.put(new JSONObject().put("name", e.getKey()).put("from", e.getValue()[0]).put("to", e.getValue()[1])
                     .put("sameVersion", sameVersion.contains(e.getKey())));
         r.put("changed", changedJson);
-        List<String> problems = new ArrayList<>();
-        // The same problems in English, for the log: the logs are in English for everyone (EnglishLogsTest).
-        List<String> problemsLog = new ArrayList<>();
 
         // 1. The files of the packages that changed and are still installed; those that do not match are reinstalled.
         List<String> installedChanged = new ArrayList<>();
         for (Map.Entry<String, String[]> e : changed.entrySet()) if (!e.getValue()[1].isEmpty()) installedChanged.add(e.getKey());
         List<String> broken = installedChanged.isEmpty() ? List.of() : m.checksumFailures(installedChanged);
         r.put("checked", new JSONArray(installedChanged));
-        if (!broken.isEmpty()) {
-            String err = m.reinstall(broken);
-            r.put("reinstalled", new JSONArray(broken));
+        // With them the last ones installed, whose own script may have been cut (lastInstalled).
+        List<String> again = new ArrayList<>(broken);
+        for (String p : last) if (!again.contains(p)) again.add(p);
+        if (!again.isEmpty()) {
+            String err = m.reinstall(again);
+            r.put("reinstalled", new JSONArray(broken)).put("lastInstalled", new JSONArray(again.subList(broken.size(), again.size())));
             if (err != null) {
-                problem(problems, problemsLog, "server.recovery.complete.reinstallFailed", Map.of("list", String.join(" ", broken), "err", err));
+                problem(problems, problemsLog, "server.recovery.complete.reinstallFailed", Map.of("list", String.join(" ", again), "err", err));
             } else {
-                List<String> still = m.checksumFailures(broken);
+                List<String> still = m.checksumFailures(again);
                 if (!still.isEmpty())
                     problem(problems, problemsLog, "server.recovery.complete.stillBroken", Map.of("list", String.join(" ", still)));
             }
@@ -221,8 +309,9 @@ public final class InterruptedJobRecovery {
                     services.put(o);
                     continue;
                 }
-                boolean done = a == Action.RESTART ? m.restart(s) : m.start(s);
-                String pidAfter = m.running(s) ? m.pid(s) : "";
+                // Still at work after the time running() gives it: neither a second start nor another wait would help.
+                boolean done = a == Action.RESTART ? m.restart(s) : !m.starting(s) && m.start(s);
+                String pidAfter = (done || a == Action.RESTART) && m.cameUp(s) ? m.pid(s) : "";
                 o.put("pidBefore", pidBefore).put("pidAfter", pidAfter);
                 if (!done || pidAfter.isEmpty()) {
                     o.put("ok", false).put("why", problem(problems, problemsLog, "server.recovery.complete.notRunning", Map.of("s", s)));
@@ -240,10 +329,11 @@ public final class InterruptedJobRecovery {
         }
         r.put("services", services);
 
-        // 3. The check: the services running at the start are running.
+        // 3. The check: the services running at the start are running. servicesState counts one still starting: those not
+        //    put back in service above, which gave them their time, are given it here.
         Map<String, Boolean> after = m.servicesState();
         for (Map.Entry<String, Boolean> e : servicesBefore.entrySet())
-            if (e.getValue() && !Boolean.TRUE.equals(after.get(e.getKey())))
+            if (e.getValue() && !(Boolean.TRUE.equals(after.get(e.getKey())) && (newestFor.containsKey(e.getKey()) || m.cameUp(e.getKey()))))
                 problem(problems, problemsLog, "server.recovery.complete.notRunning", Map.of("s", e.getKey()));
 
         LinkedHashSet<String> unique = new LinkedHashSet<>(problems);

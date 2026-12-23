@@ -186,7 +186,7 @@ public final class PhpVersions {
                 j.status = why == null ? "completed" : "error";
                 j.result = new JSONObject().put("success", why == null).put("message", why == null
                         ? I18n.tr("server.php.jails.made", Map.of("v", version))
-                        : I18n.tr("server.php.jails.notMade", Map.of("v", version, "why", why)));
+                        : I18n.tr("server.php.jails.notMade", Map.of("v", version, "why", PhpJails.said(why))));
                 if (why != null) j.errorMessage = j.result.getString("message");
             } catch (Exception e) {
                 String why = PhpConfigApi.failed("Making the jail of PHP " + version, e);

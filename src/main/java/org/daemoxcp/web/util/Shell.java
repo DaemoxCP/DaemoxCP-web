@@ -273,7 +273,8 @@ public final class Shell {
 
     /**
      * A long command whose lines go somewhere as they come (a job's log), with a real time limit: a guard thread stops
-     * the command and everything it started when the time is up, so the reading ends too. Until 18/12/2026 the Kafka
+     * the command and everything it started when the time is up, so the reading ends too; one that is changing the
+     * packages or FreeBSD is waited for instead (endsInTime). Until 18/12/2026 the Kafka
      * upgrade and the move to KRaft read the install script's lines and then waited without any limit, and the package
      * jobs and pkg's branch kept a guard of their own each; a hung download held the package turn for good.
      *
@@ -297,9 +298,10 @@ public final class Shell {
             return new Result(-2, "IOException: " + e.getMessage(), false, cmd);
         }
         java.util.concurrent.atomic.AtomicBoolean late = new java.util.concurrent.atomic.AtomicBoolean();
+        final String language = org.daemoxcp.web.i18n.I18n.current();
         Thread guard = Thread.ofVirtual().start(() -> {
             try {
-                if (!p.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
+                if (!endsInTime(p, timeout, cmd, line, language)) {
                     late.set(true);
                     stopTree(p);
                 }
@@ -327,10 +329,96 @@ public final class Shell {
             }
             return new Result(code, kept.toString(), false, cmd);
         } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            stopTree(p);
+            int code = afterInterruption(p, cmd, () -> stopTree(p));
             guard.interrupt();
-            return new Result(-3, kept.toString(), false, cmd);
+            return new Result(code, kept.toString(), false, cmd);
+        }
+    }
+
+    /** The words of pkg that change what is installed. */
+    private static final java.util.Set<String> PKG_CHANGES = java.util.Set.of("upgrade", "install", "delete", "remove", "autoremove", "add");
+    /** pkg's own options that take a value, before its command. */
+    private static final java.util.Set<String> PKG_OPTIONS_WITH_VALUE = java.util.Set.of("-j", "-c", "-r", "-C", "-R", "-o");
+    /** With one of these pkg changes nothing: it only looks, or only downloads. */
+    private static final java.util.Set<String> PKG_ONLY_LOOKS = java.util.Set.of("-n", "--dry-run", "-F", "--fetch-only");
+
+    /**
+     * Does that command line change the packages or FreeBSD itself? Stopped halfway, such a command leaves the server
+     * between two versions, so it is never stopped for being slow (the owner's rule, 23/12/2026: no update stays
+     * halfway). Downloading and simulating can be stopped.
+     */
+    static boolean changesTheSystem(String commandLine) {
+        for (String part : commandLine.split("[;&|\n]")) {
+            String[] w = part.trim().split("\\s+");
+            for (int i = 0; i < w.length; i++) {
+                String program = w[i].substring(w[i].lastIndexOf('/') + 1);
+                List<String> rest = Arrays.asList(w).subList(i + 1, w.length);
+                if (program.equals("freebsd-update")) {
+                    if (rest.contains("install") || rest.contains("rollback")) return true;
+                    break;
+                }
+                if (!program.equals("pkg") && !program.equals("pkg-static")) continue;
+                int c = 0;
+                while (c < rest.size() && rest.get(c).startsWith("-")) c += PKG_OPTIONS_WITH_VALUE.contains(rest.get(c)) ? 2 : 1;
+                if (c < rest.size() && PKG_CHANGES.contains(rest.get(c)) && rest.stream().noneMatch(PKG_ONLY_LOOKS::contains)) return true;
+                break;
+            }
+        }
+        return false;
+    }
+
+    /** Is that process, or one it started (a script's pkg), changing the packages or FreeBSD right now? */
+    private static boolean changesTheSystem(Process p) {
+        if (webPart || workPart) return false;       // they start none of these
+        List<String> pids = java.util.stream.Stream.concat(java.util.stream.Stream.of(p.toHandle()), p.descendants())
+                .map(h -> String.valueOf(h.pid())).toList();
+        Result r = runInternal(Duration.ofSeconds(10), List.of("/bin/ps", "-ww", "-o", "command=", "-p", String.join(",", pids)));
+        return r.output().lines().anyMatch(l -> changesTheSystem(l));
+    }
+
+    /** How often a command past its limit is looked at again: once what it installed is done, the limit counts again. */
+    static long pastLimitMs = 20_000;
+
+    /**
+     * Waits for the end. False when the limit came and the command has to be stopped; one that is changing the packages
+     * or FreeBSD is waited for instead, as long as it takes, and the job's log says so.
+     */
+    private static boolean endsInTime(Process p, Duration timeout, List<String> cmd, java.util.function.Consumer<String> line, String language)
+            throws InterruptedException {
+        if (p.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)) return true;
+        boolean said = false;
+        while (changesTheSystem(p)) {
+            if (!said) {
+                said = true;
+                String minutes = String.valueOf(Math.max(1, timeout.toMinutes()));
+                LOGGER.log(Level.INFO, "Past its {0} minutes, not stopped because it is installing: {1}", new Object[]{minutes, cmd});
+                if (line != null) line.accept(org.daemoxcp.web.i18n.I18n.t(language, "server.updateJob.stillInstalling", java.util.Map.of("minutes", minutes)));
+            }
+            if (p.waitFor(pastLimitMs, TimeUnit.MILLISECONDS)) return true;
+        }
+        return !p.isAlive();
+    }
+
+    /**
+     * The thread that waits was told to stop: the command is stopped too (-3), unless it is changing the packages or
+     * FreeBSD: then its end is waited for first, and its code given.
+     */
+    private static int afterInterruption(Process p, List<String> cmd, Runnable stop) {
+        try {
+            if (p.isAlive() && !changesTheSystem(p)) {
+                stop.run();
+                return -3;
+            }
+            LOGGER.log(Level.INFO, "Asked to stop while it is installing: waited for: {0}", cmd);
+            while (true) {
+                try {
+                    return p.waitFor();
+                } catch (InterruptedException again) {
+                    // asked again: the answer is the same
+                }
+            }
+        } finally {
+            Thread.currentThread().interrupt();
         }
     }
 
@@ -535,8 +623,7 @@ public final class Shell {
                         TimeUnit.MILLISECONDS,
                         java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()));
 
-            boolean finished = p.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS);
-            if (!finished) {
+            if (!endsInTime(p, timeout, cmd, null, "en")) {
                 p.destroyForcibly();
                 // Wait a moment for the kill to reach its target
                 p.waitFor(2, TimeUnit.SECONDS);
@@ -554,9 +641,8 @@ public final class Shell {
             LOGGER.log(Level.WARNING, "Shell IOException: " + cmd, e);
             return new Result(-2, "IOException: " + e.getMessage(), false, cmd);
         } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            if (p != null) p.destroyForcibly();
-            return new Result(-3, "Interrupted: " + e.getMessage(), false, cmd);
+            final Process started = p;
+            return new Result(started == null ? -3 : afterInterruption(started, cmd, started::destroyForcibly), "Interrupted: " + e.getMessage(), false, cmd);
         }
     }
 

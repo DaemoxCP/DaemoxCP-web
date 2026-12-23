@@ -82,16 +82,38 @@ final class SystemFreebsd {
             return resp;
         }
         // A jump to continue, or none (VersionJump.continuationRefusal): refused here, not only by the page's button.
-        String notNow = org.daemoxcp.web.system.VersionJump.continuationRefusal();
+        String notNow = org.daemoxcp.web.system.VersionJump.continuationRefusal(req.optString("target", ""));
         if (notNow != null) {
-            resp = new JSONObject().put("success", false).put("error", I18n.tr(notNow));
+            resp = new JSONObject().put("success", false).put("error", notNow);
             return resp;
         }
+        return startJump(req.optString("target", ""), false);
+    }
+
+    /**
+     * The jump goes on by itself, at a round of the panel's watch: after the restart it waited for, or after an
+     * interruption (VersionJump.goesOnByItself). "" when there is nothing to go on with, or another job holds the turn.
+     */
+    static String continueJump() {
+        if (org.daemoxcp.web.system.PackageQueue.holder() != null || !org.daemoxcp.web.system.PackageQueue.runningRecord().isEmpty()) return "";
+        org.daemoxcp.web.system.VersionJump.settle();
+        if (!org.daemoxcp.web.system.VersionJump.goesOnByItself()) return "";
+        JSONObject r = I18n.inLanguage(org.daemoxcp.web.system.VersionJump.language(), () -> startJump("", true));
+        if (!r.optBoolean("success")) return "";
+        org.daemoxcp.web.security.AuthStore.audit("", "OS_JUMP_CONTINUED_BY_ITSELF", r.optString("jobId"), "");
+        return "the jump to a new FreeBSD goes on by itself: " + r.optString("jobId");
+    }
+
+    /** Starts the jump's next part, holding the package turn: no package job, and no patches, meanwhile. */
+    private static JSONObject startJump(String target, boolean byItself) {
         String id = "jump-" + System.currentTimeMillis();
+        String busy = org.daemoxcp.web.system.PackageQueue.take(id, I18n.tr("server.w.System_API.21"));
+        if (busy != null) return new JSONObject().put("success", false).put("error", busy);
+        // Counted once the turn is held: a turn refused is not a try.
+        if (byItself) org.daemoxcp.web.system.VersionJump.countByItself();
         KafkaJob j = new KafkaJob(id, "jump_continue", I18n.tr("server.w.System_API.21"));
         SystemApi.sysJobs.put(id, j);
-        String target = req.optString("target", "");
-        new Thread(I18n.withCurrent(() -> {
+        org.daemoxcp.web.system.PackageQueue.start(id, "version-jump", () -> {
             j.status = "running";
             org.daemoxcp.web.system.SystemUpgrade.JobLog reg =
                 new org.daemoxcp.web.system.SystemUpgrade.JobLog() {
@@ -106,9 +128,8 @@ final class SystemFreebsd {
                     ? "completed" : "error";
             if ("error".equals(j.status)) j.errorMessage = outcome.optString("error");
             j.endTime = System.currentTimeMillis();
-        }), "version-jump").start();
-        resp = new JSONObject().put("success", true).put("jobId", id).put("async", true);
-        return resp;
+        });
+        return new JSONObject().put("success", true).put("jobId", id).put("async", true);
     }
 
     /** The action "os_preflight". */

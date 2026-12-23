@@ -162,6 +162,7 @@ public final class SignedPlans {
         if (plan != null && planAccepted(approvedSignature, currentSignature, plan)) {
             job.write("  " + I18n.tr("server.signedPlan.exactPlan", Map.of("f", currentSignature)));
             for (String line : PackagePlan.changesInLines(plan)) job.write("    " + line);
+            PackageQueue.planInTrace(job.id, plan);
             return null;
         }
         job.write("  " + I18n.tr("server.signedPlan.fingerprints", Map.of("approved", String.valueOf(approvedSignature),

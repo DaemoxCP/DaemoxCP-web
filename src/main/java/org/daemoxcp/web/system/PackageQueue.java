@@ -175,7 +175,33 @@ public final class PackageQueue {
         writeJson(running(), r);
     }
 
-    private static void writeJson(Path f, JSONObject r) {
+    /** Adds to the trace of the job that holds the turn what is needed to go on after an interruption (JobResume). */
+    static void addToTrace(String id, String key, Object value) {
+        JSONObject r = runningRecord();
+        if (id.equals(r.optString("id"))) writeJson(running(), r.put(key, value));
+    }
+
+    /**
+     * The packages a job is about to install, and at which version, added to its trace: pkg takes some old versions away
+     * before it puts the new ones, and one missing after an interruption is brought back only if the job meant it to be
+     * there (InterruptedJobRecovery). Together with the plans of the job's earlier steps.
+     */
+    static void planInTrace(String id, JSONObject plan) {
+        JSONArray changes = plan == null ? null : plan.optJSONArray("changes");
+        JSONObject r = runningRecord();
+        if (changes == null || !id.equals(r.optString("id"))) return;
+        JSONObject targets = r.optJSONObject("targets");
+        if (targets == null) targets = new JSONObject();
+        for (int i = 0; i < changes.length(); i++) {
+            JSONObject c = changes.optJSONObject(i);
+            if (c == null || c.optString("name").isEmpty()) continue;
+            if (java.util.Set.of("upgrade", "install", "reinstall", "downgrade").contains(c.optString("type")))
+                targets.put(c.optString("name"), c.optString("to"));
+        }
+        writeJson(running(), r.put("targets", targets));
+    }
+
+    static void writeJson(Path f, JSONObject r) {
         try {
             Files.createDirectories(f.getParent());
             Path tmp = f.resolveSibling(f.getFileName() + ".tmp");
@@ -370,6 +396,7 @@ public final class PackageQueue {
                 .put("turnId", t == null ? "" : t.id())
                 .put("startedUtc", java.time.Instant.ofEpochMilli(t == null ? System.currentTimeMillis() : t.start())
                         .truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString())
+                .put("startedEpoch", (t == null ? System.currentTimeMillis() : t.start()) / 1000)
                 .put("pid", ProcessHandle.current().pid())
                 .put("packages", new JSONArray(packages));
         writeJson(jobRecordPath(), r);
@@ -379,6 +406,17 @@ public final class PackageQueue {
     public static JSONObject jobRecord() {
         try { return new JSONObject(Files.readString(jobRecordPath())); }
         catch (Exception e) { return new JSONObject(); }
+    }
+
+    /**
+     * Does the list on disk belong to a job that is still at work, in this process or in another one? Its packages are
+     * unprotected because it needs them so: nothing was interrupted, and nobody is to be told so (until 23/12/2026 the
+     * Updates page read while a job worked said "Packages without protection after an interrupted job").
+     */
+    static boolean listAtWork() {
+        if (!statePresent()) return false;
+        JSONObject job = jobRecord();
+        return job.optLong("pid", 0) == ProcessHandle.current().pid() ? holder() != null : otherWriterAlive(job);
     }
 
     static String writeState(Path f, List<String> packages) {

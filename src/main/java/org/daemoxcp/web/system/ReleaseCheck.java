@@ -363,6 +363,9 @@ public final class ReleaseCheck {
 
     static void tick() {
         try {
+            // FreeBSD's list of releases, once a day too: pkg and freebsd-update ask FreeBSD's servers anyway, so the
+            // switch, which is about GitHub, does not stop it.
+            FreebsdSupport.daily();
             if (!enabled()) return;
             Version current = running();
             if (current == null) return;

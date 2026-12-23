@@ -11,7 +11,7 @@ function sysRow(caption, cellContent) {
 const OS_LEVELS = { ok: 'success', wait: 'secondary', block: 'danger' };
 
 // The newer releases in the guide's list: the one chosen stays chosen when the list is read again, otherwise the
-// nearest is chosen (the "Update the server" card reads it when the page opens).
+// newest is chosen (the "Update the server" card reads it when the page opens).
 async function osVersions() {
     const sel = document.getElementById('os-target');
     const before = sel.value;
@@ -117,14 +117,22 @@ async function jumpStatus() {
            + t('sysPage.stopHere.html') + '</div>'
            + '<button class="btn btn-warning" data-action="jumpLibraries">'
            + '<i class="fas fa-magnifying-glass me-1" aria-hidden="true"></i>' + escHtml(t('sysPage.checkLibs')) + '</button>'
-           + '<div class="small text-muted mt-1">' + t('sysPage.checkLibsHint.html') + '</div>';
+           + '<div class="small text-muted mt-1 mb-2">' + t('sysPage.checkLibsHint.html') + '</div>'
+           + '<button class="btn btn-warning" data-action="jumpProceed"><i class="fas fa-forward-step me-1" aria-hidden="true"></i>'
+           + escHtml(t('sysPage.goOn')) + '</button>';
     } else if (r.restartNeeded) {
         h += '<div class="alert alert-warning py-2 mb-2"><i class="fas fa-rotate-right me-1" aria-hidden="true"></i>'
            + t('sysPage.rebootFirst.html') + '</div>'
            + '<div class="small text-muted mb-2">' + t('sysPage.rebootWhere.html') + '</div>';
+    } else if (r.notNow) {
+        // Not prepared yet, or its release not downloaded yet: what comes first, and no button that would do nothing.
+        h += '<div class="alert alert-secondary py-2 mb-0"><i class="fas fa-circle-info me-1" aria-hidden="true"></i>'
+           + escHtml(r.notNow) + '</div>';
     } else {
         h += '<div class="alert alert-info py-2 mb-2"><i class="fas fa-circle-info me-1" aria-hidden="true"></i>'
            + t('sysPage.installLoop.html') + '</div>'
+           // After its restart, or an interruption, the server goes on without anybody pressing.
+           + (phase === 'installing' || phase === 'awaiting-reboot' ? '<div class="small mb-2">' + escHtml(t('sysPage.goesOnByItself')) + '</div>' : '')
            + '<button class="btn btn-warning" data-action="jumpProceed"><i class="fas fa-forward-step me-1" aria-hidden="true"></i>'
            + escHtml(t('sysPage.goOn')) + '</button>';
     }

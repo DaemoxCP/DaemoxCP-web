@@ -650,7 +650,18 @@ Annulla o No per primo: Invio dice no.
 ## Tenerlo aggiornato
 
 - **FreeBSD e i pacchetti**: la pagina *Aggiornamenti*, coi pacchetti dell'hosting protetti e aggiornati uno alla
-  volta.
+  volta. *Aggiorna tutto* fa FreeBSD, i pacchetti e le jail di PHP in un lavoro solo. Non resta mai a metà: se va via
+  la corrente o il pannello si ferma nel mezzo, al riavvio il pannello rimette in ordine pacchetti e servizi, poi
+  prosegue da solo con i cambiamenti che hai confermato e nient'altro, una volta, e dice com'è finita. Un aggiornamento
+  di FreeBSD lasciato a metà da qualcuno viene finito per primo: finché resta così, `freebsd-update` rifiuta ogni patch
+  nuova. Due passaggi non vengono ripresi, perché ognuno ha la sua copia e la sua strada per tornare indietro: MySQL
+  da 8.0 a 8.4 e Kafka da 3 a 4.
+- **Una nuova versione di FreeBSD** (la 15.2 dopo la 15.1): il pannello legge quali versioni ci sono, e fino a quando
+  ognuna è supportata, sulla [pagina di FreeBSD](https://www.freebsd.org/security/), una volta al giorno e con *Cerca
+  aggiornamenti*. La pagina *Aggiornamenti* propone poi il passaggio, dentro la stessa versione maggiore, e ti
+  guida: lo scaricamento della versione nuova è un comando da terminale, il resto è sulla pagina. Una volta partito,
+  né un riavvio né la corrente che va via lo lasciano a metà: il server prosegue da solo. La richiesta non dice niente del tuo server (FreeBSD ne vede
+  l'indirizzo, come con ogni aggiornamento).
 - **Il pannello**: col suo programma di aggiornamento, `daemoxcp-web-update.sh`, che controlla la firma della release
   e lo SHA-256 del jar, fa un boot environment, avvia due volte il jar nuovo e confronta lo stato del server prima e
   dopo; al primo segnale sbagliato rimette da solo il pannello di prima. `rollback` torna al pannello di prima,

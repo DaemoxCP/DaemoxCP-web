@@ -257,6 +257,23 @@ public final class PhpJails {
     /** How many times base.txz's download is tried: the first, then taken up where it stopped. */
     static final int DOWNLOAD_ATTEMPTS = 3;
 
+    /** Why no jail is made on a server without FreeBSD's newest patches; the page says it in its own words (said). */
+    static final String PATCHES_FIRST = "the server is behind FreeBSD's newest patches, and a new jail starts from them: a jail may not be newer than the server";
+
+    /**
+     * Is that FreeBSD (the jail's, or the one the server's last check for patches found) the server's release with newer
+     * patches? Then the jail would come out newer than the server. Pure.
+     */
+    static boolean newerThanHost(String host, String other) {
+        Integer h = JailUpdates.patch(host), o = JailUpdates.patch(other);
+        return h != null && o != null && release(host).equals(release(other)) && o > h;
+    }
+
+    /** A reason of make() for the page: the one a person can do something about, in the page's language. */
+    public static String said(String why) {
+        return PATCHES_FIRST.equals(why) ? org.daemoxcp.web.i18n.I18n.tr("server.php.jails.patchesFirst") : why;
+    }
+
     /**
      * Makes the version's jail: null when it is ready, otherwise why not (and nothing of it is left). The caller holds
      * the package turn (PackageQueue): it installs packages.
@@ -270,6 +287,8 @@ public final class PhpJails {
         String host = run(Duration.ofSeconds(10), "/bin/freebsd-version", "-u").outputTrim();
         String release = release(host);
         if (release == null) return "FreeBSD " + host + " is not a release: base.txz exists for releases only";
+        // Known already from the last check for patches: said now, not after ten minutes of downloads (23/12/2026).
+        if (newerThanHost(host, OsPatch.target(OsPatchSteps.read(OsPatchSteps.workDir.resolve("tag"))))) return PATCHES_FIRST;
         String machine = run(Duration.ofSeconds(10), "/usr/bin/uname", "-m").outputTrim();
         String processor = run(Duration.ofSeconds(10), "/usr/bin/uname", "-p").outputTrim();
         if (!machine.matches("[a-z0-9_]+") || !processor.matches("[a-z0-9_]+")) return "the machine's architecture was not read";
@@ -334,6 +353,7 @@ public final class PhpJails {
                 return undo(version, ds, log, "freebsd-update install failed");
             String inJail = Files.isRegularFile(p.resolve("bin/freebsd-version")) ? run(Duration.ofSeconds(10), p.resolve("bin/freebsd-version").toString(), "-u").outputTrim() : "";
             log.line("the jail's FreeBSD: " + inJail + ", the host's: " + host);
+            if (newerThanHost(host, inJail)) return undo(version, ds, log, PATCHES_FIRST);
             if (!inJail.equals(host)) return undo(version, ds, log, "the jail's FreeBSD is not the host's (" + inJail + ")");
 
             // Its configuration, then rc starts it at every boot.

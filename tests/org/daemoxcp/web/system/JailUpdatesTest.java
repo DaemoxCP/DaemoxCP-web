@@ -1,6 +1,7 @@
 package org.daemoxcp.web.system;
 
 import org.daemoxcp.web.util.Shell;
+import org.json.JSONObject;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -53,9 +54,12 @@ public class JailUpdatesTest {
 
     static String fv(String rel, int p) { return rel + (p == 0 ? "" : "-p" + p); }
 
+    static java.util.function.Consumer<String> onCommand = c -> { };
+
     static Shell.Result answer(Duration t, Map<String, String> env, String... cmd) {
         String c = String.join(" ", cmd);
         asked.add(c);
+        onCommand.accept(c);
         limits.put(c, t);
         try {
             if (failOn != null && c.startsWith(failOn)) return no("failed on purpose");
@@ -186,6 +190,7 @@ public class JailUpdatesTest {
             Files.writeString(jail.resolve("var/cron/tabs/a_example_net"), "0 3 * * * php old.php\n");
             PhpJails.runner = (t, env, cmd) -> answer(t, env, cmd);
             JailUpdates.runner = JailUpdatesTest::answer;
+            JailUpdates.inProgress = root.resolve("jail-update.json");
             CatalogRefresh.update = (j, limit) -> answer(Duration.ofSeconds(limit), null, CatalogRefresh.command(j)).success();
             PhpTarget.runner = (t, cmd) -> answer(t, null, cmd);
             JailCron.runner = (t, input, cmd) -> answer(t, null, cmd);
@@ -280,6 +285,49 @@ public class JailUpdatesTest {
             r = JailUpdates.update("8.5", log::add);
             failOn = null;
             check("PHP-FPM not reloaded after the packages: put back too (" + r + ")", r != null && r.contains("put back") && !outdated.isEmpty());
+
+            System.out.println("\n== 4b. Interrupted in the middle ==");
+            check("no jail is caught in the middle after an update, well or badly ended", !Files.exists(JailUpdates.inProgress) && JailUpdates.putBackInterrupted() == null);
+            outdated.clear();
+            outdated.add("php85: 8.5.13 -> 8.5.14 [FreeBSD-ports]");
+            boolean[] marked = {false};
+            onCommand = c -> { if (c.startsWith("/usr/sbin/pkg -j daemoxcp_php85 upgrade -y")) marked[0] = Files.exists(JailUpdates.inProgress); };
+            JailUpdates.update("8.5", log::add);
+            onCommand = c -> { };
+            check("while it is updated, the jail and its snapshot are on disk", marked[0]);
+            String taken = snaps.get(snaps.size() - 1)[0];
+            StateFiles.write(JailUpdates.inProgress, new JSONObject().put("version", "8.5").put("snapshot", taken), "rw-------");
+            asked.clear();
+            JSONObject back = JailUpdates.putBackInterrupted();
+            check("the panel died meanwhile: the jail back to that snapshot (" + back + ")", back != null && back.optBoolean("ok") && back.optString("version").equals("8.5")
+                    && index("/sbin/zfs rollback -r") >= 0 && !outdated.isEmpty());
+            check("  once only", JailUpdates.putBackInterrupted() == null && !Files.exists(JailUpdates.inProgress));
+            StateFiles.write(JailUpdates.inProgress, new JSONObject().put("version", "8.5").put("snapshot", "before-update-20200101-000000"), "rw-------");
+            back = JailUpdates.putBackInterrupted();
+            check("its snapshot gone: said, and not tried again", back != null && !back.optBoolean("ok") && back.optString("why").contains("no snapshot")
+                    && !Files.exists(JailUpdates.inProgress));
+            // The server stops again while the jail is put back: the file must still be there, or the next job updates half a jail.
+            boolean[] still = {false};
+            StateFiles.write(JailUpdates.inProgress, new JSONObject().put("version", "8.5").put("snapshot", taken), "rw-------");
+            onCommand = c -> { if (c.startsWith("/sbin/zfs rollback")) still[0] = Files.exists(JailUpdates.inProgress); };
+            JailUpdates.putBackInterrupted();
+            onCommand = c -> { };
+            check("while it is put back its file stays: stopped there too, it is put back again", still[0] && !Files.exists(JailUpdates.inProgress));
+            StateFiles.write(JailUpdates.inProgress, new JSONObject().put("version", "8.5").put("snapshot", taken).put("times", JailUpdates.PUT_BACK_TIMES), "rw-------");
+            asked.clear();
+            back = JailUpdates.putBackInterrupted();
+            check("  not for ever: after three times it is said, and a person looks", back != null && !back.optBoolean("ok") && index("/sbin/zfs rollback") < 0
+                    && !Files.exists(JailUpdates.inProgress));
+            // An update that ends with an exception: put back at once, not by another job's recovery, another day.
+            outdated.clear();
+            outdated.add("php85: 8.5.13 -> 8.5.14 [FreeBSD-ports]");
+            onCommand = c -> { if (c.startsWith("/usr/sbin/pkg -j daemoxcp_php85 upgrade -y")) throw new IllegalStateException("broken"); };
+            asked.clear();
+            boolean thrown = false;
+            try { JailUpdates.update("8.5", log::add); } catch (IllegalStateException e) { thrown = true; }
+            onCommand = c -> { };
+            check("an update that breaks: the jail back to its snapshot at once, nothing left on disk", thrown && index("/sbin/zfs rollback -r") >= 0
+                    && !Files.exists(JailUpdates.inProgress));
 
             System.out.println("\n== 5. The way back by hand ==");
             outdated.clear();

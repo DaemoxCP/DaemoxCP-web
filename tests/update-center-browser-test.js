@@ -391,6 +391,26 @@ const sent = action => requests.filter(r => r.action === action);
     await page.waitForFunction(() => !document.body.classList.contains('panel-restart-locked'));
     check('cancelled: the page free again, said', sent('reboot_cancel').length === 1 && notices.some(x => x.startsWith('success') && x.includes(tr('rb.cancelled'))));
 
+    console.log('\n== An update of FreeBSD left halfway ==');
+    const osShows = async change => {
+        reset();
+        Object.assign(os, { readyTarget: undefined, readyKernel: false }, change);
+        await page.goto(BASE + '/updates');
+        await ready();
+        return { text: await text('#uc-os .uc-head'), restart: await page.locator('#uc-os .uc-head [data-action="panelRebootOpen"]').count(),
+            steps: (await page.$$eval('#uc-all ol li', l => l.map(x => x.textContent))).filter(s => /^FreeBSD/.test(s)) };
+    };
+    // On 23/12/2026 the first of these said "restart the server" and offered no way to finish: found on the VM, by cutting one.
+    let half = await osShows({ halfway: true, beforeRestart: true, restartNeeded: true, userland: '15.1-RELEASE', installedKernel: '15.1-RELEASE-p9' });
+    check('stopped after its kernel: left halfway, and "Update everything" finishes it, before any restart', half.text.includes(tr('uc.osHalfway')) && half.restart === 0
+        && half.steps.join() === tr('uc.allOsHalfway'), JSON.stringify(half));
+    half = await osShows({ halfway: true, beforeRestart: false, restartNeeded: true, installedKernel: '15.2-RELEASE' });
+    check('a new release\'s kernel not running yet: the restart first, said to be halfway, and no step that could not go on',
+        half.text.includes(tr('uc.osHalfwayRestart', { kernel: '15.2-RELEASE' })) && half.restart === 1 && half.steps.length === 0, JSON.stringify(half));
+    half = await osShows({ readyExist: false, restartNeeded: true, installedKernel: '15.1-RELEASE-p9' });
+    check('patches installed whole: only the restart, not called halfway', half.text.includes(tr('uc.osRestart', { now: '15.1-RELEASE-p8', kernel: '15.1-RELEASE-p9' }))
+        && half.restart === 1 && half.steps.length === 0, JSON.stringify(half));
+
     console.log('\n== The Italian page, the dark theme, a phone\'s width ==');
     reset();
     lang = 'it';

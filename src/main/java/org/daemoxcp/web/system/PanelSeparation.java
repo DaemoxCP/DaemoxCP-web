@@ -192,6 +192,9 @@ public final class PanelSeparation {
      * The running JVM's java: its own java.home first, which the JVM always knows. The process's path as the kernel gives
      * it (ProcessHandle, from FreeBSD's kern.proc.pathname) only after: at a boot on 01/12/2026 it came back empty
      * moments after it had answered, the start of the web part failed, and the panel did not come back after the reboot.
+     * The cause, found on 23/12/2026: ntpd sets the clock right at the boot, FreeBSD moves every process's start with it,
+     * and the JVM's own handle (ProcessHandle.current), which remembers the one from before, answers nothing any more.
+     * A new handle is asked.
      */
     static String javaPath() {
         Path home = javaHome.get() == null ? null : Path.of(javaHome.get(), "bin", "java");
@@ -201,7 +204,7 @@ public final class PanelSeparation {
 
     /** Where javaPath looks; tests replace them. */
     static java.util.function.Supplier<String> javaHome = () -> System.getProperty("java.home");
-    static java.util.function.Supplier<java.util.Optional<String>> processCommand = () -> ProcessHandle.current().info().command();
+    static java.util.function.Supplier<java.util.Optional<String>> processCommand = () -> ProcessHandle.of(ProcessHandle.current().pid()).flatMap(h -> h.info().command());
 
     // ===================== The files =====================
 

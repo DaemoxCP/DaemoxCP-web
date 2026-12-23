@@ -55,49 +55,32 @@ public final class SystemStatus {
         return new Result(r.outputTrim(), r.exitCode(), r.success());
     }
 
-    // ---------- end of support: a snapshot, and it says so ----------
+    // ---------- end of support: FreeBSD's own list, with the day it was read ----------
 
     /**
-     * When the table below was copied by hand from https://www.FreeBSD.org/security/.
-     *
-     * <p>That page cannot be queried by a program, so this is a constant written by
-     * hand — and the card declares it next to the data instead of passing off as a live
-     * reading something that is a snapshot.
-     */
-    public static final String TABLE_READ_ON = "03/09/2026";
-    public static final String SUPPORT_SOURCE = "https://www.FreeBSD.org/security/";
-
-    /** series, type, release date, expected end of support. */
-    private static final String[][] SUPPORT_END = {
-        {"15.1", "RELEASE", "16/06/2026", "31/03/2027"},
-        {"15.0", "RELEASE", "02/12/2025", "30/09/2026"},
-        {"14.4", "RELEASE", "10/03/2026", "31/12/2026"},
-    };
-
-    /**
-     * What we know about the support of a series.
+     * What we know about the support of a series ({@link FreebsdSupport}: read from FreeBSD's page, with the day).
      *
      * <p>The case that matters is the one in which the series <strong>is not there</strong>: an
-     * empty field reads as "nothing to report", while it is exactly the moment in which the
-     * table should be reread. So it says so.
+     * empty field reads as "nothing to report", so it says that the panel does not know it.
      */
     public static JSONObject supportOf(String series) {
+        String readOn = FreebsdSupport.readOn();
         JSONObject r = new JSONObject()
                 .put("series", series)
-                .put("tableReadOn", TABLE_READ_ON)
-                .put("source", SUPPORT_SOURCE);
-        for (String[] e : SUPPORT_END) {
-            if (!e[0].equals(series)) continue;
-            r.put("known", true).put("type", e[1]).put("release", e[2]).put("endOfSupport", e[3]);
-            Long days = daysTo(e[3]);
+                .put("tableReadOn", readOn)
+                .put("source", FreebsdSupport.SOURCE);
+        FreebsdSupport.Release e = FreebsdSupport.of(series);
+        if (e != null) {
+            r.put("known", true).put("type", "RELEASE").put("release", e.releasedShown()).put("endOfSupport", e.endShown());
+            Long days = daysTo(e.endShown());
             if (days != null) {
                 r.put("daysToEnd", days);
                 r.put("lapsed", days < 0);
             }
-            return r.put("note", I18n.tr("server.systemStatus.supportOf.1", java.util.Map.of("tableReadOn", String.valueOf(TABLE_READ_ON), "supportSource", String.valueOf(SUPPORT_SOURCE))));
+            return r.put("note", I18n.tr("server.systemStatus.supportOf.1", java.util.Map.of("tableReadOn", readOn, "supportSource", FreebsdSupport.SOURCE)));
         }
         return r.put("known", false)
-                .put("note", I18n.tr("server.systemStatus.supportOf.2", java.util.Map.of("series", String.valueOf(series), "tableReadOn", String.valueOf(TABLE_READ_ON), "supportSource", String.valueOf(SUPPORT_SOURCE))));
+                .put("note", I18n.tr("server.systemStatus.supportOf.2", java.util.Map.of("series", String.valueOf(series), "tableReadOn", readOn, "supportSource", FreebsdSupport.SOURCE)));
     }
 
     private static Long daysTo(String data) {
@@ -848,7 +831,7 @@ public final class SystemStatus {
         JSONObject sup = supportOf(series);
         if (sup.optBoolean("known")) {
             String release = sup.optString("release");
-            r.put("release", release).put("releaseFromTableReadOn", TABLE_READ_ON);
+            r.put("release", release).put("releaseFromTableReadOn", FreebsdSupport.readOn());
             try {
                 LocalDate d = LocalDate.parse(release, DateTimeFormatter.ofPattern("dd/MM/yyyy"));
                 long days = java.time.temporal.ChronoUnit.DAYS.between(d, LocalDate.now());

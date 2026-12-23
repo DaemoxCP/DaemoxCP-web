@@ -672,8 +672,7 @@ public final class SiteAcme {
     }
 
     private static boolean restartAhead() {
-        RestartLock.State r = RestartLock.current();
-        return !r.known() || r.scheduled();
+        return RestartLock.ahead();
     }
 
     /** True when the last try was automatic, failed, and less than AFTER_FAILURE ago. */

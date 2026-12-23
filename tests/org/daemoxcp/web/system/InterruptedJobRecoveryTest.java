@@ -46,7 +46,7 @@ public class InterruptedJobRecoveryTest {
     /** A fake machine: packages, services with pids and start times, and the faults to plant. */
     static final class Fake implements InterruptedJobRecovery.Machine {
         long now = 2_000_000;
-        boolean pkgRunning;
+        boolean installing;
         Map<String, String> inventory = new TreeMap<>();
         Map<String, Long> installed = new TreeMap<>();
         Map<String, List<String>> servicesOf = new TreeMap<>();
@@ -56,6 +56,9 @@ public class InterruptedJobRecoveryTest {
         java.util.Set<String> configRefused = new java.util.TreeSet<>(), samePid = new java.util.TreeSet<>(),
                 cannotStart = new java.util.TreeSet<>(), broken = new java.util.TreeSet<>(), stillBroken = new java.util.TreeSet<>();
         String reinstallError;
+        /** What the catalogue holds for a package that is not installed: a reinstallation brings it. */
+        Map<String, String> catalogue = new TreeMap<>();
+        List<String> protectedAgain = new ArrayList<>();
         List<String> restarted = new ArrayList<>(), startedAgain = new ArrayList<>(), reinstalled = new ArrayList<>();
         int pids = 100;
 
@@ -65,7 +68,7 @@ public class InterruptedJobRecoveryTest {
         }
 
         @Override public long now() { return now; }
-        @Override public boolean pkgRunning() { return pkgRunning; }
+        @Override public boolean installing() { return installing; }
         @Override public Map<String, String> inventory() { return new TreeMap<>(inventory); }
         @Override public Map<String, Long> installTimes(Collection<String> names) {
             Map<String, Long> m = new LinkedHashMap<>();
@@ -89,6 +92,7 @@ public class InterruptedJobRecoveryTest {
             if (cannotStart.contains(s)) { running.put(s, false); return false; }
             if (!samePid.contains(s)) pid.put(s, ++pids);
             started.put(s, now);
+            if (slow.contains(s)) running.put(s, false);
             return true;
         }
         @Override public boolean start(String s) {
@@ -100,6 +104,13 @@ public class InterruptedJobRecoveryTest {
             return true;
         }
         @Override public boolean running(String s) { return running.getOrDefault(s, false); }
+        /** Up only once it is given its time: MySQL updating its data at its first start with a new version. */
+        java.util.Set<String> slow = new java.util.TreeSet<>(), starting = new java.util.TreeSet<>();
+        @Override public boolean cameUp(String s) {
+            if (slow.remove(s)) running.put(s, true);
+            return running(s);
+        }
+        @Override public boolean starting(String s) { return starting.contains(s); }
         @Override public List<String> checksumFailures(Collection<String> pkgs) {
             List<String> out = new ArrayList<>();
             for (String p : pkgs) if (broken.contains(p)) out.add(p);
@@ -109,8 +120,10 @@ public class InterruptedJobRecoveryTest {
             reinstalled.addAll(pkgs);
             if (reinstallError != null) return reinstallError;
             for (String p : pkgs) if (!stillBroken.contains(p)) broken.remove(p);
+            for (String p : pkgs) if (!inventory.containsKey(p) && catalogue.containsKey(p)) { inventory.put(p, catalogue.get(p)); installed.put(p, now); }
             return null;
         }
+        @Override public void protect(String pkg) { protectedAgain.add(pkg); }
     }
 
     static Path dir;
@@ -187,6 +200,25 @@ public class InterruptedJobRecoveryTest {
         check("on at the start, off now: start", InterruptedJobRecovery.decide(true, false, -1, 200) == InterruptedJobRecovery.Action.START);
         check("off at the start and now: nothing", InterruptedJobRecovery.decide(false, false, -1, 200) == null);
 
+        System.out.println("== 2c. The unprotected packages: of a job at work, or of one that was interrupted");
+        clean();
+        check("a job at work unprotects nginx-probe", PackageQueue.take("list-1", "guided update of nginx-probe") == null
+                && PackageQueue.writeState(List.of("nginx-probe")) == null);
+        check("  nobody is told that something was interrupted", PackageQueue.listAtWork() && !InterruptedJobNotice.status().has("stillUnprotected"));
+        PackageQueue.release("list-1");
+        check("  the job gone and its list still there: said", !PackageQueue.listAtWork()
+                && InterruptedJobNotice.status().getJSONArray("stillUnprotected").toList().equals(List.of("nginx-probe")));
+        Path record = PackageQueue.jobRecordPath();
+        JSONObject wrote = PackageQueue.jobRecord();
+        check("  the list's record says when its job began, to know its pid again after a restart",
+                Math.abs(wrote.optLong("startedEpoch") - System.currentTimeMillis() / 1000) < 600);
+        long init = 1;
+        Files.writeString(record, wrote.put("pid", init).toString());
+        check("  written by another panel still at work: not said", PackageQueue.listAtWork());
+        Files.writeString(record, wrote.put("startedEpoch", 1000).toString());
+        check("  its pid now another program's (the server restarted): said", !PackageQueue.listAtWork());
+        PackageQueue.clearState();
+
         System.out.println("== 3. The completion");
         clean();
         Fake f = upgradedNginx();
@@ -236,12 +268,77 @@ public class InterruptedJobRecoveryTest {
         check("a service on at the start and off now is started again", f.startedAgain.equals(List.of("php_fpm")) && r.optBoolean("ok"));
         check("kafka, off at the start, stays off", !f.startedAgain.contains("kafka") && !f.restarted.contains("kafka"));
 
+        System.out.println("\n== A service that takes a while to start ==");
+        // MySQL 8.4.11 -> 8.4.13 on the VM: "not running" for 24 seconds after the restart, while it updates its data.
+        int[] asked = {0};
+        check("up at the third look: it is up (asked 3 times)", PackageServices.waitUp(() -> ++asked[0] >= 3, () -> false, 5, 5, 50) && asked[0] == 3);
+        long t0 = System.currentTimeMillis();
+        check("down, with no sign of starting: no, after the short time", !PackageServices.waitUp(() -> false, () -> false, 1, 60, 100)
+                && System.currentTimeMillis() - t0 < 4000);
+        int[] looks = {0};
+        check("starting: waited for past the short time", PackageServices.waitUp(() -> ++looks[0] >= 4, () -> true, 0, 60, 50) && looks[0] == 4);
+        long t1 = System.currentTimeMillis();
+        check("starting for ever: no, after the long time", !PackageServices.waitUp(() -> false, () -> true, 0, 1, 100)
+                && System.currentTimeMillis() - t1 < 4000);
+        int[] single = {0};
+        check("only a look, for one that is down: asked once", !PackageServices.waitUp(() -> { single[0]++; return false; }, () -> false, 0, 60, 50) && single[0] == 1);
+        check("MySQL's programs are starting while they are young: one at work for longer is not waited for",
+                PackageServices.young("  700\n   12\n", 600) && !PackageServices.young("  700\n 86400\n", 600) && !PackageServices.young("", 600) && !PackageServices.young(null, 600));
+        java.util.function.Supplier<List<String>> wereServices = JobSnapshot.services;
+        java.util.function.Predicate<String> wasCameUp = JobSnapshot.cameUp;
+        List<String> waitedFor = new ArrayList<>();
+        JobSnapshot.services = () -> List.of();
+        JobSnapshot.cameUp = s -> { waitedFor.add(s); return true; };
+        check("a service that ran before and is not there now has fallen, one that did not run has not", JobSnapshot.fallen(new java.util.TreeMap<>(Map.of("nginx", true, "kafka", false))).equals(List.of("nginx"))
+                && waitedFor.isEmpty());
+        JobSnapshot.services = wereServices;
+        JobSnapshot.cameUp = wasCameUp;
+
+        System.out.println("\n== The completion, again ==");
+        clean();
+        f = upgradedNginx();
+        f.slow.add("nginx");
+        r = InterruptedJobRecovery.complete(f, trace("guid-12", before(), servicesBefore()));
+        check("a service that takes its time to start is waited for, not said stopped", r.optBoolean("ok") && f.restarted.contains("nginx"));
+
+        clean();
+        f = upgradedNginx();
+        f.running.put("php_fpm", false);
+        f.starting.add("php_fpm");
+        r = InterruptedJobRecovery.complete(f, trace("guid-13", before(), servicesBefore()));
+        check("a service whose program is at work already is not started a second time, and it is said",
+                f.startedAgain.isEmpty() && !r.optBoolean("ok") && r.getJSONArray("problems").toString().contains("php_fpm is not running"));
+
         clean();
         f = upgradedNginx();
         f.broken.add("nginx-probe");
         r = InterruptedJobRecovery.complete(f, trace("guid-7", before(), servicesBefore()));
         check("files that do not match are reinstalled, then checked again: ok",
                 f.reinstalled.equals(List.of("nginx-probe")) && r.optBoolean("ok") && InterruptedJobNotice.text(InterruptedJobNotice.notice()).contains("Reinstalled"));
+        clean();
+        f = upgradedNginx();
+        f.inventory.put("oldlib", "2.0");
+        f.installed.put("oldlib", 1_400_000L);
+        f.inventory.put("glib", "2.2");
+        f.installed.put("glib", 1_499_000L);
+        f.inventory.put("libz", "1.4");
+        f.installed.put("libz", 1_499_995L);
+        Map<String, String> four = new TreeMap<>(before());
+        four.putAll(Map.of("oldlib", "1.0", "glib", "2.1", "libz", "1.3"));
+        r = InterruptedJobRecovery.complete(f, trace("guid-21", four, servicesBefore()));
+        check("cut right after the last package's files: it, those of the last seconds and the one before are installed again, no other (" + f.reinstalled + ")",
+                f.reinstalled.equals(List.of("glib", "libz", "nginx-probe")) && r.optBoolean("ok"));
+        check("  and the notice says why", InterruptedJobNotice.text(InterruptedJobNotice.notice())
+                .contains("their installation may not have finished: glib libz nginx-probe.") && !InterruptedJobNotice.text(InterruptedJobNotice.notice()).contains("Reinstalled"));
+        clean();
+        f = upgradedNginx();
+        f.reinstallError = "pkg install -f exit 1";
+        r = InterruptedJobRecovery.complete(f, trace("guid-22", before(), servicesBefore()));
+        check("  it cannot be done: to do, with the command", !r.optBoolean("ok") && r.getJSONArray("problems").toString().contains("pkg install -f nginx-probe"));
+        check("the Java the panel runs on is left to its own update; nothing installed, nothing to do",
+                InterruptedJobRecovery.lastInstalled(Map.of("openjdk25", 900L, "libX11", 895L, "zip", 100L)).equals(List.of("libX11", "zip"))
+                        && InterruptedJobRecovery.lastInstalled(Map.of()).isEmpty());
+
         clean();
         f = upgradedNginx();
         f.broken.add("nginx-probe");
@@ -305,9 +402,9 @@ public class InterruptedJobRecoveryTest {
         check("the list of unlocked packages still on disk: it waits", InterruptedJobRecovery.completeIfInterrupted(f).isEmpty()
                 && Files.exists(PackageQueue.running()) && f.restarted.isEmpty());
         Files.delete(PackageQueue.list);
-        f.pkgRunning = true;
+        f.installing = true;
         check("pkg still working: it waits", InterruptedJobRecovery.completeIfInterrupted(f).isEmpty() && Files.exists(PackageQueue.running()));
-        f.pkgRunning = false;
+        f.installing = false;
         String done = InterruptedJobRecovery.completeIfInterrupted(f);
         check("then it completes, removes the trace and gives the turn back (" + done + ")",
                 done.contains("all verified") && !Files.exists(PackageQueue.running()) && PackageQueue.holder() == null
@@ -358,6 +455,42 @@ public class InterruptedJobRecoveryTest {
         check("ten interruptions nobody closed: the five newest kept (" + depth + ")", depth == InterruptedJobNotice.KEPT
                 && InterruptedJobNotice.notice().optString("turnId").equals("guid-29"));
         check("then closed", InterruptedJobNotice.dismiss().optBoolean("success") && InterruptedJobNotice.notice().isEmpty());
+
+        System.out.println("== A package missing in the middle ==");
+        clean();
+        Fake gone = new Fake();
+        gone.inventory.putAll(Map.of("php84", "8.4.28"));
+        gone.catalogue.putAll(Map.of("nginx", "1.30.9", "zip", "3.1", "newlib", "1.0"));
+        gone.servicesOf.put("nginx", List.of("nginx"));
+        gone.service("nginx", false, 0);
+        JSONObject caught = trace("all-40", Map.of("nginx", "1.30.5", "php84", "8.4.26", "oldlib", "1", "zip", "3.0"), Map.of("nginx", true))
+                .put("locked", new org.json.JSONArray().put("nginx").put("php84"));
+        PackageQueue.writeJson(PackageQueue.running(), caught);
+        PackageQueue.planInTrace("all-40", new JSONObject("{\"changes\":[{\"type\":\"upgrade\",\"name\":\"nginx\",\"to\":\"1.30.9\"},{\"type\":\"install\",\"name\":\"newlib\",\"to\":\"1.0\"},"
+                + "{\"type\":\"remove\",\"name\":\"oldlib\"}]}"));
+        PackageQueue.planInTrace("all-40", new JSONObject("{\"changes\":[{\"type\":\"reinstall\",\"name\":\"zip\",\"to\":\"3.1\"}]}"));
+        PackageQueue.planInTrace("another", new JSONObject("{\"changes\":[{\"type\":\"upgrade\",\"name\":\"php84\",\"to\":\"9\"}]}"));
+        JSONObject written = PackageQueue.runningRecord().optJSONObject("targets");
+        check("the trace holds what the plans of the job's steps install, not what they remove, and no other job's: " + written,
+                written != null && written.keySet().equals(java.util.Set.of("nginx", "newlib", "zip")));
+        InterruptedJobRecovery.completeIfInterrupted(gone);
+        check("taken away by pkg and not back yet: installed again; one the plan removed stays removed, a new one waits for its step (" + gone.reinstalled + ")",
+                gone.reinstalled.equals(List.of("nginx", "zip")));
+        check("  the one that was protected is protected again, the other is not", gone.protectedAgain.equals(List.of("nginx")));
+        check("  its service starts again, and the notice says it", gone.startedAgain.contains("nginx")
+                && InterruptedJobNotice.completed(InterruptedJobNotice.notice())
+                && InterruptedJobNotice.text(InterruptedJobNotice.notice()).contains("installed again: nginx zip."));
+        clean();
+        gone = new Fake();
+        gone.inventory.put("php84", "8.4.28");
+        gone.reinstallError = "pkg install -f exit 1";
+        PackageQueue.writeJson(PackageQueue.running(), trace("all-41", Map.of("nginx", "1.30.5", "php84", "8.4.26"), Map.of())
+                .put("targets", new JSONObject().put("nginx", "1.30.9")));
+        InterruptedJobRecovery.completeIfInterrupted(gone);
+        check("it cannot be installed again: to do, with its name and the command", !InterruptedJobNotice.completed(InterruptedJobNotice.notice())
+                && InterruptedJobNotice.text(InterruptedJobNotice.notice()).contains("pkg install nginx"));
+        check("pkg does not answer (no inventory at all): nothing is taken for missing", InterruptedJobRecovery.missing(new JSONObject()
+                .put("targets", new JSONObject().put("nginx", "1")).put("inventory", new JSONObject().put("nginx", "1")), Map.of()).isEmpty());
 
         clean();
         Files.deleteIfExists(PackageQueue.turnLock);

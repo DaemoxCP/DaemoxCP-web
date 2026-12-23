@@ -87,6 +87,7 @@ final class WorkPartMain {
                 // What root needs from the Internet (stage 7): fetched here, checked again by root before it is used.
                 java.util.Map.entry("cloudflare_lists", a -> org.daemoxcp.web.system.TrustedProxy.downloadOfficial()),
                 java.util.Map.entry("release_check", org.daemoxcp.web.system.ReleaseCheck::checkFor),
+                java.util.Map.entry(org.daemoxcp.web.system.FreebsdSupport.CALL, org.daemoxcp.web.system.FreebsdSupport::readFor),
                 // The panel's update (ONE-CLICK-UPDATE.md, decision 1): the release's four files into the hand-off folder,
                 // which root's update program copies and checks; root never downloads them itself.
                 java.util.Map.entry(org.daemoxcp.web.system.ReleaseDownload.CALL, org.daemoxcp.web.system.ReleaseDownload::downloadFor),

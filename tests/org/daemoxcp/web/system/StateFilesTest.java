@@ -291,8 +291,8 @@ public class StateFilesTest {
         String ranges = Files.readString(src.resolve("CloudflareRanges.java"));
         String atomic = Files.readString(src.resolve("AtomicReplace.java"));
         check("the jump's state through StateFiles, never written in place",
-                jump.contains("StateFiles.write(java.nio.file.Path.of(VERSION_JUMP_STATE), st, \"rw-------\");")
-                        && jump.contains("StateFiles.read(java.nio.file.Path.of(VERSION_JUMP_STATE))") && !jump.contains("Files.writeString("));
+                jump.contains("StateFiles.write(jumpState, st, \"rw-------\");")
+                        && jump.contains("StateFiles.read(jumpState)") && !jump.contains("Files.writeString("));
         check("  no Italian in its log (until 18/12/2026 \"(rieseguo)\")", !jump.contains("rieseguo"));
         check("the rc.d script whole", rc.contains("AtomicReplace.text(Paths.get(SCRIPT_PATH), text, \"rwxr-xr-x\");")
                 && !rc.contains("Files.writeString(Paths.get(SCRIPT_PATH)"));
