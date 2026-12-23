@@ -921,14 +921,12 @@ prints its log line, in English, with the copy of the previous `pf.conf`.
 
 ## Support the project
 
-DaemoxCP Web is free software, with no ads and no paid tier. Donations pay for the FreeBSD test machines it is
-built and tested on, and for the time to keep it careful.
+I accept donations, through these links:
 
 - [Buy me a coffee](https://buymeacoffee.com/pietrogdamico)
 - [PayPal](https://www.paypal.com/paypalme/pietrogdamico28)
 
-Either way, a star helps the next person trust it. **Bugs and requests** go in this repository's
-[Issues](../../issues).
+**Bugs and requests** go in this repository's [Issues](../../issues).
 
 ---
 

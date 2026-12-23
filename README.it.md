@@ -952,14 +952,12 @@ stampa anche la sua riga di registro, in inglese, con la copia del `pf.conf` di 
 
 ## Sostieni il progetto
 
-DaemoxCP Web è software libero, senza pubblicità e senza versioni a pagamento. Le donazioni pagano
-le macchine FreeBSD di prova su cui viene sviluppato e provato, e il tempo per tenerlo curato.
+Accetto donazioni, da questi link:
 
 - [Offrimi un caffè](https://buymeacoffee.com/pietrogdamico)
 - [PayPal](https://www.paypal.com/paypalme/pietrogdamico28)
 
-In ogni caso, una stella aiuta chi arriva dopo a fidarsi. **Bug e richieste** vanno nelle
-[Issues](../../issues) di questo repository.
+**Bug e richieste** vanno nelle [Issues](../../issues) di questo repository.
 
 ---
 
