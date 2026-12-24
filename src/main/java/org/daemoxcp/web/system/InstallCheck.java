@@ -78,6 +78,8 @@ public final class InstallCheck {
         boolean pf;
         boolean onlyFromCloudflare, everyoneByChoice;
         boolean nginx, nginxRuns, php, phpRuns, mysql, mysqlRuns;
+        /** Which PHP the sites run on: the jails' (as every installation makes it), the server's own, or both. */
+        boolean phpInJails = true, phpOnServer, phpOnServerRuns;
         /** MySQL not installed (its installation did not finish) and one set aside: what to write to put it back; or empty. */
         String mysqlAside = "";
         Boolean guarded;
@@ -166,7 +168,8 @@ public final class InstallCheck {
 
     private static void services(Facts f, List<Item> out) {
         out.add(service(f, "nginx", f.nginx, f.nginxRuns));
-        if (f.nginx) out.add(service(f, "php", f.php, f.phpRuns));
+        if (f.nginx && (f.phpInJails || !f.php)) out.add(service(f, "php", f.php, f.phpRuns));
+        if (f.nginx && f.php && f.phpOnServer) out.add(service(f, "phpOnServer", true, f.phpOnServerRuns));
         if (!f.mysql && !f.mysqlAside.isEmpty()) out.add(look("mysqlAside", Map.of("command", f.mysqlAside)));
         else out.add(service(f, "mysql", f.mysql, f.mysqlRuns));
         if (f.nginx && f.guarded != null) out.add(f.guarded ? ok("fail2ban", Map.of()) : look("fail2ban", Map.of()));
@@ -209,7 +212,7 @@ public final class InstallCheck {
             Map.entry("certificateNone", "certificate"), Map.entry("certificateOwn", "certificate"),
             Map.entry("portOff", "port"), Map.entry("portTaken", "port"), Map.entry("procAtBoot", "proc"),
             Map.entry("pfOff", "pf"), Map.entry("pfEveryone", "pf"), Map.entry("pfNotYet", "pf"),
-            Map.entry("nginxNone", "nginx"), Map.entry("phpNone", "php"), Map.entry("mysqlNone", "mysql"), Map.entry("mysqlAside", "mysql"),
+            Map.entry("nginxNone", "nginx"), Map.entry("phpNone", "php"), Map.entry("phpOnServer", "php"), Map.entry("mysqlNone", "mysql"), Map.entry("mysqlAside", "mysql"),
             Map.entry("signInEmail", "signIn"), Map.entry("signInNone", "signIn"),
             Map.entry("bootNone", "boot"), Map.entry("bootOff", "boot"), Map.entry("bootOthers", "boot"));
 
@@ -386,6 +389,9 @@ public final class InstallCheck {
         if (f.nginx) f.nginxRuns = run(20, "/usr/sbin/service", "nginx", "onestatus").success();
         if (f.php) {
             List<String> versions = PhpJails.present();
+            f.phpOnServer = phpOnServer(!PhpJails.hostVersion().isEmpty(), SitesToJails.moved(), versions.isEmpty(), SitesToJails.onHost());
+            f.phpInJails = !versions.isEmpty() || !f.phpOnServer;
+            if (f.phpOnServer) f.phpOnServerRuns = run(20, "/usr/sbin/service", "php_fpm", "onestatus").success();
             f.phpRuns = !versions.isEmpty() && versions.stream().allMatch(v -> PhpJails.running(v) && !PhpJails.withoutPhp(v));
         }
         if (f.mysql) f.mysqlRuns = run(20, "/usr/sbin/service", "mysql-server", "onestatus").success();
@@ -400,10 +406,21 @@ public final class InstallCheck {
             f.guarded = guard.optBoolean("success") ? guard.optBoolean("protected") : null;
         }
         if (f.nginx) atBoot(f, "nginx", "nginx", f.nginxRuns, AtBoot.missing("nginx"));
-        if (f.php) atBoot(f, "php", "PHP", f.phpRuns, PhpJails.missingAtBoot());
+        if (f.php && f.phpInJails) atBoot(f, "php", "PHP", f.phpRuns, PhpJails.missingAtBoot());
+        if (f.php && f.phpOnServer) atBoot(f, "phpOnServer", "PHP-FPM", f.phpOnServerRuns, AtBoot.missing("php_fpm"));
         if (f.mysql) atBoot(f, "mysql", "MySQL", f.mysqlRuns, AtBoot.missing("mysql-server"));
         if (f.pf) atBoot(f, "pf", "pf", true, AtBoot.missing("pf"));
         if (Boolean.TRUE.equals(f.guarded)) atBoot(f, "fail2ban", "fail2ban", true, AtBoot.missing("fail2ban"));
+    }
+
+    /**
+     * Whether the sites run on the server's own PHP: a server that comes from FreeBSD Web Panel, until its sites are moved
+     * into the jails. Until 24/12/2026 the check knew the jails only, and said of such a server, with every site
+     * answering, that PHP was not running. {@code sitesOnIt} is null when the sites' folder could not be read: then it is
+     * looked at, never taken for "none". Pure.
+     */
+    static boolean phpOnServer(boolean installed, boolean moved, boolean noJails, List<String> sitesOnIt) {
+        return installed && !moved && (noJails || sitesOnIt == null || !sitesOnIt.isEmpty());
     }
 
     private static void atBoot(Facts f, String id, String name, boolean runs, String missing) {

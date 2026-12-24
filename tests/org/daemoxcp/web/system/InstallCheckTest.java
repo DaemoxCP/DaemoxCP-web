@@ -99,6 +99,10 @@ public class InstallCheckTest {
         mistake("nginx WRONG", f -> f.nginxRuns = false);
         mistake("phpNone LOOK", f -> f.php = false);
         mistake("php WRONG", f -> f.phpRuns = false);
+        // PHP on the server itself (a server that comes from FreeBSD Web Panel): its own words, and the jails' never.
+        mistake("phpOnServer WRONG", f -> { f.phpInJails = f.phpRuns = false; f.phpOnServer = true; });
+        mistake("phpOnServer WRONG|with the jails", f -> f.phpOnServer = true);
+        mistake("php WRONG|with the server's own", f -> { f.phpRuns = false; f.phpOnServer = f.phpOnServerRuns = true; });
         mistake("mysqlNone LOOK", f -> f.mysql = false);
         mistake("mysql WRONG", f -> f.mysqlRuns = false);
         mistake("fail2ban LOOK", f -> f.guarded = false);
@@ -120,12 +124,26 @@ public class InstallCheckTest {
                 && AtBoot.first("").isEmpty());
         String fix = with(f -> { f.mysqlRuns = false; f.offAndNotEnabled.put("mysql", "mysql_enable=YES"); }).stream().filter(i -> i.id().equals("mysql")).findFirst().orElseThrow().fix();
         check("  so in the line to write (" + fix + ")", fix.contains("sysrc mysql_enable=YES && service mysql-server start"));
+        fix = with(f -> { f.phpInJails = false; f.phpOnServer = true; f.offAndNotEnabled.put("phpOnServer", "php_fpm_enable=YES"); }).stream()
+                .filter(i -> i.id().equals("phpOnServer")).findFirst().orElseThrow().fix();
+        check("  and for PHP on the server itself (" + fix + ")", fix.contains("sysrc php_fpm_enable=YES && service php_fpm start"));
+        System.out.println("== Which PHP the sites run on ==");
+        check("the server's own: installed, not left behind by the move, and with a site on it or no jail", InstallCheck.phpOnServer(true, false, true, List.of())
+                && InstallCheck.phpOnServer(true, false, false, List.of("shop.example.org")) && InstallCheck.phpOnServer(true, false, true, List.of("shop.example.org")));
+        check("the sites' folder not read: looked at, never \"no site\"", InstallCheck.phpOnServer(true, false, false, null));
+        check("not the server's own: not installed, or every site in the jails", !InstallCheck.phpOnServer(false, false, true, List.of())
+                && !InstallCheck.phpOnServer(true, true, false, List.of()) && !InstallCheck.phpOnServer(true, false, false, List.of()));
         check("nothing known: nothing said", AtBoot.missingIn("nginx does not exist in /etc/rc.d\n") == null && AtBoot.missingIn(null) == null);
         for (String lang : new String[]{"en", "it"}) {
             I18n.setCurrent(lang);
             System.out.println("== " + lang + ": everything done as it should be ==");
             List<InstallCheck.Item> all = InstallCheck.judge(good());
             check("nothing to fix, nothing to look at " + notGood(all), notGood(all).isEmpty());
+            List<InstallCheck.Item> onServer = with(f -> { f.phpInJails = f.phpRuns = false; f.phpOnServer = f.phpOnServerRuns = true; });
+            InstallCheck.Item php = onServer.stream().filter(i -> i.id().equals("phpOnServer")).findFirst().orElseThrow();
+            check("  PHP on the server itself, and no jail: in order, no word of a jail (" + php.title() + ": " + php.text() + ")", notGood(onServer).isEmpty()
+                    && onServer.stream().noneMatch(i -> i.id().equals("php")) && php.title().equals("PHP") && !php.text().contains("jail"));
+            check("  PHP in both: one line for each", with(f -> f.phpOnServer = f.phpOnServerRuns = true).stream().filter(i -> i.title().equals("PHP")).count() == 2);
             check("  said so (" + InstallCheck.summary(all) + ")", InstallCheck.summary(all).equals(I18n.tr("server.installCheck.allGood")));
             check("  what is in order asks for nothing" , all.stream().allMatch(i -> i.id().equals("outside") || i.fix().isEmpty()));
             check("  in the README's order (" + all.stream().map(InstallCheck.Item::id).toList() + ")", all.stream().map(InstallCheck.Item::id).toList()
