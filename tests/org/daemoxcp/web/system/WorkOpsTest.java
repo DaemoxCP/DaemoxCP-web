@@ -219,10 +219,11 @@ public class WorkOpsTest {
         // SITES-OUT-OF-ROOT.md stage 6d: the file manager's page in the work part.
         WorkOps.Op filesRead = WorkOps.OPS.get("site_files_read"), filesChange = WorkOps.OPS.get("site_files_change");
         check("  a site's files: listed and read for any of the file manager's requests; a change only for the action root read, one of"
-                        + " the five; none after its request",
+                        + " the page's changes; none after its request",
                 filesRead.routes().equals(Set.of("/files_api")) && !filesRead.changing() && filesRead.actions() == null
                         && filesChange.routes().equals(Set.of("/files_api")) && filesChange.changing()
-                        && filesChange.actions().equals(Set.of("save", "mkdir", "newfile", "rename", "delete"))
+                        && filesChange.actions().equals(Set.of("save", "mkdir", "newfile", "rename", "delete", "chmod", "move", "copy",
+                                "extract", "upload", "upload_stop"))
                         && !filesRead.afterRequest() && !filesChange.afterRequest());
         // Every operation of the sites that changes something runs once per request: its own name given to Context.once,
         // first thing (a work part taken over, with one request in flight, changes one thing, never every site).

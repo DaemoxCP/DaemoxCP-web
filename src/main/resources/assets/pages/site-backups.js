@@ -86,12 +86,16 @@ let csrfToken = document.getElementById('csrf_token').value;
         resultDiv.style.display = 'none';
 
         try {
-            const r = await fetch('/api/website_backups/create', {
+            let data = await panelAnswer(fetch('/api/website_backups/create', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
                 body: JSON.stringify({ domain: domain })
-            });
-            const data = await r.json();
+            }));
+            // A large site: the panel goes on by itself, and the page asks how it goes.
+            if (data.running) {
+                document.getElementById('progressLabel').textContent = t('common.stillWorking');
+                data = await panelFollow(() => fetch('/api/website_backups/list?' + new URLSearchParams({ site: domain, job: data.running })));
+            }
 
             resultDiv.style.display = 'block';
             if (data.success) {
@@ -110,6 +114,7 @@ let csrfToken = document.getElementById('csrf_token').value;
         btn.disabled = false;
         btn.innerHTML = '<i class="fas fa-archive me-1" aria-hidden="true"></i>' + t('backups.createZip');
         progressContainer.classList.remove('active');
+        document.getElementById('progressLabel').textContent = t('backups.creating');
     }
 
     // A backup taken: first only whether it can be (the panel asks who you are there, when the server wants it), then

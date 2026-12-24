@@ -147,7 +147,7 @@ public class AuthRoutesTest {
         FakeExchange host = request("/api/login/code/request", new JSONObject().put("email", "admin@example.org").put("csrf_token", token()));
         host.requestHeaders.set("Host", "evil.example.net");
         FakeExchange.run(req, host);
-        check("another Host: closed with no answer", host.closed && host.status == -1);
+        check("another Host: 421 and one sentence", host.misdirected());
         for (String bad : new String[] { "admin", "admin@example", "àdmin@example.org", "admin@exa mple.org", "a".repeat(250) + "@example.org",
                 " admin@example.org", "admin@example.org " }) {
             FakeExchange r = post(req, "/api/login/code/request", new JSONObject().put("email", bad).put("csrf_token", token()));

@@ -8,13 +8,15 @@
 {{LAYOUT:admins}}
 <main id="main" tabindex="-1" class="content container mt-4">
     <div class="content-container">
-        <div class="d-flex justify-content-between align-items-center mb-2">
-            <h1 class="h2 mb-0"><i class="fas fa-users-gear me-2" aria-hidden="true"></i>{{t:nav.admins}}</h1>
-            <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addAdminModal">
+        <div class="page-head">
+            {{TITLE}}
+            <div class="page-actions">
+                <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addAdminModal">
                 <i class="fas fa-user-plus me-1" aria-hidden="true"></i>{{t:adminsPage.new}}
             </button>
+            </div>
         </div>
-        <p class="text-muted">{{t:adminsPage.intro}}</p>
+        <p class="page-lead">{{t:adminsPage.intro}}</p>
         <div id="admMsg" role="status" aria-live="polite"></div>
 
         <div class="card mb-4">
@@ -23,7 +25,7 @@
                 <div class="table-responsive">
                     <table class="table table-hover align-middle table-cards mb-0">
                         <caption class="visually-hidden">{{t:adminsPage.list}}</caption>
-                        <thead>
+                        <thead class="table-light">
                             <tr>
                                 <th scope="col">{{t:adminsPage.username}}</th>
                                 <th scope="col">{{t:adminsPage.role}}</th>

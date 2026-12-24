@@ -155,9 +155,10 @@ public class MysqlTlsConfTest {
                 + mode(old) + ", which mysql cannot read", mode(backup).equals("rw-------") && mode(old).equals("rw-------") && asMysql(old).isEmpty());
         Object inode = Files.readAttributes(live, java.nio.file.attribute.BasicFileAttributes.class).fileKey();
         String said = org.daemoxcp.web.handlers.mysql.MysqlConfigApi.restoreMyCnf(backup, live);
-        check("my.cnf restored from a backup: " + mode(live) + ", the backup's text, in place, read by mysql, nothing said (" + said + ")",
+        check("my.cnf restored from a backup: " + mode(live) + ", the backup's text, in one move (another file by the same name, nothing left beside it), read by mysql, nothing said (" + said + ")",
                 mode(live).equals("rw-r--r--") && Files.readString(live).equals("[mysqld]\nport = 3306\n")
-                && inode.equals(Files.readAttributes(live, java.nio.file.attribute.BasicFileAttributes.class).fileKey())
+                && !inode.equals(Files.readAttributes(live, java.nio.file.attribute.BasicFileAttributes.class).fileKey())
+                && java.util.Set.of(live.getParent().toFile().list()).equals(java.util.Set.of("my.cnf", "my.cnf.20261205_090000.bak", "old.cnf"))
                 && asMysql(live).contains("port = 3306") && said == null);
         Files.setPosixFilePermissions(live, PosixFilePermissions.fromString("rw-------"));
         said = org.daemoxcp.web.handlers.mysql.MysqlConfigApi.restoreMyCnf(backup, live);
@@ -220,8 +221,8 @@ public class MysqlTlsConfTest {
                 && !configure.contains("mkdirs()"));
         String settings = Files.readString(Path.of("src/main/java/org/daemoxcp/web/handlers/mysql/MysqlConfigApi.java"));
         long direct = settings.lines().filter(l -> l.contains("Files.writeString(") || l.contains("Files.write(")).count();
-        check("the MySQL settings page writes my.cnf only through writeMyCnf (" + direct + " Files.write: writeMyCnf's own)",
-                direct == 1 && settings.contains("public static void writeMyCnf(Path file, String content)"));
+        check("the MySQL settings page writes my.cnf only through writeMyCnf, and that in one move (" + direct + " Files.write)",
+                direct == 0 && settings.contains("AtomicReplace.bytesKeepingRights(real, content,") && settings.contains("public static void writeMyCnf(Path file, String content)"));
         int restore = settings.indexOf("private void restoreBackup(");
         String restoreBody = settings.substring(restore, settings.indexOf("\n    }\n", restore));
         check("  a backup restored through restoreMyCnf, never copied over my.cnf",

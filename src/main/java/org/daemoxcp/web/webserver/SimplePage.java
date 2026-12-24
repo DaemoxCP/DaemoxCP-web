@@ -28,7 +28,7 @@ public class SimplePage implements HttpHandler {
     public void handle(HttpExchange exchange) throws IOException {
         Responses.addSecurityHeaders(exchange);
         try {
-            if (!HostCheck.check_host(exchange)) { exchange.close(); return; }
+            if (!HostCheck.check_host(exchange)) { HostCheck.refuse(exchange); return; }
             // In the web part, as the root part says (SessionView, stage 6); its expiry moves on there.
             SessionView.Info session = SessionView.of(exchange);
             if (session == null) {

@@ -248,7 +248,7 @@ public final class Access {
         if (access.kind == Kind.PUBLIC) return handler;
         return exchange -> {
             if (!HostCheck.check_host(exchange)) {
-                exchange.close();
+                HostCheck.refuse(exchange);
                 return;
             }
             // The session as the root part keeps it (SessionView, stage 6): one whose administrator is gone is closed there.

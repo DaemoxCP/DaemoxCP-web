@@ -117,7 +117,7 @@ async function openTab(page, id) {
     await page.waitForFunction(() => document.getElementById('fpmMemory').textContent !== '-');
     const memory = await page.$eval('#fpmMemory', e => [e.textContent, e.className]);
     check('the memory as a figure, never as a warning (' + memory.join(' | ') + ')', memory[0] === '120.5 MB' && !/warning|danger/.test(memory[1]));
-    check('the page title', (await page.title()) === EN['php.title']);
+    check('the page title', (await page.title()) === EN['nav.php'] + ' - ' + EN['brand.name']);
     await page.waitForSelector('#extensionsList table', { state: 'attached' });
     const head = await page.$$eval('#extensionsList thead th', t => t.map(x => x.textContent));
     check('extensions: ' + head.join(', '), head.slice(0, 4).join('|') === extensionHeader(EN));

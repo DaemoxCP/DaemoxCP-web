@@ -218,6 +218,27 @@ public class SSLWebServer {
      * (decision 3 (a) of ROOT-REDUCTION.md). Public for WorkPartTest.
      */
     public static HttpHandler toWorkPart(String route, Access access) {
+        HttpHandler there = passToWorkPart(route, access);
+        if (!OWN_PACE.contains(route)) return there;
+        return exchange -> {
+            try {
+                outsideTheLock(() -> { there.handle(exchange); return null; });
+            } catch (IOException | RuntimeException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IOException(e);
+            }
+        };
+    }
+
+    /**
+     * The work routes whose handlers share nothing with the others: the file manager, where each operation is a program of
+     * its own and FileJobs keeps those of a site in line. Until 23/12/2026 the whole panel waited behind a folder being
+     * copied, or a large file being downloaded on a slow connection.
+     */
+    private static final java.util.Set<String> OWN_PACE = java.util.Set.of("/files_api");
+
+    private static HttpHandler passToWorkPart(String route, Access access) {
         return exchange -> {
             String why = org.daemoxcp.web.system.WorkPart.notAvailableReason();
             if (why == null) {
@@ -400,7 +421,7 @@ public class SSLWebServer {
     private static void forward(HttpExchange exchange, String route, Access access) throws IOException {
         // Closed by answered (forwarding), after the answer of a failure too: closed here first, a failure had none.
         if (!HostCheck.check_host(exchange)) {
-            exchange.close();
+            HostCheck.refuse(exchange);
             return;
         }
         boolean open = access.kind() == Access.Kind.PUBLIC;
@@ -699,6 +720,17 @@ public class SSLWebServer {
             return work.call();
         } finally {
             for (int i = 0; i < holds; i++) HANDLERS.lock();
+        }
+    }
+
+    /** {@link #outsideTheLock} for work that throws nothing. */
+    public static <T> T unlocked(java.util.function.Supplier<T> work) {
+        try {
+            return outsideTheLock(work::get);
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
         }
     }
 

@@ -122,7 +122,7 @@ public final class AuthHandlers {
     // ===================== Before login =====================
 
     /**
-     * A handler before login: the Host (another one: no answer), POST only (405 with Allow), the one-time CSRF token in
+     * A handler before login: the Host (another one: 421), POST only (405 with Allow), the one-time CSRF token in
      * the X-CSRF-Token header before the body, the body up to MAX_BODY. Every answer after the method carries the next
      * token: the one sent is used up, even by a refusal.
      */
@@ -131,7 +131,7 @@ public final class AuthHandlers {
         public final void handle(HttpExchange ex) throws IOException {
             Responses.addSecurityHeaders(ex);
             try {
-                if (!HostCheck.check_host(ex)) { ex.close(); return; }
+                if (!HostCheck.check_host(ex)) { HostCheck.refuse(ex); return; }
                 if (!ExchangeHelpers.only(ex, "POST")) return;
                 if (!Login.validatePreLoginCsrfToken(ex.getRequestHeaders().getFirst("X-CSRF-Token"))) {
                     org.daemoxcp.web.system.AuthLog.csrfFailure(RequestOrigin.getRealIpAddress(ex));

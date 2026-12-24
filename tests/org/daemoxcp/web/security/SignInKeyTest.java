@@ -135,7 +135,7 @@ public class SignInKeyTest {
         check("  the SMTP password from the secrets file, never in the values", "Smtp-Pw-9".equals(WebConfig.smtp().password) && !c.toString().contains("Smtp-Pw-9"));
         check("  no secret among the values: only the keys the web part needs",
                 c.keySet().equals(java.util.Set.of("cookie_name", "panel_host", "panel_port", "origin_certificate", "certificate", "legacy_username",
-                        "installed", "smtp"))
+                        "passkey_names", "installed", "smtp"))
                         && !c.toString().contains("PRIVATE KEY") && !c.toString().contains("mysql_root") && !c.toString().contains("password"));
         check("  the installed services: only names of the menu's services (" + c.optJSONArray("installed") + ")",
                 c.getJSONArray("installed").toList().stream().allMatch(name -> java.util.List.of("nginx", "php", "mysql", "kafka").contains(name)));

@@ -2,19 +2,20 @@
 <html lang="{{lang}}">
 <head>
 {{HEAD:php-config}}
-    <title>{{t:php.title}}</title>
-<link rel="stylesheet" href="/cm/lib/codemirror.css">
-<link rel="stylesheet" href="/cm/theme/dracula.css">
+    <title>{{t:nav.php}} - {{t:brand.name}}</title>
 </head>
 <body>
 {{LAYOUT:php}}
-<main id="main" tabindex="-1" class="content container-fluid mt-4 px-4">
+<main id="main" tabindex="-1" class="content container mt-4">
     <div class="content-container">
-        <h1 class="h2 mb-4"><i class="fas fa-code me-2" aria-hidden="true"></i>{{t:php.heading}}</h1>
+        <div class="page-head">
+            {{TITLE}}
+        </div>
+        <p class="page-lead">{{t:php.lead}}</p>
 
         <!-- PHP Info Card -->
-        <div class="card mb-4 php-info-card">
-            <div class="card-header bg-dark text-white"><h2 class="card-heading"><i class="fas fa-info-circle me-2" aria-hidden="true"></i>{{t:php.status}}</h2></div>
+        <div class="card mb-4">
+            <div class="card-header"><h2 class="card-heading"><i class="fas fa-info-circle me-2" aria-hidden="true"></i>{{t:php.status}}</h2></div>
             <div class="card-body">
                 <!-- Which PHP the page's controls act on: the server's, or a version's jail (PHP-JAILS.md stage 4) -->
                 <div class="row g-2 align-items-center mb-3" id="phpTargetBox" hidden>
@@ -28,8 +29,8 @@
                     <div class="col-md-2"><strong>{{t:php.processes}}</strong> <span id="fpmProcessCount" class="badge bg-info">-</span></div>
                     <div class="col-md-2"><strong>{{t:php.memory}}</strong> <span id="fpmMemory" class="badge bg-info">-</span></div>
                     <div class="col-md-4 text-end">
-                        <button type="button" class="btn btn-sm btn-outline-primary me-1" id="btnReloadPhp" title="{{t:php.reloadTitle}}"><i class="fas fa-redo me-1" aria-hidden="true"></i>{{t:php.reload}}</button>
-                        <button type="button" class="btn btn-sm btn-primary" id="btnRestartPhp"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:php.restart}}</button>
+                        <button type="button" class="btn btn-sm btn-outline-primary me-1" id="btnReloadPhp" title="{{t:php.reloadTitle}}"><i class="fas fa-sync-alt me-1" aria-hidden="true"></i>{{t:php.reload}}</button>
+                        <button type="button" class="btn btn-sm btn-warning" id="btnRestartPhp"><i class="fas fa-redo me-1" aria-hidden="true"></i>{{t:php.restart}}</button>
                     </div>
                 </div>
             </div>
@@ -38,8 +39,8 @@
         <!-- The versions a site may choose, each in a jail of its own (PHP-JAILS.md) -->
         <div class="card mb-4" id="phpVersionsCard">
             <div class="card-header d-flex justify-content-between align-items-center">
-                <h2 class="h6 mb-0"><i class="fas fa-layer-group me-2" aria-hidden="true"></i>{{t:php.versions.title}}</h2>
-                <button type="button" class="btn btn-sm btn-outline-secondary" data-action="loadVersions"><i class="fas fa-redo me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
+                <h2 class="card-heading"><i class="fas fa-layer-group me-2" aria-hidden="true"></i>{{t:php.versions.title}}</h2>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-action="loadVersions"><i class="fas fa-sync-alt me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
             </div>
             <div class="card-body">
                 <p class="text-muted small mb-2">{{t:php.versions.hint}}</p>
@@ -106,8 +107,8 @@
                 <!-- OPcache Row -->
                 <div class="row mt-3">
                     <div class="col-md-6">
-                        <div class="card param-card mb-3 param-ok">
-                            <div class="card-header bg-success text-white"><h2 class="card-heading"><i class="fas fa-bolt me-2" aria-hidden="true"></i>{{t:php.opcachePerformance}}</h2></div>
+                        <div class="card param-card mb-3">
+                            <div class="card-header"><h2 class="card-heading"><i class="fas fa-bolt me-2" aria-hidden="true"></i>{{t:php.opcachePerformance}}</h2></div>
                             <div class="card-body">
                                 <div class="row">
                                     <div class="col-md-6">
@@ -145,8 +146,8 @@
                         </div>
                     </div>
                     <div class="col-md-6">
-                        <div class="card param-card mb-3 param-warn">
-                            <div class="card-header bg-warning text-dark"><h2 class="card-heading"><i class="fas fa-server me-2" aria-hidden="true"></i>{{t:php.opcacheProduction}}</h2></div>
+                        <div class="card param-card mb-3">
+                            <div class="card-header"><h2 class="card-heading"><i class="fas fa-server me-2" aria-hidden="true"></i>{{t:php.opcacheProduction}}</h2></div>
                             <div class="card-body">
                                 <div class="row">
                                     <div class="col-md-6">
@@ -186,7 +187,7 @@
                     </div>
                 </div>
                 <div class="d-flex justify-content-end mt-3">
-                    <button class="btn btn-success" id="btnSaveQuick"><i class="fas fa-save me-1" aria-hidden="true"></i>{{t:php.saveQuick}}</button>
+                    <button class="btn btn-primary" id="btnSaveQuick"><i class="fas fa-save me-1" aria-hidden="true"></i>{{t:php.saveQuick}}</button>
                 </div>
             </div>
 
@@ -196,8 +197,8 @@
                     <div><strong id="phpIniTitle"><i class="fas fa-file-code me-2" aria-hidden="true"></i>/usr/local/etc/php.ini</strong></div>
                     <div>
                         <button class="btn btn-sm btn-outline-secondary me-1" id="btnValidateIni"><i class="fas fa-check me-1" aria-hidden="true"></i>{{t:mysqlConf.validate}}</button>
-                        <button class="btn btn-sm btn-outline-warning me-1" id="btnSecurityCheckIni"><i class="fas fa-shield-alt me-1" aria-hidden="true"></i>{{t:php.securityCheckButton}}</button>
-                        <button class="btn btn-sm btn-success" id="btnSaveIni"><i class="fas fa-save me-1" aria-hidden="true"></i>{{t:mysqlConf.saveRestart}}</button>
+                        <button class="btn btn-sm btn-outline-primary me-1" id="btnSecurityCheckIni"><i class="fas fa-shield-alt me-1" aria-hidden="true"></i>{{t:php.securityCheckButton}}</button>
+                        <button class="btn btn-sm btn-primary" id="btnSaveIni"><i class="fas fa-save me-1" aria-hidden="true"></i>{{t:mysqlConf.saveRestart}}</button>
                     </div>
                 </div>
                 <textarea id="phpIniEditor" aria-labelledby="phpIniTitle"></textarea>
@@ -209,7 +210,7 @@
                 <div class="editor-toolbar d-flex justify-content-between align-items-center">
                     <div><strong id="wwwConfTitle"><i class="fas fa-cogs me-2" aria-hidden="true"></i>/usr/local/etc/php-fpm.d/www.conf</strong></div>
                     <div>
-                        <button class="btn btn-sm btn-success" id="btnSaveWwwConf"><i class="fas fa-save me-1" aria-hidden="true"></i>{{t:mysqlConf.saveRestart}}</button>
+                        <button class="btn btn-sm btn-primary" id="btnSaveWwwConf"><i class="fas fa-save me-1" aria-hidden="true"></i>{{t:mysqlConf.saveRestart}}</button>
                     </div>
                 </div>
                 <textarea id="wwwConfEditor" aria-labelledby="wwwConfTitle"></textarea>
@@ -223,9 +224,9 @@
                 <div class="row mb-4">
                     <div class="col-12">
                         <div class="d-flex justify-content-between align-items-center mb-3">
-                            <h2 class="h4"><i class="fas fa-bolt me-2" aria-hidden="true"></i>{{t:php.opcacheStatus}}</h2>
+                            <h2 class="section-title"><i class="fas fa-bolt me-2" aria-hidden="true"></i>{{t:php.opcacheStatus}}</h2>
                             <div>
-                                <button class="btn btn-outline-primary me-2" id="btnRefreshOpcache"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
+                                <button class="btn btn-outline-secondary me-2" id="btnRefreshOpcache"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
                                 <button class="btn btn-warning" id="btnResetOpcache"><i class="fas fa-trash me-1" aria-hidden="true"></i>{{t:php.resetCache}}</button>
                             </div>
                         </div>
@@ -250,7 +251,7 @@
                         <label class="ms-2">{{t:php.lines}}</label>
                     </div>
                     <div>
-                        <button class="btn btn-outline-primary me-2" id="btnRefreshLog"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
+                        <button class="btn btn-outline-secondary me-2" id="btnRefreshLog"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
                         <button class="btn btn-danger" id="btnClearLog"><i class="fas fa-trash me-1" aria-hidden="true"></i>{{t:mysqlConf.clearLog}}</button>
                     </div>
                 </div>
@@ -261,7 +262,7 @@
             <!-- Security Tab -->
             <div class="tab-pane fade" id="security">
                 <div class="d-flex justify-content-between align-items-center mb-3">
-                    <h2 class="h4"><i class="fas fa-shield-alt me-2" aria-hidden="true"></i>{{t:common.securityCheck}}</h2>
+                    <h2 class="section-title"><i class="fas fa-shield-alt me-2" aria-hidden="true"></i>{{t:common.securityCheck}}</h2>
                     <button class="btn btn-outline-primary" id="btnRefreshSecurity"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:mysqlConf.rerunCheck}}</button>
                 </div>
                 <div id="securityContent">
@@ -272,8 +273,8 @@
             <!-- Backups Tab -->
             <div class="tab-pane fade" id="backups">
                 <div class="d-flex justify-content-between align-items-center mb-3">
-                    <h2 class="h4"><i class="fas fa-history me-2" aria-hidden="true"></i>{{t:php.backupsAvailable}}</h2>
-                    <button class="btn btn-outline-primary" id="btnRefreshBackups"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
+                    <h2 class="section-title"><i class="fas fa-history me-2" aria-hidden="true"></i>{{t:php.backupsAvailable}}</h2>
+                    <button class="btn btn-outline-secondary" id="btnRefreshBackups"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
                 </div>
                 <div class="alert alert-info">
                     <i class="fas fa-info-circle me-2" aria-hidden="true"></i>{{t:mysqlConf.backupsIntro}}
@@ -285,7 +286,7 @@
 
             <!-- Extensions Tab -->
             <div class="tab-pane fade" id="extensions">
-                <h2 class="h4 mb-3"><i class="fas fa-puzzle-piece me-2" aria-hidden="true"></i>{{t:php.extensionsInstalled}}</h2>
+                <h2 class="section-title"><i class="fas fa-puzzle-piece me-2" aria-hidden="true"></i>{{t:php.extensionsInstalled}}</h2>
                 <div class="row" id="extensionsList"><div class="col-12 text-center"><i class="fas fa-spinner fa-spin" aria-hidden="true"></i> {{t:common.loading}}</div></div>
             </div>
         </div>

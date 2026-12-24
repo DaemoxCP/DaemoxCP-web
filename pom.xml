@@ -7,7 +7,7 @@
     <groupId>org.daemoxcp.web</groupId>
     <artifactId>daemoxcp-web</artifactId>
     <!-- The panel version: the single source, read from build-info (PanelInfo). -->
-    <version>1.0.3</version>
+    <version>1.0.4</version>
     <properties>
         <maven.compiler.source>25</maven.compiler.source>
         <maven.compiler.target>25</maven.compiler.target>

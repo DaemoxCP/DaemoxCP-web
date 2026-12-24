@@ -171,7 +171,7 @@ public class ServiceActionTest {
                 .withCookie().withToken(csrf);
         h.requestHeaders.set("Host", "evil.example:2096");
         FakeExchange.run(new ServiceAction(), h);
-        check("another Host: closed with no answer, the script never asked", h.closed && h.status == -1 && asked.isEmpty());
+        check("another Host: 421, the script never asked", h.misdirected() && asked.isEmpty());
         check("no line in the audit log for any refusal", FakeExchange.audit("SERVICE_ACTION").size() == lines);
 
         // What failed: the service said, in the panel's language, the outcome in the audit log.

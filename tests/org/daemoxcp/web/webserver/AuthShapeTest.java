@@ -20,7 +20,7 @@ import java.util.Map;
 /**
  * The sign-in, the Account page, the confirmation of who you are, the administrators and the language (AuthHandlers,
  * PageRenderer) in the pages' shape (PAGES-SHAPE.md section 15), through the real handlers and real sessions: a Host
- * that is not the panel's closed with no answer, before anything else (a token not used up); another method 405 with
+ * that is not the panel's answered 421, before anything else (a token not used up); another method 405 with
  * Allow, in the panel's language; the token in the X-CSRF-Token header, looked at before the body, a
  * token in the body refused; the body read no further than its bound (413); a body that is not JSON 400; every answer
  * JSON with its charset, never cached; the values exactly as sent and of their type (rule r4: an address or a name with
@@ -141,7 +141,7 @@ public class AuthShapeTest {
                     && jsonNoStore(s));
             String kept = Login.generatePreLoginCsrfToken();
             s = elsewhere(h, path, "x", null, kept);
-            check("another Host: closed, no answer at all, its token not used up", s.closed && s.status == -1 && s.text().isEmpty()
+            check("another Host: 421 and one sentence, its token not used up", s.misdirected()
                     && call(h, "POST", path, "x", null, kept).status == 400);
             s = call(h, "POST", path, big(1_000_000), null, null);
             int unread = s.getRequestBody().available();
@@ -416,11 +416,10 @@ public class AuthShapeTest {
                 && "POST".equals(s.responseHeaders.getFirst("Allow")) && error(s).equals(I18n.tr("server.common.methodNotAllowed")) && jsonNoStore(s));
         String languageBefore = AuthStore.adminLanguage("shaper");
         s = elsewhere(h, "/api/language", body, sid, csrf);
-        check("another Host: closed, no answer at all, no cookie, the account's language as it was", s.closed && s.status == -1
-                && s.text().isEmpty() && s.responseHeaders.getFirst("Set-Cookie") == null
+        check("another Host: 421 and one sentence, no cookie, the account's language as it was", s.misdirected()
                 && java.util.Objects.equals(languageBefore, AuthStore.adminLanguage("shaper")));
         s = elsewhere(h, "/api/language", new JSONObject().put("language", "it").toString(), null, Login.generatePreLoginCsrfToken());
-        check("  before login too", s.closed && s.status == -1 && s.text().isEmpty() && s.responseHeaders.getFirst("Set-Cookie") == null);
+        check("  before login too", s.misdirected());
         s = call(h, "POST", "/api/language", big(1_000_000), sid, null);
         int unread = s.getRequestBody().available();
         check("no token: 403 in the panel's language (until then \"CSRF\"), the body not read (" + unread + " bytes left)", s.status == 403

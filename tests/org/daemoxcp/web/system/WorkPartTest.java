@@ -554,6 +554,7 @@ public class WorkPartTest {
         DatabaseManager main2 = org.daemoxcp.web.Main.dbManager;
         org.daemoxcp.web.Main.dbManager = work2;
         Path panelBefore = WorkPart.panelDir;
+        Path runBefore = WorkPart.runDir;
         try {
             root2.ensureMysqlUsersTable();
             check("root never creates mysql_users", !WorkTables.here(root2.get_connection(), "mysql_users") && !root2.mysqlUsersLocal()
@@ -618,8 +619,35 @@ public class WorkPartTest {
             try (Statement st = root2.get_connection().createStatement()) { st.executeUpdate("DROP TABLE mysql_users"); }
             Path wc = Files.createDirectories(dir.resolve("panel4c").resolve("work-config"));
             WorkPart.panelDir = dir.resolve("panel4c");
-            check("the console's clear, once moved: asked with a mark in work-config/, nothing cleared here or there",
-                    root2.clearAllMysqlUsers() && Files.exists(wc.resolve("clear-mysql-users")) && work2.mysqlUserRows().size() == 2);
+            // Never the socket of a panel installed on this server: its own list of users would be put aside.
+            WorkPart.runDir = Files.createDirectories(dir.resolve("run4c"));
+            String first = ".before-reinstall-20261222T031400Z", second = ".before-return-20261222T050000Z";
+            Path mark = wc.resolve("clear-mysql-users");
+            check("MySQL installed again from the terminal, once moved: asked with a mark in work-config/, nothing changed here or there",
+                    root2.mysqlUsersFollow(first, null) && new JSONObject(Files.readString(mark)).getString("keep").equals(first) && work2.mysqlUserRows().size() == 2);
+            check("  put back before the panel starts: the mark gone, nothing to do", root2.mysqlUsersFollow(second, first) && !Files.exists(mark));
+            String rowsBefore = work2.mysqlUserRows().toString();
+            org.daemoxcp.web.Main.dbManager = work2;
+            JSONObject done = WorkTables.swapMysqlUsers(new JSONObject().put("keep", first));
+            check("the work part: the list kept under the name (" + done + "), a new MySQL has no user", done.getInt("kept") == 2 && work2.mysqlUserRows().isEmpty());
+            work2.insertMysqlUser("u_new", "New-Pw-1", "db_new", "");
+            done = WorkTables.swapMysqlUsers(new JSONObject().put("keep", first));
+            check("  asked twice: done once, the user made since is there (" + done + ")", done.getInt("kept") == 0 && work2.mysqlUserRows().size() == 1);
+            done = WorkTables.swapMysqlUsers(new JSONObject().put("keep", second).put("back", first));
+            check("  the MySQL of before put back: its users as they were, ids, passwords and dates (" + done + ")", done.getInt("back") == 2
+                    && work2.mysqlUserRows().toString().equals(rowsBefore) && "Shop-Pw-9".equals(work2.mysqlUserPassword("u_shop", "db_shop")));
+            String third = ".before-return-20261222T060000Z";
+            WorkTables.swapMysqlUsers(new JSONObject().put("keep", third).put("back", second));
+            check("  and the one of the meantime", work2.mysqlUserRows().size() == 1 && "New-Pw-1".equals(work2.mysqlUserPassword("u_new", "db_new")));
+            WorkTables.swapMysqlUsers(new JSONObject().put("keep", ".before-return-20261222T070000Z").put("back", third));
+            boolean refusedName = false;
+            try {
+                WorkTables.swapMysqlUsers(new JSONObject().put("keep", "x'; DROP TABLE mysql_users"));
+            } catch (IllegalArgumentException e) {
+                refusedName = true;
+            }
+            check("  a name of another shape refused; the first list there again", refusedName && work2.mysqlUserRows().toString().equals(rowsBefore));
+            org.daemoxcp.web.Main.dbManager = root2;
             check("a row of another shape is refused: a quote in the user, a line break in the description, a site that is no site's name",
                     !WorkTables.validMysqlUser(new JSONObject().put("id", 1).put("username", "u'x").put("password", "p").put("database_name", "d"))
                     && !WorkTables.validMysqlUser(new JSONObject().put("id", 1).put("username", "u").put("password", "p").put("database_name", "d")
@@ -634,6 +662,7 @@ public class WorkPartTest {
             DatabaseManager.mysqlUsersFromWorkPart = null;
             org.daemoxcp.web.Main.dbManager = main2;
             WorkPart.panelDir = panelBefore;
+            WorkPart.runDir = runBefore;
         }
 
         System.out.println("\n== 4e. Root's configuration once mysql_users is the work part's (stage 4b) ==");

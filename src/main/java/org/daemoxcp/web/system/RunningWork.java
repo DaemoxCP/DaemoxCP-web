@@ -32,10 +32,34 @@ public final class RunningWork {
     static final long STUCK_MS = 6 * 3_600_000L;
 
     private static final List<Supplier<String>> SOURCES = new CopyOnWriteArrayList<>();
+    private static final List<Supplier<List<String>>> STOPS = new CopyOnWriteArrayList<>();
 
     /** An area's running jobs: the first one described, or null when none runs. */
     public static void watch(Supplier<String> source) {
         SOURCES.add(source);
+    }
+
+    /**
+     * What stops an area's jobs when the panel stops, before the database is closed: their lines go there. Declared by
+     * the area, as its jobs are, so that at the stop no class is loaded for the first time: an update has already put
+     * another jar in this one's place. It answers what it stopped, in English: the start says it on the console, the log's
+     * files being closed at the same moment.
+     */
+    public static void atStop(Supplier<List<String>> stop) {
+        STOPS.add(stop);
+    }
+
+    /** The areas' jobs stopped, one area after the other; one that fails does not keep the others from it. */
+    public static List<String> stopAll() {
+        List<String> said = new java.util.ArrayList<>();
+        for (Supplier<List<String>> s : STOPS) {
+            try {
+                said.addAll(s.get());
+            } catch (Throwable t) {
+                said.add("not stopped: " + t);
+            }
+        }
+        return said;
     }
 
     /** The first job running, described ("Security patches (os-patch-1764323)"), or null when the panel is idle. */

@@ -65,9 +65,9 @@ public class SitePhpTest {
                         Files.setPosixFilePermissions(at, octal(mode));
                     }
                 } catch (java.io.IOException e) {
-                    return new SafeTree.Result(0, 0, 0, List.of(), List.of(), List.of(e.getMessage()));
+                    return new SafeTree.Result(0, 0, 0, 0, List.of(), List.of(), List.of(e.getMessage()));
                 }
-                return new SafeTree.Result(0, 0, 0, List.of(), List.of(), List.of());
+                return new SafeTree.Result(0, 0, 0, 0, List.of(), List.of(), List.of());
             }
         };
     }

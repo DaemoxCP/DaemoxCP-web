@@ -99,6 +99,7 @@ public class Main {
         }));
 
         window.setComponent(panel);
+        window.setCloseWindowWithEscape(true);
         gui.addWindowAndWait(window);
 
         return result[0];
@@ -115,8 +116,6 @@ public class Main {
     static final String ANSI_YELLOW = COLOURS ? "\u001B[33m" : "";
     private static final String ANSI_BLUE = COLOURS ? "\u001B[34m" : "";
     private static final String ANSI_CYAN = COLOURS ? "\u001B[36m" : "";
-    /** MySQL's rc script: there only once the MySQL package is installed. */
-    private static final String MYSQL_RC_SCRIPT = "/usr/local/etc/rc.d/mysql-server";
 
     /**
      * Execute a shell script with detailed output
@@ -324,6 +323,10 @@ public class Main {
         // and FINER line of the JDK (the HTTP server's exchanges, the X.509 checks) ran over the menu on the
         // terminal, about 270 lines at the first start (24/11/2026).
 
+        // Opened from the wrong folder, or the menu without being root: said now, before a file is written (PanelFolder).
+        int openedWrong = ConsoleCommands.openedWrong(args);
+        if (openedWrong != 0) { System.exit(openedWrong); return; }
+
         sessionsManager = new WebSessions();
         String directoryPath = "./database/";
         try {
@@ -359,6 +362,10 @@ public class Main {
             if ("--panel-port".equals(commandArgs[i])) {
                 System.exit(ConsoleCommands.setPanelPort(i + 1 < commandArgs.length ? commandArgs[i + 1] : null, args));
             }
+            // The installation looked at from beginning to end: see ConsoleCommands.check.
+            if (org.daemoxcp.web.system.InstallCheck.FLAG.equals(commandArgs[i])) System.exit(ConsoleCommands.check(args));
+            // The MySQL set aside by the menu's option 4, put back: see ConsoleCommands.mysqlBack.
+            if (org.daemoxcp.web.system.MysqlReinstall.FLAG.equals(commandArgs[i])) System.exit(ConsoleCommands.mysqlBack(i + 1 < commandArgs.length ? commandArgs[i + 1] : null, args));
             // The family the sites and the panel accept: the way back when a choice shut someone out (see setIpFamily).
             if ("--ip-family".equals(commandArgs[i])) {
                 System.exit(ConsoleCommands.setIpFamily(i + 1 < commandArgs.length ? commandArgs[i + 1] : null, args));
@@ -391,6 +398,9 @@ public class Main {
 
         // Everything the start does, before the menu draws the screen: what it prints (a MySQL restart, a pf
         // change) stays on the terminal above the menu instead of being drawn over it.
+        // The log lines go to menu.log: on the terminal, only the sentences written for who is in front of it (MenuLog).
+        java.nio.file.Path menuLog = java.nio.file.Path.of(org.daemoxcp.web.system.RcService.DATA_DIR, "menu.log");
+        org.daemoxcp.web.util.MenuLog.start(menuLog);
         boolean databaseCreated = RootPartStart.startCommon();
         ConsoleCommands.chooseConsoleLanguage(args);
 
@@ -423,16 +433,28 @@ public class Main {
                     case 1:
                         ModifyData data = new ModifyData(dbManager);
                         try {
-                            data.show(gui);
+                            data.open(gui);
                         } catch (Exception e) {
                             throw new RuntimeException(e);
                         }
                         break;
+                    case 9:
+                        // The installation looked at from beginning to end: what is wrong, and what to do about it
+                        try {
+                            screen.stopScreen();
+                            org.daemoxcp.web.system.InstallCheck.console(System.out, ConsoleCommands.CHECK_WIDTH);
+                            waitForEnter();
+                            screen.startScreen();
+                        } catch (IOException e) {
+                            throw new RuntimeException(e);
+                        }
+                        break;
                     case 2:
+                        if (!ConsoleCommands.mayInstall(gui, false)) break;
                         // Install MySQL - ask for confirmation first
                         // No first: it is the button already selected, so Enter says no. Before, Yes was first, and
                         // one Enter too many reinstalled MySQL and deleted every database (24/11/2026).
-                        Welcome mysqlConfirm = new Welcome(I18n.tr("console.installTitle"), I18n.tr("console.mysqlInstallConfirm"),
+                        Welcome mysqlConfirm = new Welcome(I18n.tr("console.installTitle"), ConsoleCommands.mysqlQuestion(),
                             MessageDialogButton.No, MessageDialogButton.Yes);
                         MessageDialogButton mysqlResult = mysqlConfirm.show(gui);
                         if (mysqlResult != MessageDialogButton.Yes) {
@@ -462,19 +484,10 @@ public class Main {
                         } catch (IOException e) {
                             throw new RuntimeException(e);
                         }
-                        // The TLS settings and the certificates of the MySQL of before set aside first, renamed, nothing
-                        // deleted: they belong to a CA and to users that go with the data (MysqlReinstall). If that
-                        // fails, nothing is stopped or emptied.
-                        try {
-                            java.util.List<String> aside = org.daemoxcp.web.system.MysqlReinstall.setAside();
-                            if (!aside.isEmpty()) {
-                                System.out.println("\n" + I18n.tr("console.mysql.aside"));
-                                for (String line : aside) System.out.println("  | " + line);
-                            }
-                        } catch (IOException ex) {
-                            System.out.println("\n" + I18n.tr("console.mysql.asideNot", java.util.Map.of("kind", ex.getClass().getSimpleName())));
-                            // What stopped it, as Java said it (root's own console: a path is no secret here)
-                            System.out.println("  | " + ex.getMessage());
+                        // The MySQL of before stopped and set aside, its databases with it: nothing is deleted. When that
+                        // cannot be done nothing changes, and the installation does not start (MysqlReinstall).
+                        System.out.println();
+                        if (!org.daemoxcp.web.system.MysqlReinstall.prepare(System.out::println)) {
                             waitForEnter();
                             try {
                                 screen.startScreen();
@@ -483,36 +496,8 @@ public class Main {
                             }
                             break;
                         }
-                        // Stop MySQL and clean data directory for fresh install
-                        System.out.println("\n" + I18n.tr("console.mysql.stopping"));
-                        // What each command wrote shown after it, and its outcome said as it is: until 18/12/2026 they
-                        // had no time limit, and the folder was "emptied" whatever rm answered. A MySQL not installed
-                        // yet, or not running, has nothing to stop: until 22/12/2026 the first installation of a new
-                        // server, as the README goes, showed rc's "mysql-server does not exist" and a WARNING.
-                        if (!new File(MYSQL_RC_SCRIPT).canExecute()) {
-                            System.out.println(I18n.tr("console.mysql.notInstalledYet"));
-                        } else if (!org.daemoxcp.web.util.Shell.run(java.time.Duration.ofMinutes(1),
-                                "service", "mysql-server", "onestatus").success()) {
-                            System.out.println(I18n.tr("console.mysql.notRunning"));
-                        } else {
-                            // onestop: it stops whatever mysql_enable says
-                            org.daemoxcp.web.util.Shell.Result stopped = org.daemoxcp.web.util.Shell.run(
-                                    java.time.Duration.ofMinutes(10), "service", "mysql-server", "onestop");
-                            if (!stopped.outputTrim().isEmpty()) System.out.println(stopped.outputTrim());
-                            if (!stopped.success())
-                                System.out.println(I18n.tr("console.mysql.notStopped", java.util.Map.of("error",
-                                        stopped.timedOut() ? "timeout" : "exit " + stopped.exitCode())));
-                        }
-                        System.out.println(I18n.tr("console.mysql.cleaning"));
-                        org.daemoxcp.web.util.Shell.Result removed = org.daemoxcp.web.util.Shell.run(
-                                java.time.Duration.ofMinutes(30), "rm", "-rf", "/var/db/mysql");
-                        if (!removed.outputTrim().isEmpty()) System.out.println(removed.outputTrim());
-                        System.out.println(removed.success() ? I18n.tr("console.mysql.cleaned")
-                                : I18n.tr("console.mysql.notCleaned", java.util.Map.of("error",
-                                        removed.timedOut() ? "timeout" : "exit " + removed.exitCode())));
-                        // Clear MySQL users from SQLite (they no longer exist in MySQL)
-                        System.out.println(I18n.tr("console.mysql.clearingUsers"));
-                        dbManager.clearAllMysqlUsers();
+                        // Until the script ends well MySQL is not installed: one cut halfway is said so by the check.
+                        dbManager.setServiceInstalled("mysql", false);
                         if (executeScriptWithSecretsFirst("./install_scripts/install_mysql.sh", I18n.tr("console.job.mysql"),
                                 java.util.Map.of(org.daemoxcp.web.scripts.MysqlScript.ROOT_PASSWORD_VARIABLE, mysqlPassword))) {
                             dbManager.setServiceInstalled("mysql", true);
@@ -528,6 +513,7 @@ public class Main {
                         }
                         break;
                     case 3:
+                        if (!ConsoleCommands.mayInstall(gui, true)) break;
                         // Install NGINX + PHP - ask for confirmation first
                         Welcome nginxConfirm = new Welcome(I18n.tr("console.installTitle"), I18n.tr("console.nginxInstallConfirm"),
                             MessageDialogButton.No, MessageDialogButton.Yes);
@@ -561,7 +547,12 @@ public class Main {
                             System.out.println(f2b.optBoolean("success")
                                     ? I18n.tr("console.f2b.done")
                                     : I18n.tr("console.f2b.warning", java.util.Map.of("error", f2b.optString("error"))));
-                            System.out.println(f2b.optJSONArray("steps"));
+                            // Only what did not work, a line each: until 23/12/2026 every step was printed as JSON.
+                            org.json.JSONArray f2bSteps = f2b.optJSONArray("steps");
+                            for (int i = 0; f2bSteps != null && !f2b.optBoolean("success") && i < f2bSteps.length(); i++) {
+                                org.json.JSONObject step = f2bSteps.optJSONObject(i);
+                                if (step != null && !step.optBoolean("ok")) System.out.println("  | " + step.optString("step") + ": " + step.optString("detail").strip());
+                            }
                         }
                         waitForEnter();
                         try {
@@ -573,6 +564,8 @@ public class Main {
                     case 4:
                         try {
                             screen.stopScreen();
+                            // While the panel runs here its lines are what one wants to see.
+                            org.daemoxcp.web.util.MenuLog.stop();
                             RootPartStart.startWebServer();
                             screen.startScreen();
                         } catch(Exception ex){
@@ -580,6 +573,8 @@ public class Main {
                             try {
                                 screen.startScreen();
                             } catch (IOException ignored) {}
+                        } finally {
+                            org.daemoxcp.web.util.MenuLog.start(menuLog);
                         }
                         break;
                     case 5:
@@ -617,6 +612,7 @@ public class Main {
                         break;
                     }
                     case 7:
+                        if (!ConsoleCommands.mayInstall(gui, false)) break;
                         // Kafka (KRaft) + Debezium installation
                         try {
                             screen.stopScreen();

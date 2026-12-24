@@ -8,60 +8,75 @@
 {{LAYOUT:server}}
     <main id="main" tabindex="-1" class="content container mt-4">
         <div class="content-container">
-            <h1 class="h2 mb-3"><i class="fas fa-server me-2" aria-hidden="true"></i>{{t:nav.server}}</h1>
-            <h2 class="h3 mt-4"><i class="fas fa-rotate-right me-2" aria-hidden="true"></i>{{t:serverPage.reboot.title}}</h2>
+            <div class="page-head">
+                {{TITLE}}
+            </div>
+            <p class="page-lead">{{t:serverPage.lead}}</p>
+            <div class="card mb-4">
+                <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <h2 class="card-heading"><i class="fas fa-list-check me-2" aria-hidden="true"></i>{{t:installCheck.title}}</h2>
+                    <button class="btn btn-sm btn-outline-primary" data-action="installCheck"><i class="fas fa-magnifying-glass me-1" aria-hidden="true"></i>{{t:installCheck.run}}</button>
+                </div>
+                <div class="card-body">
+                    <p class="small text-muted">{{t:installCheck.intro.html}}</p>
+                    <div id="install-check-summary" role="status" aria-live="polite"></div>
+                    <div id="install-check-list"></div>
+                </div>
+            </div>
+
             <div class="card mb-4 border-danger">
-                <div class="card-header d-flex justify-content-between align-items-center">
-                    <span class="small">{{t:serverPage.reboot.intro.html}}</span>
-                    <div class="text-nowrap">
-                        <button class="btn btn-sm btn-outline-primary me-1" data-action="rebootPreview"><i class="fas fa-magnifying-glass me-1" aria-hidden="true"></i>{{t:serverPage.reboot.preview}}</button>
+                <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <h2 class="card-heading"><i class="fas fa-rotate-right me-2" aria-hidden="true"></i>{{t:serverPage.reboot.title}}</h2>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button class="btn btn-sm btn-outline-primary" data-action="rebootPreview"><i class="fas fa-magnifying-glass me-1" aria-hidden="true"></i>{{t:serverPage.reboot.preview}}</button>
                         <button class="btn btn-sm btn-outline-secondary" data-action="rebootCancel"><i class="fas fa-ban me-1" aria-hidden="true"></i>{{t:common.cancel}}</button>
                     </div>
                 </div>
                 <div class="card-body">
+                    <p class="small text-muted">{{t:serverPage.reboot.intro.html}}</p>
                     <div id="reb-result"><span class="text-muted">{{t:serverPage.reboot.hint}}</span></div>
                 </div>
             </div>
 
-            <h2 class="h3 mt-4"><i class="fas fa-gauge-high me-2" aria-hidden="true"></i>{{t:serverPage.limits.title}}</h2>
             <div class="card mb-4">
-                <div class="card-header d-flex justify-content-between align-items-center">
-                    <span class="small">{{t:serverPage.limits.intro}}</span>
-                    <div class="text-nowrap">
+                <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <h2 class="card-heading"><i class="fas fa-gauge-high me-2" aria-hidden="true"></i>{{t:serverPage.limits.title}}</h2>
+                    <div class="d-flex flex-wrap gap-2">
                         <button class="btn btn-sm btn-outline-primary" data-action="limitsStatus"><i class="fas fa-magnifying-glass me-1" aria-hidden="true"></i>{{t:serverPage.limits.check}}</button>
                     </div>
                 </div>
                 <div class="card-body">
+                    <p class="small text-muted">{{t:serverPage.limits.intro}}</p>
                     <div id="limits-result" role="status" aria-live="polite"><span class="text-muted">{{t:serverPage.limits.hint}}</span></div>
                 </div>
             </div>
 
-            <h2 class="h3 mt-4"><i class="fas fa-shield-halved me-2" aria-hidden="true"></i>{{t:serverPage.f2b.title}}</h2>
             <div class="card mb-4">
-                <div class="card-header d-flex justify-content-between align-items-center">
-                    <span class="small">{{t:serverPage.f2b.intro.html}}</span>
-                    <div class="text-nowrap">
-                        <button class="btn btn-sm btn-outline-primary me-1" data-action="f2bStatus"><i class="fas fa-magnifying-glass me-1" aria-hidden="true"></i>{{t:serverPage.f2b.status}}</button>
+                <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <h2 class="card-heading"><i class="fas fa-shield-halved me-2" aria-hidden="true"></i>{{t:serverPage.f2b.title}}</h2>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button class="btn btn-sm btn-outline-primary" data-action="f2bStatus"><i class="fas fa-magnifying-glass me-1" aria-hidden="true"></i>{{t:serverPage.f2b.status}}</button>
                         <button class="btn btn-sm btn-outline-success" data-action="f2bPrev"><i class="fas fa-shield-halved me-1" aria-hidden="true"></i>{{t:serverPage.f2b.install}}</button>
                     </div>
                 </div>
                 <div class="card-body">
+                    <p class="small text-muted">{{t:serverPage.f2b.intro.html}}</p>
                     <div id="f2b-result"><span class="text-muted">{{t:serverPage.f2b.hint}}</span></div>
                     <pre id="f2b-log" class="bg-dark text-light p-2 mt-2 small start-hidden mh-420 overflow-auto pre-wrap"></pre>
                 </div>
             </div>
 
-            <h2 class="h3 mt-4"><i class="fas fa-power-off me-2" aria-hidden="true"></i>{{t:serverPage.rc.title}}</h2>
             <div class="card mb-4">
-                <div class="card-header d-flex justify-content-between align-items-center">
-                    <span class="small">{{t:serverPage.rc.intro.html}}</span>
-                    <div class="text-nowrap">
-                        <button class="btn btn-sm btn-outline-primary me-1" data-action="rcStatus"><i class="fas fa-magnifying-glass me-1" aria-hidden="true"></i>{{t:serverPage.rc.status}}</button>
-                        <button class="btn btn-sm btn-outline-success me-1" data-action="rcPrev"><i class="fas fa-power-off me-1" aria-hidden="true"></i>{{t:serverPage.rc.install}}</button>
+                <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <h2 class="card-heading"><i class="fas fa-power-off me-2" aria-hidden="true"></i>{{t:serverPage.rc.title}}</h2>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button class="btn btn-sm btn-outline-primary" data-action="rcStatus"><i class="fas fa-magnifying-glass me-1" aria-hidden="true"></i>{{t:serverPage.rc.status}}</button>
+                        <button class="btn btn-sm btn-outline-success" data-action="rcPrev"><i class="fas fa-power-off me-1" aria-hidden="true"></i>{{t:serverPage.rc.install}}</button>
                         <button class="btn btn-sm btn-outline-danger" data-action="rcRemovePreview"><i class="fas fa-trash-can me-1" aria-hidden="true"></i>{{t:serverPage.rc.remove}}</button>
                     </div>
                 </div>
                 <div class="card-body">
+                    <p class="small text-muted">{{t:serverPage.rc.intro.html}}</p>
                     <div id="rc-result"><span class="text-muted">{{t:serverPage.rc.hint}}</span></div>
                     <pre id="rc-log" class="bg-dark text-light p-2 mt-2 small start-hidden mh-420 overflow-auto pre-wrap"></pre>
                 </div>
@@ -71,6 +86,6 @@
     </main>
 {{FOOTER}}
     <input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
-{{SCRIPTS:server:system-api.js,system.js}}
+{{SCRIPTS:server:system-api.js,system.js,install-check.js}}
 </body>
 </html>

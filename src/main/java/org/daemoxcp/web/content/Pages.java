@@ -63,7 +63,7 @@ public final class Pages {
         });
     }
 
-    /** The head of a panel page: DaemoxCP Web's icons (the browser tab's, a home screen's), the panel's styles, the page's own after them, then the readable colours (they win over
+    /** The head of a panel page: DaemoxCP Web's icons (the browser tab's, a home screen's), the panel's styles and every page's shape (page-shape.css, the same file as DaemoxCP Mail's), the page's own after them, then the readable colours (they win over
      *  both), the frame's (as they were), and last the rules for a finger and for less motion (touch-and-motion.css); the
      *  shared scripts: panel.js, the session's warning, the restart strip (panel-reboot.js, which does nothing on a page
      *  without its place in the frame). */
@@ -78,7 +78,9 @@ public final class Pages {
              + "    <script src=\"" + Assets.url("theme.js") + "\"></script>\n"
              + "    <link href=\"/vendor/bootstrap.min.css\" rel=\"stylesheet\">\n"
              + "    <link href=\"/fa/css/all.min.css\" rel=\"stylesheet\">\n"
+             + editor(page)
              + "    <link href=\"" + Assets.url("panel.css") + "\" rel=\"stylesheet\">\n"
+             + "    <link href=\"" + Assets.url("page-shape.css") + "\" rel=\"stylesheet\">\n"
              + own
              + "    <link href=\"" + Assets.url("readable.css") + "\" rel=\"stylesheet\">\n"
              + "    <link href=\"" + Assets.url("frame.css") + "\" rel=\"stylesheet\">\n"
@@ -86,6 +88,20 @@ public final class Pages {
              + "    <script src=\"" + Assets.url("panel.js") + "\"></script>\n"
              + "    <script src=\"" + Assets.url("panel-session.js") + "\"></script>\n"
              + "    <script src=\"" + Assets.url("panel-reboot.js") + "\"></script>";
+    }
+
+    /** The pages with a text editor (CodeMirror), each with the theme its script uses in the dark. */
+    static final Map<String, String> EDITORS = Map.of("files", "material-darker", "php-config", "dracula", "mysql-config", "dracula");
+
+    /**
+     * The editor's own styles, before the panel's and the page's: a page says how tall its editor is. Until 23/12/2026
+     * each page wrote these links after its own styles, the editor's "height: 300px" won, and in the file manager the
+     * text took the top half of its pane (editor-height-browser-test.js).
+     */
+    private static String editor(String page) {
+        String theme = EDITORS.get(page);
+        return theme == null ? "" : "    <link href=\"/cm/lib/codemirror.css\" rel=\"stylesheet\">\n"
+                + "    <link href=\"/cm/theme/" + theme + ".css\" rel=\"stylesheet\">\n";
     }
 
     /** The end of a panel page: Bootstrap, the shared files it names (null: none), the page's script if it has one. */

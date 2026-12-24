@@ -132,7 +132,8 @@ public final class WorkChannel implements Closeable {
         boolean typed = false, located = false;
         for (String[] kv : headers) {
             String name = kv[0].toLowerCase(java.util.Locale.ROOT), value = kv[1];
-            if (value == null || !value.matches("[\\x20-\\x7E]{0,300}")) return null;
+            // Only a download's name is longer: 255 bytes, three characters each when they are written as RFC 6266 wants.
+            if (value == null || !value.matches("[\\x20-\\x7E]{0," + (name.equals("content-disposition") ? 1200 : 300) + "}")) return null;
             switch (name) {
                 case "content-type" -> {
                     if (typed || !ANSWER_TYPE.matcher(value).matches()) return null;
@@ -163,8 +164,11 @@ public final class WorkChannel implements Closeable {
     /** The types the work part's routes answer with: JSON, a stream of events (Kafka's), a download. */
     static final Pattern ANSWER_TYPE = Pattern.compile(
             "(?i)(application/json|text/event-stream|application/octet-stream)(; ?charset=utf-8)?");
-    /** A download: always an attachment, with a plain file name (a dump's: a database's name, then the time, .sql). */
-    static final Pattern DOWNLOAD = Pattern.compile("attachment; filename=\"[A-Za-z0-9_][A-Za-z0-9._-]{0,200}\"");
+    /**
+     * A download: always an attachment, with a plain file name (a dump's: a database's name, then the time, .sql), and for
+     * a site's file its name in UTF-8 after it (FilesApi.disposition), percent-encoded: nothing else fits in either.
+     */
+    static final Pattern DOWNLOAD = Pattern.compile("attachment; filename=\"[A-Za-z0-9._ -]{1,255}\"(; filename\\*=UTF-8''[A-Za-z0-9._%-]{1,800})?");
     /** Where a work route may send the browser: the panel's home, the same as the routes' own DASHBOARD_PATH. */
     static final java.util.Set<String> REDIRECTS = java.util.Set.of("/index");
     /** Over every answer of the work part: nothing in it is loaded, run or framed, even if a browser showed it. */

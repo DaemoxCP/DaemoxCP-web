@@ -122,7 +122,7 @@ public class ThemeApiTest {
         FakeExchange host = new FakeExchange("GET", "/api/theme", null).withCookie();
         host.requestHeaders.set("Host", "evil.example.net");
         FakeExchange.run(new ThemeApi(), host);
-        check("another Host: closed with no answer", host.closed && host.status == -1);
+        check("another Host: 421 and one sentence", host.misdirected());
         FakeExchange none = FakeExchange.run(new ThemeApi(), new FakeExchange("POST", "/api/theme", "{\"theme\":\"dark\"}").withToken(csrf));
         check("no session: 401 in the shape, nothing saved", refused(none, 401, "server.common.unauthorized") && "auto".equals(stored("Admin")));
         for (String m : new String[] { "PUT", "DELETE", "PATCH" }) {

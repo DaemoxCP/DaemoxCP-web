@@ -32,6 +32,9 @@ final class SiteOps {
             CERT = "/api/vhost_certificate", MAKE = "/insert_vhost", UPDATE = "/modify_virtualhost", DELETE = "/delete_vhost",
             FILES = "/files_api";
 
+    /** What the file manager only reads (site_files_read): the worker's operations by name, no other. */
+    static final Set<String> FILES_READS = Set.of("list", "read", "stat", "find", "chunk", "versions", "read_version");
+
     /** The largest number of days a site's static files may be cached for (0: not cached). */
     static final int MAX_DAYS = 365;
 
@@ -193,7 +196,7 @@ final class SiteOps {
             SafeTree.Result r = SafeTree.tree(VirtualHost.sitesRoot(), java.util.List.of(domain, "public_html"), null, "u=rwX,go=rX");
             if (!r.otherNames().isEmpty())
                 LOGGER.warning("Left as they are in " + domain + "/public_html, files with another name somewhere (a hard link): "
-                        + String.join(", ", r.otherNames()));
+                        + r.otherNamesText());
             org.daemoxcp.web.security.AuthStore.audit(ctx.admin, "SITE_PERMISSIONS", "site=" + domain + " isolated=false"
                     + (r.ok() ? " files=" + r.files() + " folders=" + r.folders() : "") + " success=" + r.ok(), ctx.clientIp);
             if (!r.ok()) throw new java.io.IOException(r.errorText());
@@ -333,11 +336,27 @@ final class SiteOps {
         WorkOps.define(new WorkOps.Op("site_files_read", Set.of(FILES), false, false, (ctx, a) -> {
             String domain = a.optString("domain", "");
             if (!VirtualHost.exists(domain)) return new JSONObject().put("exists", false);
-            String op = "read".equals(a.optString("op", "")) ? "read" : "list";
-            String path = a.optString("path", "");
-            JSONObject r = SiteFiles.call(domain, op, path, "", null);
-            if (op.equals("read")) org.daemoxcp.web.security.AuthStore.audit(ctx.admin, "SITE_FILE_READ", "site=" + domain + " path="
-                    + org.daemoxcp.web.handlers.vhost.SiteAudit.value(path) + " success=" + r.optBoolean("success"), ctx.clientIp);
+            String op = a.optString("op", ""), path = a.optString("path", "");
+            // How a long change goes (FileJobs), for the administrator who asked it.
+            if (op.equals("job")) return new JSONObject().put("exists", true).put("result", FileJobs.state(domain, ctx.admin, a.optString("job", "")));
+            if (!FILES_READS.contains(op)) throw new WorkOps.Refused("not a reading of the files");
+            JSONObject options = null;
+            if (op.equals("chunk")) options = new JSONObject().put("offset", a.optLong("offset", 0)).put("version", a.optString("seen", ""));
+            if (op.equals("read_version")) options = new JSONObject().put("time", a.optLong("time", 0));
+            JSONObject asked = options;
+            JSONObject r = FileJobs.quick(() -> SiteFiles.call(domain, op, path, op.equals("find") ? a.optString("name", "") : "", asked, null));
+            // A file's content shown, or a file taken away: a line each. A large file is taken in pieces by one request,
+            // with one line, the first piece's; a piece of another file by the same request has its own.
+            boolean taken = op.equals("chunk"), again = taken && (domain + "/" + path).equals(ctx.fileTaken);
+            if ((op.equals("read") || op.equals("read_version") || taken) && !again)
+                org.daemoxcp.web.security.AuthStore.audit(ctx.admin, taken ? "SITE_FILE_DOWNLOADED" : "SITE_FILE_READ", "site=" + domain + " path="
+                        + org.daemoxcp.web.handlers.vhost.SiteAudit.value(path) + (op.equals("read_version") ? " version=" + a.optLong("time", 0) : "")
+                        + (taken ? " bytes=" + r.optLong("size", 0) : "") + " success=" + r.optBoolean("success"), ctx.clientIp);
+            if (taken) ctx.fileTaken = domain + "/" + path;
+            // The site's first folder: what the last night's check closed (SitePermissionCheck), said at its foot.
+            if (op.equals("list") && path.isEmpty()) r.putOpt("nightly", SitePermissionCheck.of(domain));
+            // A long change still going, started from here before the page was opened again: followed by the page.
+            if (op.equals("list")) r.putOpt("job", FileJobs.going(domain, ctx.admin));
             return new JSONObject().put("exists", true).put("result", r);
         }));
         WorkOps.define(new WorkOps.Op("site_files_change", Set.of(FILES), true, false, (ctx, a) -> {
@@ -356,21 +375,61 @@ final class SiteOps {
     private static JSONObject filesChanged(String domain, String action, JSONObject a, WorkOps.Context ctx) {
         String path = a.optString("path", ""), name = a.optString("name", "");
         byte[] content = null;
-        JSONObject r;
-        if (action.equals("save")) {
+        boolean carries = action.equals("save") || action.equals("upload");
+        if (carries) {
             try {
                 content = java.util.Base64.getDecoder().decode(a.optString("content", ""));
             } catch (IllegalArgumentException e) {
                 content = null;
             }
         }
-        if (action.equals("save") && content == null) r = SiteFilesWorker.refusal("failed");
-        else if (content != null && content.length > SiteFilesWorker.MAX_WRITE) r = SiteFilesWorker.refusal("tooLarge");
-        else r = SiteFiles.call(domain, action, path, name, content);
+        // Only the options of the action, by name: the worker checks what they are.
+        JSONObject o = switch (action) {
+            case "save" -> new JSONObject().put("version", a.optString("seen", "")).put("charset", a.optString("charset", ""));
+            case "chmod" -> new JSONObject().put("mode", a.optString("mode", "")).put("inside", a.optBoolean("inside"))
+                    .put("files", a.optString("files", "")).put("folders", a.optString("folders", ""));
+            case "move", "copy", "extract" -> new JSONObject().put("to", a.optString("to", ""));
+            case "upload" -> new JSONObject().put("id", a.optString("id", "")).put("offset", a.optLong("offset", -1)).put("total", a.optLong("total", -1))
+                    .put("replace", a.optBoolean("replace"));
+            case "upload_stop" -> new JSONObject().put("id", a.optString("id", ""));
+            default -> null;
+        };
+        byte[] data = content;
+        // One file deleted is a short change; only when it turns out to be a folder is it one that may take long.
+        if (action.equals("delete")) {
+            JSONObject one = FileJobs.inTurn(domain, () -> SiteFiles.call(domain, action, path, name, new JSONObject().put("single", true), null));
+            if (!"isDir".equals(one.optString("code"))) return said(domain, action, a, ctx, null, null, one);
+        }
+        // A long one goes on by itself (FileJobs), and its line is written when it ends.
+        if (SiteFiles.mayTakeLong(action, o)) return FileJobs.run(domain, ctx.admin, action,
+                () -> said(domain, action, a, ctx, o, null, SiteFiles.call(domain, action, path, name, o, null)));
+        JSONObject r;
+        if (carries && content == null) r = SiteFilesWorker.refusal("failed");
+        else if (content != null && content.length > (action.equals("save") ? SiteFilesWorker.MAX_WRITE : SiteFilesWorker.MAX_CHUNK)) r = SiteFilesWorker.refusal("tooLarge");
+        else r = FileJobs.inTurn(domain, () -> SiteFiles.call(domain, action, path, name, o, data));
+        return said(domain, action, a, ctx, o, content, r);
+    }
+
+    /** A change's line, and its outcome handed back. */
+    private static JSONObject said(String domain, String action, JSONObject a, WorkOps.Context ctx, JSONObject o, byte[] content, JSONObject r) {
+        String path = a.optString("path", ""), name = a.optString("name", "");
         boolean ok = r.optBoolean("success");
+        // A file that arrives in pieces is one change: its line with the last piece, or with the one refused. Giving an
+        // upload up changes nothing of the site's.
+        if (ok && (action.equals("upload_stop") || (action.equals("upload") && !r.optBoolean("done")))) return r;
+        StringBuilder what = new StringBuilder();
+        if (action.equals("chmod")) {
+            what.append(" mode=").append(org.daemoxcp.web.handlers.vhost.SiteAudit.value(a.optString("mode", "")));
+            if (a.optBoolean("inside")) what.append(" inside=true files=").append(org.daemoxcp.web.handlers.vhost.SiteAudit.value(a.optString("files", "")))
+                    .append(" folders=").append(org.daemoxcp.web.handlers.vhost.SiteAudit.value(a.optString("folders", "")));
+            if (ok) what.append(" changed=").append(r.optInt("changed")).append(" left=").append(r.optInt("left"));
+        }
+        if (o != null && o.has("to")) what.append(" to=").append(org.daemoxcp.web.handlers.vhost.SiteAudit.value(a.optString("to", "")));
+        if (action.equals("extract") && ok) what.append(" files=").append(r.optLong("files")).append(" folders=").append(r.optLong("folders"));
+        if (action.equals("upload")) what.append(" bytes=").append(a.optLong("total", -1)).append(" replace=").append(a.optBoolean("replace"));
         org.daemoxcp.web.security.AuthStore.audit(ctx.admin, "SITE_FILES", "site=" + domain + " action=" + action + " path="
                 + org.daemoxcp.web.handlers.vhost.SiteAudit.value(path) + (name.isEmpty() ? "" : " name=" + org.daemoxcp.web.handlers.vhost.SiteAudit.value(name))
-                + (content == null ? "" : " bytes=" + content.length) + " success=" + ok
+                + what + (action.equals("save") && content != null ? " bytes=" + content.length : "") + " success=" + ok
                 + (ok ? "" : " code=" + org.daemoxcp.web.handlers.vhost.SiteAudit.value(r.optString("code", "failed"))), ctx.clientIp);
         return r;
     }
@@ -393,6 +452,11 @@ final class SiteOps {
                     org.daemoxcp.web.i18n.I18n.tr("server.vhost.busy")));
         }
         try {
+            // Its files being copied, opened, deleted or backed up (FileJobs): the deletion takes its user away under them.
+            if (!FileJobs.idle(vhost)) {
+                return new VirtualHost.Reply(409, new JSONObject().put("success", false).put("error",
+                        org.daemoxcp.web.i18n.I18n.tr("server.vhost.filesBusy")));
+            }
             VirtualHost.Reply r = VirtualHost.delete(vhost, org.daemoxcp.web.webserver.SSLWebServer.syncCloudflare(vhost));
             if (r.status() != 404) {
                 org.daemoxcp.web.security.AuthStore.audit(ctx.admin, "SITE_DELETED", "site=" + vhost + " user="
@@ -412,9 +476,23 @@ final class SiteOps {
         }
     }
 
-    /** A site isolated (SiteUser.isolate), root's line with the request's administrator and address. */
+    /**
+     * A site isolated (SiteUser.isolate), root's line with the request's administrator and address. Not while its files are
+     * worked on (FileJobs): what a copy made by root was still to bring in would stay root's, for the site to never change.
+     */
     private static JSONObject isolated(String domain, WorkOps.Context ctx) {
-        JSONObject r = SiteUser.isolate(domain);
+        String busyName = domain.toLowerCase(java.util.Locale.ROOT);
+        JSONObject r;
+        if (!VirtualHost.busy.add(busyName)) {
+            r = new JSONObject().put("success", false).put("error", org.daemoxcp.web.i18n.I18n.tr("server.vhost.busy"));
+        } else {
+            try {
+                r = FileJobs.idle(domain) ? SiteUser.isolate(domain)
+                        : new JSONObject().put("success", false).put("error", org.daemoxcp.web.i18n.I18n.tr("server.w.fm.busy"));
+            } finally {
+                VirtualHost.busy.remove(busyName);
+            }
+        }
         LOGGER.info("Isolation of " + domain + " by " + ctx.admin + ": " + (r.optBoolean("success") ? "done as " + r.optString("user") : r.optString("error")));
         org.daemoxcp.web.security.AuthStore.audit(ctx.admin, "SITE_ISOLATED", "vhost=" + domain + " user=" + r.optString("user")
                 + " success=" + r.optBoolean("success"), ctx.clientIp);

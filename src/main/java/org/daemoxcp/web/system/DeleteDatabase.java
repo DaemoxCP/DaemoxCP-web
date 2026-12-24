@@ -5,7 +5,6 @@ import org.json.JSONObject;
 import org.daemoxcp.web.Main;
 import org.daemoxcp.web.i18n.I18n;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.sql.Connection;
@@ -512,13 +511,8 @@ public final class DeleteDatabase {
         // The same format as the SQL Export page, which shows it and lets you download
         // it; it can be reimported with SQL Import into a recreated database.
         Path file = folder.resolve(db + "-before-deletion-" + when + ".sql");
-        try {
-            MysqlBackup.export(db, org.daemoxcp.web.security.PanelSecrets.mysqlRootPassword(), file, null, null);
-        } catch (Exception e) {
-            // A half-done copy would look good: remove it.
-            Files.deleteIfExists(file);
-            throw e;
-        }
+        // Whole and on the disk before it returns, or an exception and nothing (MysqlBackup): the database is deleted next.
+        MysqlBackup.export(db, org.daemoxcp.web.security.PanelSecrets.mysqlRootPassword(), file, null, null);
         return file;
     }
 }

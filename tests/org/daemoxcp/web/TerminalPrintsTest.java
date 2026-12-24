@@ -52,7 +52,9 @@ public class TerminalPrintsTest {
     /** The prints kept on purpose outside those classes: a file, and the start of each print it may keep. */
     static final java.util.Map<String, List<String>> KEPT = java.util.Map.of(
             "org/daemoxcp/web/system/SiteFilesWorker.java", List.of("System.out.print(r);"),
-            "org/daemoxcp/web/system/StartWork.java", List.of("System.out.println(OVER);"));
+            "org/daemoxcp/web/system/StartWork.java", List.of("System.out.println(OVER);"),
+            // The menu's log not writable: the lines go to the terminal, or nowhere.
+            "org/daemoxcp/web/util/MenuLog.java", List.of("if (record.getLevel().intValue() < Level.WARNING.intValue()) System.err.print(text)"));
 
     /**
      * A print to the terminal: System.out or System.err, and a stack trace printed there (printStackTrace() or

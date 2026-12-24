@@ -3,7 +3,6 @@ package org.daemoxcp.web.system;
 import org.daemoxcp.web.util.Shell;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -131,8 +130,7 @@ public final class MysqlCrl {
     /** A root's file, rw-------, written whole. */
     static void write(Path p, String text) throws IOException {
         if (Files.isSymbolicLink(p)) Files.delete(p);
-        Files.writeString(p, text, StandardCharsets.UTF_8);
-        Files.setPosixFilePermissions(p, PosixFilePermissions.fromString("rw-------"));
+        AtomicReplace.text(p, text, "rw-------");
     }
 
     /** True if the CRL is there, signed by the CA, and valid for more than RENEW_BEFORE. */

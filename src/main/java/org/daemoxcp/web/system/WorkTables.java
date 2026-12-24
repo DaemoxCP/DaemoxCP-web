@@ -207,27 +207,86 @@ public final class WorkTables {
         c.setAutoCommit(false);
         try {
             int written = 0;
-            String marks = String.join(", ", java.util.Collections.nCopies(t.columns().size(), "?"));
             if (in != null) {
                 for (int i = 0; i < in.length(); i++) {
                     JSONObject r = in.optJSONObject(i);
                     if (!t.valid().test(r)) throw new SQLException("row " + i + " is not a row of " + t.name());
-                    try (PreparedStatement p = c.prepareStatement("INSERT OR IGNORE INTO " + t.name()
-                            + " (" + String.join(", ", t.columns()) + ") VALUES (" + marks + ")")) {
-                        p.setInt(1, r.getInt("id"));
-                        int n = t.columns().size();
-                        for (int k = 1; k < n; k++) {
-                            String v = r.optString(t.columns().get(k), "");
-                            // The dates as they were: empty is no date (NULL), never the time of the move.
-                            if (v.isEmpty() && k >= n - t.dates()) p.setNull(k + 1, java.sql.Types.VARCHAR);
-                            else p.setString(k + 1, v);
-                        }
-                        written += p.executeUpdate();
-                    }
+                    written += insert(c, t, r);
                 }
             }
             c.commit();
             return new JSONObject().put("written", written).put("rows", rowsOf(c, t));
+        } catch (SQLException | RuntimeException e) {
+            c.rollback();
+            throw e;
+        } finally {
+            c.setAutoCommit(auto);
+        }
+    }
+
+    /** A checked row written with its id, unless its id is there already: how many were written. */
+    private static int insert(Connection c, Table t, JSONObject r) throws SQLException {
+        String marks = String.join(", ", java.util.Collections.nCopies(t.columns().size(), "?"));
+        try (PreparedStatement p = c.prepareStatement("INSERT OR IGNORE INTO " + t.name()
+                + " (" + String.join(", ", t.columns()) + ") VALUES (" + marks + ")")) {
+            p.setInt(1, r.getInt("id"));
+            int n = t.columns().size();
+            for (int k = 1; k < n; k++) {
+                String v = r.optString(t.columns().get(k), "");
+                // The dates as they were: empty is no date (NULL), never the time of the move.
+                if (v.isEmpty() && k >= n - t.dates()) p.setNull(k + 1, java.sql.Types.VARCHAR);
+                else p.setString(k + 1, v);
+            }
+            return p.executeUpdate();
+        }
+    }
+
+    /**
+     * The panel's list of the MySQL users follows MySQL (MysqlReinstall): the rows of now kept under the name
+     * {@code keep}, as they are stored (the passwords encrypted), then those kept under {@code back} put back, or none.
+     * All in one transaction; asked twice with the same name it is done once.
+     */
+    public static JSONObject swapMysqlUsers(JSONObject args) throws SQLException {
+        String keep = args.optString("keep", ""), back = args.optString("back", "");
+        if (!MysqlReinstall.validSuffix(keep) || !back.isEmpty() && !MysqlReinstall.validSuffix(back)) throw new IllegalArgumentException("not a name of a MySQL set aside");
+        DatabaseManager db = org.daemoxcp.web.Main.dbManager;
+        MYSQL_USERS.ensure().accept(db);
+        Connection c = db.get_connection();
+        boolean auto = c.getAutoCommit();
+        c.setAutoCommit(false);
+        try {
+            try (java.sql.Statement st = c.createStatement()) {
+                st.executeUpdate("CREATE TABLE IF NOT EXISTS mysql_users_kept (name TEXT PRIMARY KEY, users TEXT NOT NULL)");
+            }
+            JSONArray now = rowsOf(c, MYSQL_USERS);
+            int kept;
+            try (PreparedStatement p = c.prepareStatement("INSERT OR IGNORE INTO mysql_users_kept (name, users) VALUES (?, ?)")) {
+                p.setString(1, keep);
+                p.setString(2, now.toString());
+                kept = p.executeUpdate();
+            }
+            int put = 0;
+            if (kept == 1) {
+                try (java.sql.Statement st = c.createStatement()) {
+                    st.executeUpdate("DELETE FROM mysql_users");
+                }
+                if (!back.isEmpty()) {
+                    try (PreparedStatement p = c.prepareStatement("SELECT users FROM mysql_users_kept WHERE name = ?")) {
+                        p.setString(1, back);
+                        try (java.sql.ResultSet rs = p.executeQuery()) {
+                            JSONArray rows = rs.next() ? new JSONArray(rs.getString(1)) : new JSONArray();
+                            for (int i = 0; i < rows.length(); i++)
+                                if (validMysqlUser(rows.optJSONObject(i))) put += insert(c, MYSQL_USERS, rows.getJSONObject(i));
+                        }
+                    }
+                    try (PreparedStatement p = c.prepareStatement("DELETE FROM mysql_users_kept WHERE name = ?")) {
+                        p.setString(1, back);
+                        p.executeUpdate();
+                    }
+                }
+            }
+            c.commit();
+            return new JSONObject().put("kept", kept == 1 ? now.length() : 0).put("back", put);
         } catch (SQLException | RuntimeException e) {
             c.rollback();
             throw e;

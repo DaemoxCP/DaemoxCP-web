@@ -1,5 +1,4 @@
 .CodeMirror { height: 450px; border: 1px solid var(--border-color); border-radius: 5px; font-size: 13px; }
-.php-info-card { border-left: 4px solid #777bb3; }
 .param-card { transition: all 0.2s; }
 .param-card:hover { box-shadow: 0 4px 8px rgba(0,0,0,0.1); }
 .severity-critical { background-color: #dc3545 !important; }
@@ -13,9 +12,6 @@
 .log-line:hover { background: #2d2d2d; }
 .backup-item { display: flex; justify-content: space-between; align-items: center; padding: 10px 15px; border: 1px solid var(--border-color); border-radius: 5px; margin-bottom: 10px; }
 .backup-item:hover { background: var(--table-stripe); }
-.nav-pills .nav-link.active { background-color: #4f5b93; }
 .editor-toolbar { background: var(--table-stripe); padding: 10px; border-radius: 5px 5px 0 0; border: 1px solid var(--border-color); border-bottom: none; }
 /* What were style attributes (the strict policy refuses them, CLASS-SPLIT.md stage 2e-ii). */
-.card.param-ok { border-left: 4px solid #28a745; }
-.card.param-warn { border-left: 4px solid #fd7e14; }
 .log-viewer.log-160 { height: 160px; }

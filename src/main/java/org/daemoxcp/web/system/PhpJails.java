@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFileAttributes;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
@@ -15,6 +16,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.logging.Logger;
@@ -79,6 +81,16 @@ public final class PhpJails {
     }
 
     static String jailName(String version) { return "daemoxcp_" + pkgName(version); }
+
+    /** What to write after sysrc for the jails with PHP to start with the server; empty when they do. */
+    static String missingAtBoot() {
+        List<String> out = new ArrayList<>();
+        String enable = AtBoot.missing("jail");
+        if (enable != null) out.add(enable);
+        String list = " " + run(Duration.ofSeconds(10), "/usr/sbin/sysrc", "-n", "jail_list").outputTrim() + " ";
+        for (String v : present()) if (!list.contains(" " + jailName(v) + " ")) out.add("jail_list+=" + jailName(v));
+        return String.join(" ", out);
+    }
 
     /** The jail's console log, as its configuration names it. */
     static String consoleLog(String version) { return logDir + "/jail_console_" + jailName(version) + ".log"; }
@@ -195,7 +207,10 @@ public final class PhpJails {
 
     // ---------- what there is ----------
 
-    /** The versions whose jail's configuration is the panel's, from /etc/jail.conf.d. */
+    /**
+     * The versions whose jail is ready, from the panel's configurations in /etc/jail.conf.d: one still being made, or whose
+     * making was interrupted ({@link #making}), is not one a site may use yet.
+     */
     static List<String> present() {
         List<String> out = new ArrayList<>();
         Path d = Path.of(confDir);
@@ -203,12 +218,143 @@ public final class PhpJails {
         try (var s = Files.list(d)) {
             for (Path p : s.toList()) {
                 Matcher m = Pattern.compile("daemoxcp_(php[0-9]{2,3})\\.conf").matcher(p.getFileName().toString());
-                if (m.matches() && version(m.group(1)) != null) out.add(version(m.group(1)));
+                if (m.matches() && version(m.group(1)) != null && !Files.exists(making(version(m.group(1))), LinkOption.NOFOLLOW_LINKS))
+                    out.add(version(m.group(1)));
             }
         } catch (IOException e) {
             LOGGER.warning("[PhpJails] " + d + " not listed: " + e.getMessage());
         }
         out.sort(PhpJails::compare);
+        return out;
+    }
+
+    /**
+     * The mark of a jail being made: there from before its dataset until it is ready, or until all of it is undone. The
+     * program that makes it holds the file's lock, which the system drops when that program ends, however it ends: a mark
+     * nobody holds is a making a cut connection, a power cut or a kill stopped halfway. Beside the jail's configuration,
+     * where every part of the panel can see it, not in the work folder, which only root enters.
+     *
+     * <p>23/12/2026, an installation on the VM with the terminal's connection cut while the base was downloaded: the
+     * dataset it had made was "there already, not the panel's: left alone" for every later try, and PHP could not be
+     * installed any more. Cut later, with the configuration written and PHP not installed yet, the jail counted as ready.
+     */
+    static Path making(String version) { return Path.of(confDir, jailName(version) + ".making"); }
+
+    /**
+     * True for a jail with its configuration and FreeBSD's base but no PHP in it, and no site's: what a making of the
+     * panel's before 1.0.4 left when it was interrupted that late. A jail whose dataset is not mounted is not one: its
+     * folder is empty, FreeBSD's included.
+     */
+    static boolean withoutPhp(String version) {
+        Path p = path(version);
+        return Files.isDirectory(p.resolve("etc"), LinkOption.NOFOLLOW_LINKS) && Files.notExists(p.resolve("usr/local/sbin/php-fpm"), LinkOption.NOFOLLOW_LINKS)
+                && pools(version).isEmpty();
+    }
+
+    /** Why the version's dataset is not to be taken down as an unfinished one; null when it is not there, or nothing of a site's is in it. */
+    private static String mustStay(String version, String ds) {
+        if (!datasetThere(ds)) return null;
+        if (!"yes".equals(run(Duration.ofSeconds(15), "/sbin/zfs", "get", "-H", "-o", "value", "mounted", ds).outputTrim()))
+            return ds + " is there and is not mounted, so what it holds is not known: left alone (mount it with \"zfs mount " + ds + "\", then try again)";
+        List<String> sites = pools(version);
+        return sites.isEmpty() ? null : ds + " is there already with the PHP of " + sites + ", and its configuration is not: left alone";
+    }
+
+    /** The lock on a mark, held until closed; {@code found}: it was there, left by a making that was interrupted. */
+    record Mark(Path file, java.nio.channels.FileChannel channel, boolean found) implements AutoCloseable {
+        /** Taken, made if it is not there; null when another program holds it, or has just finished with it. */
+        static Mark take(Path file) throws IOException { return take(file, true); }
+
+        /** Taken if it is there; null when it is not, or another program holds it. */
+        static Mark takeExisting(Path file) throws IOException { return take(file, false); }
+
+        private static Mark take(Path file, boolean make) throws IOException {
+            java.nio.channels.FileChannel c;
+            boolean found;
+            while (true) {
+                try {
+                    c = java.nio.channels.FileChannel.open(file, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+                    found = true;
+                    break;
+                } catch (java.nio.file.NoSuchFileException e) {
+                    if (!make) return null;
+                }
+                try {
+                    c = java.nio.channels.FileChannel.open(file, Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS),
+                            PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+                    found = false;
+                    break;
+                } catch (java.nio.file.FileAlreadyExistsException e) {
+                    // made by another program between the two: it is looked at like one that was there
+                }
+            }
+            boolean taken = false;
+            try {
+                taken = c.tryLock() != null && still(file, c);
+            } catch (java.nio.channels.OverlappingFileLockException e) {
+                // held by this same program
+            } finally {
+                if (!taken) c.close();
+            }
+            return taken ? new Mark(file, c, found) : null;
+        }
+
+        /**
+         * Whether the file locked is the one that has the name now: the program that held it removes it when the jail is
+         * ready, and the lock of a removed file would say "interrupted" of a jail just finished. Asked by giving the
+         * locked one a length of its own (a hole, no space on the disk) and looking at the length by name. Never by
+         * opening the file: the system drops a program's locks on a file as soon as it closes any opening of it, and a
+         * jail being made would be anybody's to take down.
+         */
+        private static boolean still(Path file, java.nio.channels.FileChannel c) throws IOException {
+            long mine = 1 + new java.security.SecureRandom().nextLong(1L << 40);
+            c.truncate(0);
+            c.write(java.nio.ByteBuffer.wrap(new byte[] { '\n' }), mine - 1);
+            try {
+                return Files.readAttributes(file, java.nio.file.attribute.BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).size() == mine;
+            } catch (java.nio.file.NoSuchFileException e) {
+                return false;
+            }
+        }
+
+        @Override
+        public void close() throws IOException { channel.close(); }
+    }
+
+    /**
+     * The jails whose making was interrupted, taken down, so that the version can be asked for again: what was done, one
+     * line each. One being made right now, by this program or by another, is left to it.
+     */
+    static synchronized List<String> removeInterrupted(Log log) {
+        List<String> out = new ArrayList<>();
+        Path d = Path.of(confDir);
+        if (!Files.isDirectory(d, LinkOption.NOFOLLOW_LINKS)) return out;
+        List<String> versions = new ArrayList<>();
+        try (var s = Files.list(d)) {
+            for (Path p : s.toList()) {
+                Matcher m = Pattern.compile("daemoxcp_(php[0-9]{2,3})\\.making").matcher(p.getFileName().toString());
+                if (m.matches() && version(m.group(1)) != null) versions.add(version(m.group(1)));
+            }
+        } catch (IOException e) {
+            return List.of(d + " not listed: " + e.getMessage());
+        }
+        for (String v : versions) {
+            try (Mark mark = Mark.takeExisting(making(v))) {
+                if (mark == null) continue;
+                // A site's PHP is never in a jail being made: this one is ready, whatever the mark says.
+                if (!pools(v).isEmpty()) {
+                    Files.deleteIfExists(making(v));
+                    continue;
+                }
+                String pool = pool();
+                String r = pool == null ? "the system is not on ZFS" : mustStay(v, dataset(pool, v));
+                if (r == null) r = takeDown(v, dataset(pool, v), log);
+                if (r == null) Files.deleteIfExists(making(v));
+                out.add("PHP " + v + ": " + (r == null ? "removed" : "NOT removed: " + r));
+            } catch (IOException e) {
+                out.add("PHP " + v + ": NOT removed: " + e.getMessage());
+            }
+        }
         return out;
     }
 
@@ -279,9 +425,48 @@ public final class PhpJails {
      * the package turn (PackageQueue): it installs packages.
      */
     public static synchronized String make(String version, Log log) {
+        if (pkgName(version) == null) return "not a PHP version: " + version;
+        if (present().contains(version) && !withoutPhp(version)) return "PHP " + version + "'s jail is there already";
+        try {
+            Path work = Path.of(workDir);
+            Files.createDirectories(work);
+            Files.setPosixFilePermissions(work, PosixFilePermissions.fromString("rwx------"));
+            Files.createDirectories(Path.of(confDir));
+            try (Mark mark = Mark.take(making(version))) {
+                if (mark == null) return "PHP " + version + "'s jail is being made right now by another program (the panel, or a terminal menu)";
+                // Looked at again with the mark held: another program may have finished it between the two looks. By its
+                // configuration: present() leaves out one with a mark, and this one has ours now.
+                boolean configured = Files.isRegularFile(conf(version), LinkOption.NOFOLLOW_LINKS), unfinished = configured && withoutPhp(version);
+                if (configured && !mark.found() && !unfinished) {
+                    Files.deleteIfExists(making(version));
+                    return "PHP " + version + "'s jail is there already";
+                }
+                boolean interrupted = unfinished || mark.found();
+                boolean[] ours = {interrupted && pools(version).isEmpty()};
+                String why = make(version, ours, log);
+                // Kept while something of an unfinished jail is there (undo said so): the next try, or start, removes it.
+                // Never on what this making did not make: a mark means "to be removed".
+                String pool = pool();
+                if (why == null || !ours[0] || pool == null || !Files.exists(conf(version), LinkOption.NOFOLLOW_LINKS) && !datasetThere(dataset(pool, version)))
+                    Files.deleteIfExists(making(version));
+                return why;
+            }
+        } catch (IOException e) {
+            log.line("error: " + e);
+            return "error: " + e.getMessage();
+        }
+    }
+
+    private static boolean datasetThere(String ds) {
+        return run(Duration.ofSeconds(15), "/sbin/zfs", "list", "-H", "-o", "name", ds).success();
+    }
+
+    /**
+     * {@link #make(String, Log)}, with the version's mark held; {@code ours[0]}: what is there is an unfinished making's
+     * (true when an earlier one left its mark), set as soon as this one makes something.
+     */
+    private static String make(String version, boolean[] ours, Log log) {
         String pkg = pkgName(version);
-        if (pkg == null) return "not a PHP version: " + version;
-        if (present().contains(version)) return "PHP " + version + "'s jail is there already";
         String pool = pool();
         if (pool == null) return "the system is not on ZFS: a PHP jail needs a dataset of its own";
         String host = run(Duration.ofSeconds(10), "/bin/freebsd-version", "-u").outputTrim();
@@ -301,17 +486,24 @@ public final class PhpJails {
                     && !step(log, Duration.ofSeconds(60), null, "/sbin/zfs", "create", "-o", "mountpoint=" + jailsRoot, "-o", "setuid=off",
                     pool + "/" + PARENT))
                 return "the parent dataset was not made";
-            if (run(Duration.ofSeconds(15), "/sbin/zfs", "list", "-H", "-o", "name", ds).success())
-                return ds + " is there already, not the panel's: left alone";
+            if (ours[0] || datasetThere(ds)) {
+                // Without a mark: a making of the panel's before 1.0.4 that was interrupted, unless it runs or a site's
+                // PHP is in it (a jail that served sites and lost its configuration).
+                String stay = mustStay(version, ds);
+                if (stay == null && !ours[0] && running(version)) stay = ds + " is there already and its jail runs, without its configuration: left alone";
+                if (stay != null) return stay;
+                ours[0] = true;
+                log.line("an earlier making of this jail was interrupted: what it left is removed first");
+                String r = takeDown(version, ds, log);
+                if (r != null) return r;
+            }
             if (Files.exists(p, LinkOption.NOFOLLOW_LINKS)) return p + " is there already: left alone";
             // setuid=off (NO_SETUID): see noSetuid.
             if (!step(log, Duration.ofSeconds(60), null, "/sbin/zfs", "create", "-o", "setuid=off", ds)) return "the dataset was not made";
-            created = true;
+            created = ours[0] = true;
 
             // FreeBSD's base, checked against the release's MANIFEST before root extracts anything of it.
             Path work = Path.of(workDir);
-            Files.createDirectories(work);
-            Files.setPosixFilePermissions(work, PosixFilePermissions.fromString("rwx------"));
             Path manifest = work.resolve("MANIFEST"), base = work.resolve("base.txz");
             Files.deleteIfExists(manifest);
             Files.deleteIfExists(base);
@@ -357,7 +549,6 @@ public final class PhpJails {
             if (!inJail.equals(host)) return undo(version, ds, log, "the jail's FreeBSD is not the host's (" + inJail + ")");
 
             // Its configuration, then rc starts it at every boot.
-            Files.createDirectories(Path.of(confDir));
             Files.writeString(fstab(version), "# Made by DaemoxCP Web: the folders of the sites on PHP " + version + " (PHP-JAILS.md stage 2).\n", StandardCharsets.UTF_8);
             Files.writeString(conf(version), jailConf(version), StandardCharsets.UTF_8);
             if (!step(log, Duration.ofSeconds(30), null, "/usr/sbin/sysrc", "jail_enable=YES")
@@ -772,7 +963,8 @@ public final class PhpJails {
         for (String v : offered(rq, present)) {
             Map<String, Object> m = new TreeMap<>();
             m.put("version", v);
-            boolean there = present.contains(v);
+            // One without PHP (a making of before 1.0.4 that was interrupted) is to be installed, not a version to use.
+            boolean there = present.contains(v) && !withoutPhp(v);
             boolean up = there && running(v);
             m.put("state", !there ? "absent" : up ? "ready" : "stopped");
             if (up) {
@@ -840,6 +1032,13 @@ public final class PhpJails {
      * each of the panel's jails that is not running is started (rc starts them at boot; this is for one stopped since).
      */
     public static void ensureAtBoot() {
+        // A jail whose making was interrupted, removed: in a thread of its own, a jail that dies may take two minutes.
+        StartWork.start("php-jails-interrupted", () -> {
+            for (String l : removeInterrupted(line -> { })) {
+                if (l.contains("NOT removed")) LOGGER.warning("[PhpJails] a jail whose making was interrupted: " + l);
+                else LOGGER.info("[PhpJails] DONE: a jail whose making was interrupted: " + l + ". It can be asked for again.");
+            }
+        });
         if (present().isEmpty()) return;
         // A jail's PHP-FPM a panel held still while it moved a site (SitePhp.Held) and that stopped before letting it go.
         for (String v : present()) {

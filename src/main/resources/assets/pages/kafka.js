@@ -91,7 +91,7 @@ async function loadKafkaSslDiag() {
         box.innerHTML =
             (dbz.ok === false ? '<div class="alert alert-warning py-2 mb-2"><i class="fas fa-exclamation-triangle me-1" aria-hidden="true"></i>' + t('kafka.ssl.dbzProblem.html', { detail: escHtml(dbz.detail || '') }) + '</div>'
                 : (dbz.ok === true ? '<div class="alert alert-success py-2 mb-2"><i class="fas fa-check-circle me-1" aria-hidden="true"></i>' + t('kafka.ssl.dbzOk') + '</div>' : ''))
-            + '<div class="table-responsive"><table class="table table-sm table-striped align-middle mb-2"><caption class="visually-hidden">' + t('kafka.ssl.diag') + '</caption><thead><tr><th scope="col">' + t('kafka.ssl.col.cert') + '</th><th scope="col">' + t('kafka.ssl.col.expires') + '</th><th scope="col">' + t('kafka.ssl.col.status') + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+            + '<div class="table-responsive"><table class="table table-sm table-striped align-middle mb-2"><caption class="visually-hidden">' + t('kafka.ssl.diag') + '</caption><thead class="table-light"><tr><th scope="col">' + t('kafka.ssl.col.cert') + '</th><th scope="col">' + t('kafka.ssl.col.expires') + '</th><th scope="col">' + t('kafka.ssl.col.status') + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
             + '<div class="small text-muted">JKS Debezium: keystore ' + (g.debeziumKeystore ? '✅' : '❌') + ' · truststore ' + (g.debeziumTruststore ? '✅' : '❌') + ' · server require_secure_transport=<code>' + escHtml((g.server || {}).require_secure_transport || '?') + '</code></div>';
     } catch (e) {
         box.innerHTML = '<div class="alert alert-danger py-2 mb-0">' + escHtml(t('common.error', { message: e.message })) + '</div>';
@@ -1359,7 +1359,7 @@ let mysqlUsers = [];
                 return;
             }
             el.innerHTML = '<div class="table-responsive"><table class="table table-cards table-sm align-middle mb-0"><caption class="visually-hidden">' + t('kafka.preset.title') + '</caption>' +
-                '<thead><tr><th scope="col">Preset</th><th scope="col">Database</th><th scope="col">' + t('kafka.preset.col.tables') + '</th><th scope="col" class="text-end">' + t('common.actions') + '</th></tr></thead><tbody>' +
+                '<thead class="table-light"><tr><th scope="col">Preset</th><th scope="col">Database</th><th scope="col">' + t('kafka.preset.col.tables') + '</th><th scope="col" class="text-end">' + t('common.actions') + '</th></tr></thead><tbody>' +
                 _presetsCache.map(function(p, i) {
                     const inc = (p.tableIncludeList || '').trim();
                     const tablesInfo = inc ? escHtml(tn('kafka.preset.included', inc.split(',').filter(Boolean).length)) : '<span class="text-muted">' + t('kafka.preset.all') + '</span>';

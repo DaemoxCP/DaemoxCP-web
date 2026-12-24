@@ -154,7 +154,7 @@ public class KafkaApiTest {
         FakeExchange host = new FakeExchange("POST", "/kafka_api", "{\"action\":\"status\"}").withCookie().withToken(csrf);
         host.requestHeaders.set("Host", "evil.example.net");
         FakeExchange.run(new KafkaApi(), host);
-        check("another Host: closed with no answer", host.closed && host.status == -1);
+        check("another Host: 421 and one sentence", host.misdirected());
         FakeExchange none = FakeExchange.run(new KafkaApi(), new FakeExchange("POST", "/kafka_api", "{\"action\":\"list_topics\"}").withToken(csrf));
         check("no session: 401 in the shape (until 06/12/2026 in English)", refused(none, 401, tr("server.common.unauthorized")));
         FakeExchange get = FakeExchange.run(new KafkaApi(), new FakeExchange("GET", "/kafka_api", null).withCookie());

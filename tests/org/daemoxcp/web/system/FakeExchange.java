@@ -112,6 +112,16 @@ public final class FakeExchange extends HttpExchange {
         return output.toString(StandardCharsets.UTF_8);
     }
 
+    /**
+     * The answer to a Host that is not the panel's (HostCheck.refuse): 421 and one sentence, no cookie, nothing that
+     * says what program answers. Until 23/12/2026 the connection was closed with no answer, and whoever had given the
+     * panel another name in the DNS saw only the browser's error.
+     */
+    public boolean misdirected() {
+        return closed && status == 421 && text().equals(org.daemoxcp.web.webserver.HostCheck.MISDIRECTED)
+                && responseHeaders.getFirst("Set-Cookie") == null;
+    }
+
     /** The answer's body as it was sent, byte for byte (a download). */
     public byte[] bytes() {
         return output.toByteArray();

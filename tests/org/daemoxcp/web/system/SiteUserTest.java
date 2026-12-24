@@ -82,14 +82,14 @@ public class SiteUserTest {
         @Override public SafeTree.Result files(String what, List<String> names, String owner, String mode) {
             Path p = SiteUser.sites.resolve(String.join("/", names));
             commands.add("safetree " + what + " " + p + " " + (owner == null ? "-" : owner) + " " + (mode == null ? "-" : mode));
-            if (entryFails && what.equals("entry")) return new SafeTree.Result(0, 0, 0, List.of(), List.of(), List.of("the test's refusal"));
+            if (entryFails && what.equals("entry")) return new SafeTree.Result(0, 0, 0, 0, List.of(), List.of(), List.of("the test's refusal"));
             try {
                 if (what.equals("folder")) Files.createDirectories(p);
             } catch (Exception e) {
-                return new SafeTree.Result(0, 0, 0, List.of(), List.of(), List.of(p + ": " + e.getMessage()));
+                return new SafeTree.Result(0, 0, 0, 0, List.of(), List.of(), List.of(p + ": " + e.getMessage()));
             }
             if (owner != null && !what.equals("folder") && !what.equals("file")) owners.put(p, owner.split(":")[0]);
-            return new SafeTree.Result(0, 0, 0, List.of(), List.of(), List.of());
+            return new SafeTree.Result(0, 0, 0, 0, List.of(), List.of(), List.of());
         }
         @Override public boolean socketReady(String path) { return socketOk; }
         @Override public Optional<String> owner(Path p) { return Optional.of(owners.getOrDefault(p, "root")); }

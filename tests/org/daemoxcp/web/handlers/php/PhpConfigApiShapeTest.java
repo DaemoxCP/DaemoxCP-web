@@ -170,7 +170,7 @@ public class PhpConfigApiShapeTest {
         FakeExchange otherHost = new FakeExchange("GET", "/php_config_api?" + info, null).withCookie();
         otherHost.requestHeaders.set("Host", "evil.example");
         s = FakeExchange.run(new PhpConfigApi(), otherHost);
-        check("another Host: closed with no answer", s.closed && s.status < 0);
+        check("another Host: 421 and one sentence", s.misdirected());
         s = FakeExchange.run(new PhpConfigApi(), new FakeExchange("PUT", "/php_config_api", "{}").withCookie().withToken(csrf));
         check("PUT: 405 with Allow GET, POST (" + error(s) + ")", s.status == 405
                 && "GET, POST".equals(s.responseHeaders.getFirst("Allow")) && error(s).equals(I18n.tr("server.common.methodNotAllowed")));

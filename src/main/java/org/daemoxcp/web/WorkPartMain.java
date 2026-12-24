@@ -60,8 +60,8 @@ final class WorkPartMain {
                 java.util.Map.entry(org.daemoxcp.web.system.CloudflareDns.CALL, org.daemoxcp.web.system.CloudflareDns::serve),
                 java.util.Map.entry("rows", org.daemoxcp.web.system.WorkTables::rows),
                 java.util.Map.entry("import_rows", org.daemoxcp.web.system.WorkTables::importRows),
-                java.util.Map.entry("clear_mysql_users", a -> new org.json.JSONObject().put("cleared", Main.dbManager.mysqlUserRows().size())
-                        .put("done", Main.dbManager.clearAllMysqlUsers())),
+                // MySQL installed again, or put back, from the terminal: the list of its users follows it (MysqlReinstall).
+                java.util.Map.entry("swap_mysql_users", org.daemoxcp.web.system.WorkTables::swapMysqlUsers),
                 // A site deleted (root's SiteOps): the accounts it used no longer have a site (MYSQL-ACCOUNT-CERTS.md).
                 java.util.Map.entry("mysql_users_site_gone", a -> {
                     String site = a.optString("site", "");
@@ -96,6 +96,7 @@ final class WorkPartMain {
                     String w = org.daemoxcp.web.system.RunningWork.first();
                     return w == null ? new org.json.JSONObject() : new org.json.JSONObject().put("work", w);
                 }));
+        org.daemoxcp.web.system.HalfMade.clean(org.daemoxcp.web.system.WorkPart.sqlExports());
         try {
             org.daemoxcp.web.webserver.WorkChannel.open(org.daemoxcp.web.system.WorkPart.socket(), "root",
                     org.daemoxcp.web.webserver.Routes.workRoutes(), internal);

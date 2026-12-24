@@ -2,19 +2,20 @@
 <html lang="{{lang}}">
 <head>
 {{HEAD:mysql-config}}
-    <title>{{t:mysqlConf.title}}</title>
-<link rel="stylesheet" href="/cm/lib/codemirror.css">
-<link rel="stylesheet" href="/cm/theme/dracula.css">
+    <title>{{t:nav.mysqlConfig}} - {{t:brand.name}}</title>
 </head>
 <body>
 {{LAYOUT:mysql_config}}
-<main id="main" tabindex="-1" class="content container-fluid mt-4 px-4">
+<main id="main" tabindex="-1" class="content container mt-4">
     <div class="content-container">
-        <h1 class="h2 mb-4"><i class="fas fa-database me-2 mysql-icon" aria-hidden="true"></i>{{t:nav.mysqlConfig}}</h1>
+        <div class="page-head">
+            {{TITLE}}
+        </div>
+        <p class="page-lead">{{t:mysqlConf.lead}}</p>
 
         <!-- MySQL Info Card -->
-        <div class="card mb-4 mysql-info-card">
-            <div class="card-header bg-dark text-white"><h2 class="card-heading"><i class="fas fa-info-circle me-2" aria-hidden="true"></i>{{t:mysqlConf.status}}</h2></div>
+        <div class="card mb-4">
+            <div class="card-header"><h2 class="card-heading"><i class="fas fa-info-circle me-2" aria-hidden="true"></i>{{t:mysqlConf.status}}</h2></div>
             <div class="card-body">
                 <div class="row align-items-center">
                     <div class="col-md-2"><strong>{{t:vhosts.diag.version}}</strong> <span id="mysqlVersion" class="badge bg-primary">-</span></div>
@@ -22,8 +23,8 @@
                     <div class="col-md-2"><strong>Uptime:</strong> <span id="mysqlUptime" class="badge bg-info">-</span></div>
                     <div class="col-md-2"><strong>{{t:mysqlConf.connectionsLabel}}</strong> <span id="mysqlConnections" class="badge bg-info">-</span></div>
                     <div class="col-md-4 text-end">
-                        <button class="btn btn-sm btn-outline-primary me-1" id="btnReloadMysql" title="{{t:mysqlConf.reloadTitle}}"><i class="fas fa-redo me-1" aria-hidden="true"></i>Reload</button>
-                        <button class="btn btn-sm btn-primary" id="btnRestartMysql" title="Restart"><i class="fas fa-sync me-1" aria-hidden="true"></i>Restart</button>
+                        <button class="btn btn-sm btn-outline-primary me-1" id="btnReloadMysql" title="{{t:mysqlConf.reloadTitle}}"><i class="fas fa-sync-alt me-1" aria-hidden="true"></i>{{t:php.reload}}</button>
+                        <button class="btn btn-sm btn-warning" id="btnRestartMysql"><i class="fas fa-redo me-1" aria-hidden="true"></i>{{t:php.restart}}</button>
                     </div>
                 </div>
             </div>
@@ -51,8 +52,8 @@
             <!-- Quick Params Tab -->
             <div class="tab-pane fade show active" id="quick">
                 <!-- Remote Connections Toggle -->
-                <div class="card mb-4 card-noted">
-                    <div class="card-header bg-secondary text-white"><h2 class="card-heading"><i class="fas fa-network-wired me-2" aria-hidden="true"></i>{{t:mysqlConf.remote.title}}</h2></div>
+                <div class="card mb-4">
+                    <div class="card-header"><h2 class="card-heading"><i class="fas fa-network-wired me-2" aria-hidden="true"></i>{{t:mysqlConf.remote.title}}</h2></div>
                     <div class="card-body">
                         <fieldset class="mb-3" aria-describedby="remoteAccessNote">
                             <legend class="h5 mb-2" id="remoteAcceptTitle"><i class="fas fa-network-wired me-2" aria-hidden="true"></i>{{t:mysqlConf.remote.who}}</legend>
@@ -81,7 +82,7 @@
                         <div class="table-responsive">
                             <table class="table table-sm align-middle mb-3">
                                 <caption class="visually-hidden">{{t:mysqlConf.clients.caption}}</caption>
-                                <thead>
+                                <thead class="table-light">
                                     <tr>
                                         <th scope="col">{{t:mysqlConf.clients.colAddress}}</th>
                                         <th scope="col">{{t:mysqlConf.clients.colLabel}}</th>
@@ -114,7 +115,7 @@
 
                 <!-- Kafka Critical Parameters -->
                 <div class="card mb-4" id="kafkaParamsCard">
-                    <div class="card-header bg-success text-white"><h2 class="card-heading"><i class="fas fa-broadcast-tower me-2" aria-hidden="true"></i>{{t:mysqlConf.kafka.title}}</h2></div>
+                    <div class="card-header"><h2 class="card-heading"><i class="fas fa-broadcast-tower me-2" aria-hidden="true"></i>{{t:mysqlConf.kafka.title}}</h2></div>
                     <div class="card-body">
                         <div class="alert alert-success d-none" id="kafkaAllOk">
                             <i class="fas fa-check-circle me-2" aria-hidden="true"></i>{{t:mysqlConf.kafka.allOk}}
@@ -244,7 +245,7 @@
                         <span class="me-3"><i class="fas fa-bolt hot-reload me-1" aria-hidden="true"></i>{{t:mysqlConf.hotReloadNoRestart}}</span>
                         <span><i class="fas fa-sync-alt requires-restart me-1" aria-hidden="true"></i>{{t:mysqlConf.needsRestart}}</span>
                     </div>
-                    <button class="btn btn-success" id="btnSaveQuickMysql"><i class="fas fa-save me-1" aria-hidden="true"></i>{{t:mysqlConf.save}}</button>
+                    <button class="btn btn-primary" id="btnSaveQuickMysql"><i class="fas fa-save me-1" aria-hidden="true"></i>{{t:mysqlConf.save}}</button>
                 </div>
             </div>
 
@@ -254,7 +255,7 @@
                     <div><strong id="mycnfTitle"><i class="fas fa-file-code me-2" aria-hidden="true"></i>/usr/local/etc/mysql/my.cnf</strong></div>
                     <div>
                         <button class="btn btn-sm btn-outline-secondary me-1" id="btnValidateMycnf"><i class="fas fa-check me-1" aria-hidden="true"></i>{{t:mysqlConf.validate}}</button>
-                        <button class="btn btn-sm btn-success" id="btnSaveMycnf"><i class="fas fa-save me-1" aria-hidden="true"></i>{{t:mysqlConf.saveRestart}}</button>
+                        <button class="btn btn-sm btn-primary" id="btnSaveMycnf"><i class="fas fa-save me-1" aria-hidden="true"></i>{{t:mysqlConf.saveRestart}}</button>
                     </div>
                 </div>
                 <textarea id="mycnfEditor" aria-labelledby="mycnfTitle"></textarea>
@@ -277,7 +278,7 @@
                             <option value="character">Character Set</option>
                         </select>
                     </div>
-                    <button class="btn btn-outline-primary" id="btnRefreshVariables"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
+                    <button class="btn btn-outline-secondary" id="btnRefreshVariables"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
                 </div>
                 <div class="card">
                     <div class="card-body p-0 scroll-600">
@@ -292,8 +293,8 @@
             <!-- Status Tab -->
             <div class="tab-pane fade" id="status">
                 <div class="d-flex justify-content-between align-items-center mb-3">
-                    <h2 class="h4"><i class="fas fa-chart-bar me-2" aria-hidden="true"></i>MySQL Global Status</h2>
-                    <button class="btn btn-outline-primary" id="btnRefreshStatus"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
+                    <h2 class="section-title"><i class="fas fa-chart-bar me-2" aria-hidden="true"></i>MySQL Global Status</h2>
+                    <button class="btn btn-outline-secondary" id="btnRefreshStatus"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
                 </div>
                 <div class="row mb-4" id="statusSummary">
                     <!-- Status summary boxes -->
@@ -313,16 +314,16 @@
             <!-- Processes Tab -->
             <div class="tab-pane fade" id="processes">
                 <div class="d-flex justify-content-between align-items-center mb-3">
-                    <h2 class="h4"><i class="fas fa-tasks me-2" aria-hidden="true"></i>{{t:mysqlConf.activeProcesses}}</h2>
+                    <h2 class="section-title"><i class="fas fa-tasks me-2" aria-hidden="true"></i>{{t:mysqlConf.activeProcesses}}</h2>
                     <div>
-                        <button class="btn btn-outline-primary me-2" id="btnRefreshProcesses"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
+                        <button class="btn btn-outline-secondary me-2" id="btnRefreshProcesses"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
                         <button class="btn btn-danger" id="btnKillSelected" disabled><i class="fas fa-skull me-1" aria-hidden="true"></i>{{t:mysqlConf.killSelected}}</button>
                     </div>
                 </div>
                 <div class="table-responsive">
                     <table class="table table-cards table-hover">
                         <caption class="visually-hidden">{{t:mysqlConf.activeProcesses}}</caption>
-                        <thead class="table-dark">
+                        <thead class="table-light">
                             <tr>
                                 <th scope="col"><input type="checkbox" id="selectAllProcesses" aria-label="{{t:mysqlConf.selectAllProcesses}}"></th>
                                 <th scope="col">ID</th>
@@ -356,7 +357,7 @@
                         <label class="ms-2">query</label>
                     </div>
                     <div>
-                        <button class="btn btn-outline-primary me-2" id="btnRefreshSlowLog"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
+                        <button class="btn btn-outline-secondary me-2" id="btnRefreshSlowLog"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
                         <button class="btn btn-danger" id="btnClearSlowLog"><i class="fas fa-trash me-1" aria-hidden="true"></i>{{t:mysqlConf.clearLog}}</button>
                     </div>
                 </div>
@@ -367,7 +368,7 @@
             <!-- Security Tab -->
             <div class="tab-pane fade" id="security">
                 <div class="d-flex justify-content-between align-items-center mb-3">
-                    <h2 class="h4"><i class="fas fa-shield-alt me-2" aria-hidden="true"></i>{{t:common.securityCheck}}</h2>
+                    <h2 class="section-title"><i class="fas fa-shield-alt me-2" aria-hidden="true"></i>{{t:common.securityCheck}}</h2>
                     <button class="btn btn-outline-primary" id="btnRefreshSecurity"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:mysqlConf.rerunCheck}}</button>
                 </div>
                 <div id="securityContent">
@@ -378,8 +379,8 @@
             <!-- Backups Tab -->
             <div class="tab-pane fade" id="backups">
                 <div class="d-flex justify-content-between align-items-center mb-3">
-                    <h2 class="h4"><i class="fas fa-history me-2" aria-hidden="true"></i>{{t:mysqlConf.backups}}</h2>
-                    <button class="btn btn-outline-primary" id="btnRefreshBackups"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
+                    <h2 class="section-title"><i class="fas fa-history me-2" aria-hidden="true"></i>{{t:mysqlConf.backups}}</h2>
+                    <button class="btn btn-outline-secondary" id="btnRefreshBackups"><i class="fas fa-sync me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
                 </div>
                 <div class="alert alert-info">
                     <i class="fas fa-info-circle me-2" aria-hidden="true"></i>{{t:mysqlConf.backupsIntro}}
@@ -439,7 +440,7 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</button>
-                <button type="button" class="btn btn-success" id="confirmFixKafka"><i class="fas fa-check me-1" aria-hidden="true"></i>{{t:mysqlConf.kafka.apply}}</button>
+                <button type="button" class="btn btn-primary" id="confirmFixKafka"><i class="fas fa-check me-1" aria-hidden="true"></i>{{t:mysqlConf.kafka.apply}}</button>
             </div>
         </div>
     </div>

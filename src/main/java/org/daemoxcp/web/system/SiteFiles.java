@@ -127,21 +127,62 @@ public final class SiteFiles {
 
     // ===================== the file manager =====================
 
-    /**
-     * One operation of the file manager on a site: list, read, save, newfile, mkdir, rename, delete. The answer is
-     * the worker's JSON; a refusal carries a {@code code} (SiteFilesWorker), which FilesApi turns into a sentence.
-     */
+    /** The operations that need the copies' folder: the previous versions, and the files on their way in. */
+    private static final Set<String> WITH_COPIES = Set.of("save", "upload", "upload_stop", "versions", "read_version");
+    /** The operations that may go through a whole tree, or a large file ({@link #mayTakeLong}). */
+    static final Set<String> LONG = Set.of("delete", "chmod", "copy", "extract");
+
+    /** The most a short operation has. */
+    private static final Duration SHORT = Duration.ofSeconds(60);
+
+    /** Whether this one may take long: a deletion or a change of permissions of one entry alone does not. */
+    static boolean mayTakeLong(String op, JSONObject options) {
+        if (!LONG.contains(op)) return false;
+        if (op.equals("delete")) return options == null || !options.optBoolean("single");
+        return !op.equals("chmod") || options == null || options.optBoolean("inside");
+    }
+
+    /** Of those, the ones that make something new: under a name of its own until it is whole (SiteFilesWorker.MAKING_PREFIX). */
+    private static final Set<String> MAKES = Set.of("copy", "extract");
+
+    /** {@link #call(String, String, String, String, JSONObject, byte[])} without options. */
     public static JSONObject call(String domain, String op, String rel, String name, byte[] content) {
+        return call(domain, op, rel, name, null, content);
+    }
+
+    /**
+     * One operation of the file manager on a site (SiteFilesWorker.run lists them), with its options when it has some.
+     * The answer is the worker's JSON; a refusal carries a {@code code} (SiteFilesWorker), which FilesApi turns into a
+     * sentence.
+     */
+    public static JSONObject call(String domain, String op, String rel, String name, JSONObject options, byte[] content) {
         // A site the panel serves, not any folder of /home/panel with a name of that shape (config, database...).
         if (!VirtualHost.exists(domain)) return SiteFilesWorker.refusal("site");
         Runner r = runnerFor(domain);
         List<String> args = new ArrayList<>(List.of(op, publicHtml(domain).toString(), rel == null ? "" : rel,
                 name == null ? "" : name, r.root() ? "shared" : "private"));
-        if ("save".equals(op)) {
-            Path copies = copiesFolder(domain, r);
+        if (WITH_COPIES.contains(op) || options != null) {
+            Path copies = WITH_COPIES.contains(op) ? copiesFolder(domain, r) : null;
             args.add(copies == null ? "" : copies.toString());
         }
-        Duration timeout = "delete".equals(op) ? Duration.ofMinutes(10) : Duration.ofSeconds(60);
+        String making = null;
+        Set<String> onTheirWay = SHOWS.contains(op) ? FilesBeingMade.of(domain) : null;
+        // A search stops at a number of things found: the ones on their way are told to it, not only taken away after.
+        if (op.equals("find") && !onTheirWay.isEmpty()) {
+            args.add("");
+            args.add(new JSONObject().put("without", new org.json.JSONArray(onTheirWay)).toString());
+        }
+        if (options != null) {
+            JSONObject o = new JSONObject(options.toString());
+            if (MAKES.contains(op)) {
+                FilesBeingMade.begins(making = SiteFilesWorker.newMakingName(), domain, o.optString("to", ""));
+                o.put("making", making);
+            }
+            args.add(o.toString());
+        }
+        // A long one is a job (FileJobs): nobody waits for it, and an hour is more than its limits of size and number take.
+        Duration timeout = mayTakeLong(op, options) ? Duration.ofHours(1) : SHORT;
+        boolean answered = false;
         try {
             Outcome o = launcher.run(workerArgv(r, args), environment(), content == null ? new byte[0] : content, null, timeout);
             if (o.timedOut()) return SiteFilesWorker.refusal("timeout");
@@ -150,10 +191,64 @@ public final class SiteFiles {
                 LOGGER.warning("[SiteFiles] " + op + " on " + domain + ": no answer from the worker, exit " + o.exit());
                 return SiteFilesWorker.refusal("failed").put("message", "exit " + o.exit());
             }
-            return new JSONObject(out);
+            answered = true;
+            JSONObject answer = new JSONObject(out);
+            if (answer.optBoolean(SiteFilesWorker.LEFT_BEHIND)) leftBehind(domain, making);
+            return onTheirWay == null ? answer : without(answer, onTheirWay, domain);
         } catch (Exception e) {
             LOGGER.warning("[SiteFiles] " + op + " on " + domain + ": " + e.getClass().getSimpleName());
             return SiteFilesWorker.refusal("failed").put("message", e.getClass().getSimpleName());
+        } finally {
+            if (making != null) {
+                boolean gone = answered || dropMaking(domain, options.optString("to", ""), making);
+                // Cut by the panel's stop: the next start removes it.
+                if (gone || !FileJobs.stopping()) {
+                    if (!gone) leftBehind(domain, making);
+                    FilesBeingMade.over(making);
+                }
+            }
+        }
+    }
+
+    /** At the service's start (RootPartStart): what a copy or an archive cut by the stop of before had begun, removed. */
+    public static void leftoversAtBoot() { FilesBeingMade.atBoot(); }
+
+    /** The operations that show names, where what is being made is not one yet. */
+    private static final Set<String> SHOWS = Set.of("list", "find");
+
+    /**
+     * A list or a search without what the panel is making right now: what was on its way when the worker started, or is now.
+     * Anything else by such a name is shown: a site could hide its files by it, and what a power cut left is to delete.
+     */
+    private static JSONObject without(JSONObject answer, Set<String> names, String domain) {
+        names.addAll(FilesBeingMade.of(domain));
+        org.json.JSONArray all = answer.optJSONArray("entries");
+        if (names.isEmpty() || all == null) return answer;
+        org.json.JSONArray shown = new org.json.JSONArray();
+        for (int i = 0; i < all.length(); i++) {
+            JSONObject e = all.getJSONObject(i);
+            if (java.util.Collections.disjoint(names, List.of(e.optString("path", e.optString("name", "")).split("/")))) shown.put(e);
+        }
+        return answer.put("entries", shown);
+    }
+
+    private static void leftBehind(String domain, String making) {
+        LOGGER.warning("[SiteFiles] what was being made on " + domain + " was not removed: " + making + ", in the file manager, to delete");
+    }
+
+    /**
+     * What a worker that never answered (stopped, out of memory, killed) was making, removed by the same user: true when
+     * nothing of it is there. Not begun while the panel is stopping.
+     */
+    static boolean dropMaking(String domain, String to, String making) {
+        if (FileJobs.stopping()) return false;
+        Runner r = runnerFor(domain);
+        try {
+            Outcome o = launcher.run(workerArgv(r, List.of("drop_making", publicHtml(domain).toString(), to, making, r.root() ? "shared" : "private")),
+                    environment(), new byte[0], null, Duration.ofMinutes(30));
+            return new String(o.out(), StandardCharsets.UTF_8).contains("\"success\":true");
+        } catch (Exception e) {
+            return false;
         }
     }
 
@@ -199,10 +294,10 @@ public final class SiteFiles {
     }
 
     /**
-     * The archive of a site's folder, into {@code archive} (a new file, 0600). The archive keeps links as links
+     * The archive of a site's folder, into {@code archive} (a new file, 0600), there only once whole (HalfMade). The archive keeps links as links
      * ({@code zip -y}). Exit 18 of zip (a file it could not read) is not an error: the answer says {@code skipped}.
      */
-    public static JSONObject zip(String domain, Path archive) {
+    public static JSONObject zip(String domain, Path file) {
         // Only a site the panel serves. Until 28/11/2026 any folder of /home/panel whose name had a site's shape was
         // archived, by root: "config" gave the panel's secrets file (the MySQL root password, the keys) to whoever
         // could make a backup, the operator role included (measured on the VM).
@@ -224,6 +319,13 @@ public final class SiteFiles {
         java.util.Collections.sort(top);
         List<List<String>> passes = zipPasses(top, !r.root());
         boolean skipped = false;
+        if (Files.exists(file, LinkOption.NOFOLLOW_LINKS)) return SiteFilesWorker.refusal("exists");
+        Path archive;
+        try {
+            archive = HalfMade.start(file);
+        } catch (IOException e) {
+            return SiteFilesWorker.refusal("failed").put("message", e.getClass().getSimpleName());
+        }
         try {
             Files.createFile(archive, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
             // First pass to the standard output, into the archive root opened: the site's user never writes in the
@@ -231,17 +333,18 @@ public final class SiteFiles {
             List<String> first = passes.get(0).isEmpty() ? passes.get(1) : passes.get(0);
             Runner firstRunner = passes.get(0).isEmpty() ? new Runner(null, 0, 0) : r;
             Outcome o = launcher.run(zipArgv(firstRunner, site, "-", first), environment(), new byte[0], archive, Duration.ofHours(3));
-            if (o.timedOut() || (o.exit() != 0 && o.exit() != 18)) return zipFailed(archive, o);
+            if (o.timedOut() || (o.exit() != 0 && o.exit() != 18)) return zipFailed(file, o);
             skipped = o.exit() == 18;
             if (!passes.get(0).isEmpty() && !passes.get(1).isEmpty()) {
                 o = launcher.run(zipArgv(new Runner(null, 0, 0), site, archive.toString(), passes.get(1)), environment(), new byte[0], null, Duration.ofHours(1));
-                if (o.timedOut() || (o.exit() != 0 && o.exit() != 18)) return zipFailed(archive, o);
+                if (o.timedOut() || (o.exit() != 0 && o.exit() != 18)) return zipFailed(file, o);
                 skipped |= o.exit() == 18;
             }
             // zip keeps the archive's mode when it updates it (measured on the VM): it stays 0600.
+            HalfMade.done(file);
             return new JSONObject().put("success", true).put("skipped", skipped).put("asUser", r.root() ? "root" : r.user());
         } catch (Exception e) {
-            try { Files.deleteIfExists(archive); } catch (IOException ignored) { }
+            HalfMade.drop(file);
             return SiteFilesWorker.refusal("failed").put("message", e.getClass().getSimpleName());
         }
     }
@@ -254,8 +357,8 @@ public final class SiteFiles {
         return argv;
     }
 
-    private static JSONObject zipFailed(Path archive, Outcome o) {
-        try { Files.deleteIfExists(archive); } catch (IOException ignored) { }
+    private static JSONObject zipFailed(Path file, Outcome o) {
+        HalfMade.drop(file);
         String out = new String(o.out(), StandardCharsets.UTF_8).strip();
         return SiteFilesWorker.refusal(o.timedOut() ? "timeout" : "failed")
                 .put("message", "zip exit " + o.exit() + (out.isEmpty() ? "" : ": " + (out.length() > 300 ? out.substring(0, 300) : out)));
@@ -347,6 +450,25 @@ public final class SiteFiles {
             pb.redirectError(ProcessBuilder.Redirect.DISCARD);
         }
         Process p = org.daemoxcp.web.util.Shell.start(pb);
+        // A short one ends by itself, and is let end: it may be writing a file in its place.
+        boolean lasts = timeout.compareTo(SHORT) > 0;
+        if (lasts) RUNNING.add(p);
+        try {
+            // Started while the panel was stopping, after the others were stopped.
+            if (lasts && FileJobs.stopping()) org.daemoxcp.web.util.ProcessStop.force(p);
+            return outcome(p, stdin, stdoutTo, timeout);
+        } finally {
+            RUNNING.remove(p);
+        }
+    }
+
+    /** The programs at work now on the sites' files that may last. */
+    private static final Set<Process> RUNNING = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** The panel stopping: they are stopped too (FileJobs). */
+    static void stopRunning() { RUNNING.forEach(org.daemoxcp.web.util.ProcessStop::force); }
+
+    private static Outcome outcome(Process p, byte[] stdin, Path stdoutTo, Duration timeout) {
         Thread feeder = new Thread(() -> {
             try (OutputStream in = p.getOutputStream()) {
                 in.write(stdin);
@@ -377,7 +499,7 @@ public final class SiteFiles {
             ended = false;
         }
         if (!ended) {
-            p.destroyForcibly();
+            org.daemoxcp.web.util.ProcessStop.force(p);
             return new Outcome(-1, new byte[0], true);
         }
         if (reader != null) {

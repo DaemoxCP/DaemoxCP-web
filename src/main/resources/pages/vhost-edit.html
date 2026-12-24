@@ -2,17 +2,20 @@
 <html lang="{{lang}}">
 <head>
 {{HEAD:vhost-edit}}
-    <title>{{t:vhostMod.title}}</title>
+    <title>{{t:vhostMod.heading}} - {{t:brand.name}}</title>
 </head>
 <body>
 {{LAYOUT:vhosts}}
 <main id="main" tabindex="-1" class="content container mt-4">
     <div class="content-container">
-        <h1 class="h2 mb-4"><i class="fas fa-edit me-2" aria-hidden="true"></i>{{t:vhostMod.heading}}</h1>
+        <div class="page-head">
+            {{TITLE:vhostMod.heading|fas fa-pen-to-square}}
+        </div>
+        <p class="page-lead"><strong class="text-long">{vhost}</strong> · {{t:vhostMod.lead}}</p>
 
         <!-- The site's PHP version, each version in a jail of its own (PHP-JAILS.md) -->
         <div class="card mb-4" id="phpVersionSection">
-            <div class="card-header bg-dark text-white">
+            <div class="card-header">
                 <h2 class="card-heading"><i class="fas fa-layer-group me-2" aria-hidden="true"></i>{{t:vhostMod.phpVersion.title}}
                 <span class="badge bg-secondary ms-2" id="phpVersionWhere">{{t:common.loading}}</span></h2>
             </div>
@@ -32,8 +35,8 @@
         </div>
 
         <!-- PHP Error Settings Section -->
-        <div class="card mb-4 php-section" id="phpSettingsSection">
-            <div class="card-header bg-dark text-white">
+        <div class="card mb-4" id="phpSettingsSection">
+            <div class="card-header">
                 <h2 class="card-heading"><i class="fas fa-code me-2" aria-hidden="true"></i>{{t:vhostMod.php.title}}
                 <span class="badge bg-secondary ms-2" id="currentPresetBadge">{{t:common.loading}}</span></h2>
             </div>
@@ -92,8 +95,8 @@
         </div>
 
         <!-- Static Files Caching Section -->
-        <div class="card mb-4 card-note-info">
-            <div class="card-header bg-dark text-white">
+        <div class="card mb-4">
+            <div class="card-header">
                 <h2 class="card-heading"><i class="fas fa-tachometer-alt me-2" aria-hidden="true"></i>{{t:vhostMod.cache.title}}
                 <span class="badge bg-secondary ms-2" id="cachingStatusBadge">{{t:common.loading}}</span></h2>
             </div>
@@ -131,7 +134,7 @@
 
         <!-- HTTPS: HSTS always, the other headers each switchable (VHOST-OVERHAUL.md stage 3) -->
         <div class="card mb-4" id="httpsSection">
-            <div class="card-header bg-dark text-white">
+            <div class="card-header">
                 <h2 class="card-heading"><i class="fas fa-lock me-2" aria-hidden="true"></i>{{t:vhostMod.https.title}}
                 <span class="badge bg-secondary ms-2" id="httpsStatusBadge" aria-live="polite">{{t:common.loading}}</span></h2>
             </div>
@@ -170,7 +173,7 @@
 
         <!-- The certificate in use, and Let's Encrypt through Cloudflare's DNS renewed by the panel (VHOST-OVERHAUL.md stage 4) -->
         <div class="card mb-4" id="certificateSection">
-            <div class="card-header bg-dark text-white">
+            <div class="card-header">
                 <h2 class="card-heading"><i class="fas fa-certificate me-2" aria-hidden="true"></i>{{t:vhostMod.cert.title}}
                 <span class="badge bg-secondary ms-2" id="certSourceBadge" aria-live="polite">{{t:common.loading}}</span></h2>
             </div>
@@ -222,7 +225,7 @@
                     <small class="text-muted">{{t:vhostMod.docRootHelp}}</small>
                 </div>
             </div>
-            <h2 class="h4 mt-4 mb-3"><i class="fas fa-certificate me-2" aria-hidden="true"></i>{{t:vhostMod.certs}}</h2>
+            <h2 class="section-title"><i class="fas fa-certificate me-2" aria-hidden="true"></i>{{t:vhostMod.certs}}</h2>
             <p class="text-muted small">{{t:vhostMod.cert.pasteHelp}}</p>
             <div class="mb-3">
                 <label for="certificate" class="form-label">{{t:vhosts.diag.certificate}} <span class="text-danger">*</span></label>
@@ -248,8 +251,8 @@
         </form>
 
         <!-- Regenerate Config Section -->
-        <div class="card mt-4 card-note-accent">
-            <div class="card-header bg-dark text-white">
+        <div class="card mt-4">
+            <div class="card-header">
                 <h3 class="card-heading"><i class="fas fa-sync-alt me-2" aria-hidden="true"></i>{{t:vhostMod.regen.title}}</h3>
             </div>
             <div class="card-body">

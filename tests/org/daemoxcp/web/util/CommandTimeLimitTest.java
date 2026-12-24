@@ -72,6 +72,7 @@ public class CommandTimeLimitTest {
     static final String[][] HAND_BUILT = {
         {"Main.java", "new ProcessBuilder(command)", "an installation script: minutes of output shown as it comes, no"
                 + " limit on purpose, secrets in its environment"},
+        {"ProcessStop.java", "new ProcessBuilder(\"/bin/kill\"", "kill(1), which ends by itself: Shell stops its own commands through here"},
         {"AcmeSh.java", "new ProcessBuilder(new ArrayList<>(cmd))", "acme.sh with RunAs's environment only, its output"
                 + " capped, its whole process tree stopped"},
         {"CronManagement.java", "new ProcessBuilder(command).redirectErrorStream(true).directory(", "a site's cron job"
@@ -453,11 +454,10 @@ public class CommandTimeLimitTest {
         check("every reason here still has its wait (the list does not outlive the code) " + stale, stale.isEmpty());
         String shell = Files.readString(Path.of("src/main/java/org/daemoxcp/web/util/Shell.java"));
         int pour = shell.indexOf("public static Result pour(");
-        String pourBody = pour < 0 ? "" : shell.substring(pour, shell.indexOf("private static void stopTree(", pour));
+        String pourBody = pour < 0 ? "" : shell.substring(pour, shell.indexOf("public static Result runPanelPart(", pour));
         check("Shell.pour's only wait without a limit comes after its guard, which stops the tree",
-                pourBody.contains("Thread guard = Thread.ofVirtual()") && pourBody.contains("stopTree(p);")
-                        && pourBody.indexOf("Thread guard") < pourBody.indexOf("p.waitFor();")
-                        && shell.contains("p.descendants().forEach(ProcessHandle::destroyForcibly);"));
+                pourBody.contains("Thread guard = Thread.ofVirtual()") && pourBody.contains("ProcessStop.forceTree(p);")
+                        && pourBody.indexOf("Thread guard") < pourBody.indexOf("p.waitFor();"));
 
         System.out.println("\n== 5. No output read to its end before a timed wait ==");
         // Read first, then waitFor(N): a command that hangs keeps its output open, the read never ends, and the

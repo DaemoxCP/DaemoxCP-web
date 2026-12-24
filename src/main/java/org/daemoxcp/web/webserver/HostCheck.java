@@ -131,6 +131,27 @@ public final class HostCheck {
         return ip != null && localAddresses().contains(ip);
     }
 
+    /**
+     * The answer to a request for another name: 421, and what to do for who owns the server, in plain text. Until
+     * 23/12/2026 the connection was closed with no answer: through Cloudflare whoever had skipped the panel's name in the
+     * menu saw Cloudflare's error 520, which says nothing of it. It does not say which name is the right one.
+     */
+    public static void refuse(HttpExchange exchange) throws java.io.IOException {
+        byte[] body = MISDIRECTED.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        Responses.addSecurityHeaders(exchange);
+        exchange.getResponseHeaders().set("Content-Type", "text/plain; charset=UTF-8");
+        boolean head = "HEAD".equals(exchange.getRequestMethod());
+        exchange.sendResponseHeaders(421, head ? -1 : body.length);
+        if (!head) try (java.io.OutputStream os = exchange.getResponseBody()) { os.write(body); }
+        exchange.close();
+    }
+
+    /**
+     * What {@link #refuse} says: in English, before any language is known, the same in both panels. It does not say
+     * what program answers; the guide has this sentence in its table of what can go wrong.
+     */
+    public static final String MISDIRECTED = "Misdirected request: this server does not answer to this name.\n";
+
     public static boolean check_host(HttpExchange exchange) {
         // A request the web part forwarded: it compared the Host with the panel's names itself, with the Cloudflare
         // address it saw (here the address is the client's). The root part trusts that check, as Mail's does.
@@ -155,27 +176,20 @@ public final class HostCheck {
 
                     if (hostAllowed(host, configuredHost)) return true;
 
-                    // For Cloudflare: any Host is accepted if the request really comes
-                    // from Cloudflare. The presence of the headers is not enough to prove it —
-                    // they are text, and anyone talking directly to the origin can write them:
-                    // adding any CF-RAY was enough to skip the Host check
-                    // entirely. Now the TCP address counts, which cannot be made up.
-                    // Real traffic does not change: it comes from Cloudflare's ranges.
-                    boolean fromTrustedProxy = org.daemoxcp.web.system.TrustedProxy.isTrusted(
-                            exchange.getRemoteAddress() == null || exchange.getRemoteAddress().getAddress() == null
-                                ? null : exchange.getRemoteAddress().getAddress().getHostAddress());
-                    if (fromTrustedProxy &&
-                        (exchange.getRequestHeaders().containsKey("CF-Connecting-IP") ||
-                         exchange.getRequestHeaders().containsKey("CF-RAY"))) {
-                        LOGGER.fine("A request from Cloudflare: any Host accepted");
-                        return true;
-                    }
+                    // The names the administrators' passkeys were made for: a server whose name changed in the DNS and
+                    // not here (or that was never given one) keeps opening by the name its administrators use.
+                    if (panel.passkeyNames().contains(hostName(host))) return true;
 
+                    // Until 23/12/2026 any Host passed when the connection came from Cloudflare. Everyone can have a
+                    // domain at Cloudflare and point it to this server's address: its requests come from the same
+                    // addresses, so the panel opened by a stranger's name, past the owner's rule at Cloudflare that
+                    // lets in only their own addresses (that rule is of the owner's domain). The name is compared
+                    // whoever the connection comes from, as in DaemoxCP Mail.
                     LOGGER.info("Request refused: Host is " + host + ", "
                             + (isWildcardHost(configuredHost)
                                ? "and the panel address is " + configuredHost + " (listen everywhere), so only"
                                  + " localhost and this machine's own IP addresses are accepted "
-                                 + localAddresses() + ". Set the real panel name in 'Modify Data'."
+                                 + localAddresses() + ". Set the panel's name in the terminal menu, option 2."
                                : "the panel answers to " + configuredHost + " (port " + configuredPort + ")"));
                 }
             }

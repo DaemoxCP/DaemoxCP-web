@@ -40,6 +40,7 @@ public final class RootGate {
     public static final Map<String, Set<String>> METHODS = Map.ofEntries(
             // Home
             Map.entry("/stats", GET), Map.entry("/services_status", GET), Map.entry("/services_action", POST),
+            Map.entry("/api/panel_info", GET), Map.entry("/api/panel_details", GET),
             // Sites
             Map.entry("/get_vhosts", GET), Map.entry("/vhost_parent_certs", GET), Map.entry("/insert_vhost", GET_POST),
             Map.entry("/mod_vhost", GET), Map.entry("/modify_virtualhost", POST), Map.entry("/delete_vhost", GET_POST),
@@ -84,9 +85,10 @@ public final class RootGate {
     /**
      * The file manager's contents and names, as the site's user writes them (SiteFiles): any character but NUL, up to
      * what the socket carries. A site's file can hold a form feed or an escape, and a file with one in its name must
-     * still be opened, renamed or deleted.
+     * still be opened, renamed, moved or deleted ({@code to}: the folder it goes to). {@code content} is also a piece of
+     * a file on its way in, in base64, longer than a value may be.
      */
-    private static final Map<String, Set<String>> FREE_TEXT = Map.of("/files_api", Set.of("content", "path", "name", "newName"));
+    private static final Map<String, Set<String>> FREE_TEXT = Map.of("/files_api", Set.of("content", "path", "name", "newName", "to"));
 
     private static final Pattern PEM_LINE = Pattern.compile("[A-Za-z0-9+/=]{0,128}");
     private static final Pattern PEM_MARKER = Pattern.compile(

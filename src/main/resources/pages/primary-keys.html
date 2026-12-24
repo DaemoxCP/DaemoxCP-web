@@ -2,22 +2,22 @@
 <html lang="{{lang}}">
 <head>
 {{HEAD:primary-keys}}
-    <title>{{t:pk.title}}</title>
+    <title>{{t:nav.primaryKeys}} - {{t:brand.name}}</title>
     <meta name="csrf-token" content="{{CSRF_TOKEN}}">
 </head>
 <body>
 {{LAYOUT:primary_keys}}
 <main id="main" tabindex="-1" class="content container mt-4">
     <div class="content-container">
-        <div class="pk-banner">
-            <h1 class="h2"><i class="fas fa-key me-2" aria-hidden="true"></i>{{t:pk.heading}}</h1>
-            <p class="mb-0">{{t:pk.intro}}</p>
+        <div class="page-head">
+            {{TITLE}}
         </div>
+        <p class="page-lead">{{t:pk.intro}}</p>
 
         <div class="row mb-4">
             <div class="col-md-6">
                 <div class="card">
-                    <div class="card-header bg-dark text-white"><h2 class="card-heading"><label for="database-select" class="mb-0"><i class="fas fa-database me-2" aria-hidden="true"></i>{{t:sqlImport.selectDb}}</label></h2></div>
+                    <div class="card-header"><h2 class="card-heading"><label for="database-select" class="mb-0"><i class="fas fa-database me-2" aria-hidden="true"></i>{{t:sqlImport.selectDb}}</label></h2></div>
                     <div class="card-body">
                         <div class="row">
                             <div class="col-md-8">
@@ -26,7 +26,7 @@
                                 </select>
                             </div>
                             <div class="col-md-4">
-                                <button class="btn btn-panel w-100" data-action="analyzeTables">
+                                <button class="btn btn-primary w-100" data-action="analyzeTables">
                                     <span class="loading-spinner spinner-border spinner-border-sm me-1"></span>
                                     <i class="fas fa-search" aria-hidden="true"></i> {{t:pk.analyze}}
                                 </button>
@@ -37,12 +37,12 @@
             </div>
             <div class="col-md-6">
                 <div class="card">
-                    <div class="card-header bg-dark text-white"><h2 class="card-heading"><i class="fas fa-sync-alt me-2" aria-hidden="true"></i>{{t:common.actions}}</h2></div>
+                    <div class="card-header"><h2 class="card-heading"><i class="fas fa-sync-alt me-2" aria-hidden="true"></i>{{t:common.actions}}</h2></div>
                     <div class="card-body">
                         <button class="btn btn-outline-secondary me-2" data-action="loadDatabases">
                             <i class="fas fa-sync-alt" aria-hidden="true"></i> {{t:pk.reloadDbs}}
                         </button>
-                        <button class="btn btn-outline-info" data-action="exportReport">
+                        <button class="btn btn-outline-primary" data-action="exportReport">
                             <i class="fas fa-download" aria-hidden="true"></i> {{t:pk.exportReport}}
                         </button>
                     </div>
@@ -69,7 +69,7 @@
         </div>
 
         <div class="card">
-            <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
+            <div class="card-header d-flex justify-content-between align-items-center">
                 <h2 class="card-heading"><i class="fas fa-table me-2" aria-hidden="true"></i>{{t:pk.tables}}</h2>
                 <span class="badge bg-secondary" id="table-count">{{t:pk.zeroTables}}</span>
             </div>
@@ -77,7 +77,7 @@
                 <div class="table-responsive">
                     <table class="table table-cards table-hover mb-0" id="pk-table">
                         <caption class="visually-hidden">{{t:pk.tables}}</caption>
-                        <thead class="table-dark">
+                        <thead class="table-light">
                             <tr><th scope="col">#</th><th scope="col">{{t:pk.col.table}}</th><th scope="col">Primary Key</th><th scope="col">{{t:pk.col.pkColumns}}</th><th scope="col">{{t:pk.col.rows}}</th><th scope="col">Engine</th><th scope="col">Debezium</th></tr>
                         </thead>
                         <tbody id="tables-body">
@@ -89,7 +89,7 @@
         </div>
 
         <div class="card mt-4" id="fix-suggestions">
-            <div class="card-header bg-warning text-dark"><h2 class="card-heading"><i class="fas fa-lightbulb me-2" aria-hidden="true"></i>{{t:pk.suggestions}}</h2></div>
+            <div class="card-header"><h2 class="card-heading"><i class="fas fa-lightbulb me-2" aria-hidden="true"></i>{{t:pk.suggestions}}</h2></div>
             <div class="card-body">
                 <p class="text-muted small">{{t:pk.suggestionsIntro.html}}</p>
                 <pre id="sql-suggestions"></pre>

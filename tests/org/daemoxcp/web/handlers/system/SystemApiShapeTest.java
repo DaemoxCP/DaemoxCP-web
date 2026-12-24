@@ -70,7 +70,7 @@ public class SystemApiShapeTest {
         FakeExchange otherHost = new FakeExchange("POST", "/system_api", status).withCookie().withToken(csrf);
         otherHost.requestHeaders.set("Host", "evil.example");
         s = FakeExchange.run(new SystemApi(), otherHost);
-        check("another Host: closed with no answer", s.closed && s.status < 0);
+        check("another Host: 421 and one sentence", s.misdirected());
         s = FakeExchange.run(new SystemApi(), new FakeExchange("GET", "/system_api", null).withCookie().withToken(csrf));
         check("GET: 405 with Allow POST, in the panel's language (" + error(s) + ")", s.status == 405
                 && "POST".equals(s.responseHeaders.getFirst("Allow")) && error(s).equals(I18n.tr("server.common.methodNotAllowed")));

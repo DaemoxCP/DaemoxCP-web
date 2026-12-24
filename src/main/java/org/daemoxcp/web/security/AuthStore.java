@@ -784,6 +784,23 @@ public final class AuthStore {
         }
     }
 
+    /**
+     * The names the passkeys in use were made for (their rpId), lowercase: only a signed-in administrator registers one, so
+     * each is a name an administrator has used. The panel answers to them too (HostCheck). Empty if they cannot be read.
+     */
+    public static List<String> passkeyNames() {
+        List<String> out = new ArrayList<>();
+        try (PreparedStatement p = db().prepareStatement(
+                "SELECT DISTINCT lower(rp_id) FROM passkeys WHERE user_handle IS NOT NULL AND rp_id IS NOT NULL AND rp_id <> ''");
+             ResultSet r = p.executeQuery()) {
+            while (r.next()) out.add(r.getString(1));
+        } catch (Exception e) {
+            // No sign-in database yet, or not readable now: the configured name alone.
+            LOGGER.log(Level.FINE, "The passkeys' names unreadable", e);
+        }
+        return out;
+    }
+
     public static List<Passkey> passkeysByCredentialId(String credentialIdB64url) {
         try (PreparedStatement p = db().prepareStatement(PASSKEY_COLUMNS + "WHERE credential_id = ? AND user_handle IS NOT NULL")) {
             p.setString(1, credentialIdB64url);

@@ -97,7 +97,24 @@ public class SeparationTest {
                 "daemoxcp_web:*:1003:1003::0:0:DaemoxCP Web web part:/nonexistent:/usr/sbin/nologin", "daemoxcp_web:*:1003:www") != null);
     }
 
-    static void daemonLine() {
+    static void daemonLine() throws Exception {
+        System.out.println("\n== The jar copied under a closed umask ==");
+        Path copied = Files.createTempFile("panel", ".jar");
+        Files.setPosixFilePermissions(copied, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+        PanelSeparation.openJar(copied);
+        check("0600: every user may read it now, nobody else may write", java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(copied)).equals("rw-r--r--"));
+        Files.setPosixFilePermissions(copied, java.nio.file.attribute.PosixFilePermissions.fromString("r-xr-xr-x"));
+        PanelSeparation.openJar(copied);
+        check("already readable: left as it is", java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(copied)).equals("r-xr-xr-x"));
+        Files.setPosixFilePermissions(copied, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+        Path toIt = copied.resolveSibling(copied.getFileName() + ".link");
+        Files.createSymbolicLink(toIt, copied);
+        PanelSeparation.openJar(toIt);
+        PanelSeparation.openJar(copied.resolveSibling("not-there.jar"));
+        check("a link is not followed, a missing file is no error", java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(copied)).equals("rw-------"));
+        Files.delete(toIt);
+        Files.delete(copied);
+
         System.out.println("\n== 2. The daemon(8) line and the wait ==");
         List<String> c = PanelSeparation.command("/usr/local/openjdk25/bin/java", "/home/panel/daemoxcp-web.jar");
         check("daemon(8) itself as daemoxcp_web, with its group only (" + c.subList(0, 8) + ")",

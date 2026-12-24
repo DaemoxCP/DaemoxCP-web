@@ -112,7 +112,7 @@ public class StartWorkTest {
         System.out.println("\n== 3. In the sources ==");
         Path src = Path.of("src/main/java/org/daemoxcp/web");
         String jails = Files.readString(src.resolve("system/PhpJails.java")), start = Files.readString(src.resolve("RootPartStart.java"));
-        String[][] threads = {{"system/PhpJails.java", "\"php-jails-at-start\""}, {"system/SiteUserGrants.java", "\"site-user-grants\""},
+        String[][] threads = {{"system/PhpJails.java", "\"php-jails-at-start\""}, {"system/PhpJails.java", "\"php-jails-interrupted\""}, {"system/SiteUserGrants.java", "\"site-user-grants\""},
                 {"system/KafkaAuth.java", "\"kafka-auth\""}, {"system/KafkaConnectAtBoot.java", "\"kafka-connect-at-boot\""},
                 {"handlers/kafka/DebeziumTls.java", "\"debezium-ca\""}};
         for (String[] th : threads) {

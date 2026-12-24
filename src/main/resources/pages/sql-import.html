@@ -2,20 +2,24 @@
 <html lang="{{lang}}">
 <head>
 {{HEAD:sql-import}}
-    <title>{{t:sqlImport.title}}</title>
+    <title>{{t:nav.sqlImport}} - {{t:brand.name}}</title>
 </head>
 <body>
     <input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
 
 {{LAYOUT:sql_import}}
-    <main id="main" tabindex="-1" class="content container-fluid mt-4">
-        <h1 class="h2 mb-4"><i class="fas fa-file-import me-2" aria-hidden="true"></i>{{t:nav.sqlImport}}</h1>
+    <main id="main" tabindex="-1" class="content container mt-4">
+        <div class="content-container">
+        <div class="page-head">
+            {{TITLE}}
+        </div>
+        <p class="page-lead">{{t:sqlImport.lead}}</p>
         <div class="row">
             <!-- Left Panel: File Selection -->
             <div class="col-lg-5 mb-4">
                 <div class="card">
                     <div class="card-header d-flex justify-content-between align-items-center">
-                        <h2 class="h5 mb-0"><i class="fas fa-file-code me-2" aria-hidden="true"></i>{{t:sqlImport.files}}</h2>
+                        <h2 class="card-heading"><i class="fas fa-file-code me-2" aria-hidden="true"></i>{{t:sqlImport.files}}</h2>
                         <button class="btn btn-sm btn-outline-primary" data-action="loadFiles" aria-label="{{t:common.refresh}}">
                             <i class="fas fa-sync-alt" aria-hidden="true"></i>
                         </button>
@@ -37,7 +41,7 @@
                 <!-- Database Selection -->
                 <div class="card mt-4">
                     <div class="card-header">
-                        <h2 class="h5 mb-0"><i class="fas fa-database me-2" aria-hidden="true"></i>{{t:sqlImport.target}}</h2>
+                        <h2 class="card-heading"><i class="fas fa-database me-2" aria-hidden="true"></i>{{t:sqlImport.target}}</h2>
                     </div>
                     <div class="card-body">
                         <div class="mb-3">
@@ -62,7 +66,7 @@
                 <!-- Import Status -->
                 <div id="importStatus" class="import-status d-none">
                     <div class="d-flex justify-content-between align-items-center mb-3">
-                        <h2 class="h5 mb-0"><i class="fas fa-tasks me-2" aria-hidden="true"></i>{{t:sqlImport.status}}</h2>
+                        <h2 class="card-heading"><i class="fas fa-tasks me-2" aria-hidden="true"></i>{{t:sqlImport.status}}</h2>
                         <span id="statusBadge" class="badge bg-primary">{{t:sqlImport.waiting}}</span>
                     </div>
 
@@ -106,7 +110,7 @@
                 <!-- Console Output -->
                 <div class="card">
                     <div class="card-header d-flex justify-content-between align-items-center">
-                        <h2 class="h5 mb-0"><i class="fas fa-terminal me-2" aria-hidden="true"></i>{{t:sqlImport.console}}</h2>
+                        <h2 class="card-heading"><i class="fas fa-terminal me-2" aria-hidden="true"></i>{{t:sqlImport.console}}</h2>
                         <button class="btn btn-sm btn-outline-secondary" data-action="clearConsole">
                             <i class="fas fa-eraser me-1" aria-hidden="true"></i>{{t:sqlImport.clear}}
                         </button>
@@ -123,13 +127,13 @@
                 <!-- Job History -->
                 <div class="card mt-4">
                     <div class="card-header">
-                        <h2 class="h5 mb-0"><i class="fas fa-history me-2" aria-hidden="true"></i>{{t:sqlImport.history}}</h2>
+                        <h2 class="card-heading"><i class="fas fa-history me-2" aria-hidden="true"></i>{{t:sqlImport.history}}</h2>
                     </div>
                     <div class="card-body">
                         <div id="jobHistory" class="table-responsive">
                             <table class="table table-cards table-sm">
                                 <caption class="visually-hidden">{{t:sqlImport.history}}</caption>
-                                <thead>
+                                <thead class="table-light">
                                     <tr>
                                         <th scope="col">{{t:vhosts.diag.file}}</th>
                                         <th scope="col">{{t:dbList.col.database}}</th>
@@ -146,6 +150,7 @@
                 </div>
             </div>
         </div>
+    </div>
     </main>
 
 <script src="{{ASSET:databases.js}}"></script>

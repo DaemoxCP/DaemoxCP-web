@@ -166,6 +166,7 @@ public class SiteApisTest {
         VirtualHost.archive = base.resolve("vhosts_deleted");
         VirtualHost.sites = base;
         SiteUser.sites = base;
+        FilesBeingMade.folder = base.resolve("files-being-made");
         SiteUser.vhosts = VirtualHost.vhosts;
         SiteUser.pool = Files.createDirectories(base.resolve("php-fpm.d"));
         SiteUser.passwd = Files.writeString(base.resolve("passwd"), "root:*:0:0:Charlie &:/root:/bin/sh\n");
@@ -316,13 +317,13 @@ public class SiteApisTest {
         check("a request starts the session's half hour again, its absolute end does not move",
                 ((java.time.Instant) last.get(session)).isAfter(java.time.Instant.now().minusSeconds(5)) && end.equals(expire.get(session)));
 
-        // A Host that is not the panel's: no answer at all, from every site API (HostCheck; the backups had none).
+        // A Host that is not the panel's: 421, from every site API (HostCheck; the backups had no check).
         for (HttpHandler h : List.<HttpHandler>of(api, new VhostKeyApi(), new FixPermissionsApi(), new VhostPhpSettingsApi(), new VhostCachingApi(),
                 new WebsiteBackupsApi(), new FixAllSslPermissionsApi(), new NginxHealthApi())) {
             FakeExchange ex = new FakeExchange("GET", "/api/website_backups/list", null).withCookie();
             ex.requestHeaders.set("Host", "attacker.example.net");
             FakeExchange.run(h, ex);
-            check("  another Host to " + h.getClass().getSimpleName() + ": closed, no answer", ex.closed && ex.status == -1 && ex.text().isEmpty());
+            check("  another Host to " + h.getClass().getSimpleName() + ": 421 and one sentence", ex.misdirected());
         }
     }
 
@@ -431,7 +432,7 @@ public class SiteApisTest {
             }
             @Override public SafeTree.Result files(String what, List<String> names, String owner, String mode) {
                 asked.add(what + " " + names + " " + owner + " " + mode);
-                return new SafeTree.Result(0, 0, 0, List.of(), List.of(), List.copyOf(errors));
+                return new SafeTree.Result(0, 0, 0, 0, List.of(), List.of(), List.copyOf(errors));
             }
         };
         try {
@@ -1081,6 +1082,31 @@ public class SiteApisTest {
                 && Files.isRegularFile(dir.resolve(madeName), LinkOption.NOFOLLOW_LINKS) && mode(dir.resolve(madeName)).equals("rw-------")
                 && last("BACKUP_CREATED").equals("Admin|site=blog.example.com name=" + madeName + " success=true|" + FakeExchange.IP));
         Files.delete(dir.resolve(madeName));
+        // One that takes long: a number, asked for on the list's address by who started it, until the archive is there.
+        java.time.Duration keepWait = FileJobs.waitFor;
+        FileJobs.waitFor = java.time.Duration.ZERO;
+        int madeLines = audit("BACKUP_CREATED").size();
+        FakeExchange going = post(api, create, "{\"domain\":\"blog.example.com\"}");
+        String number = going.json().optString("running");
+        FakeExchange second = post(api, create, "{\"domain\":\"blog.example.com\"}");
+        check("a backup that takes long: a number to ask with (" + going.text() + "), a second one of the same site refused meanwhile", going.status == 200
+                && number.matches("[0-9a-f]{64}") && !going.json().has("filename") && (refused(second, 409, "server.w.fm.busy") || second.json().has("running")));
+        FileJobs.waitFor = keepWait;
+        String askJob = "/api/website_backups/list?site=blog.example.com&job=";
+        FakeExchange end = call(api, "GET", askJob + number, null, null);
+        for (int i = 0; i < 20 && end.json().has("running"); i++) end = call(api, "GET", askJob + number, null, null);
+        String longName = end.json().optString("filename");
+        check("  then its archive, with its size (" + end.text() + "), its line for who asked", end.status == 200 && Files.isRegularFile(dir.resolve(longName), LinkOption.NOFOLLOW_LINKS)
+                && !end.json().optString("size").isEmpty() && audit("BACKUP_CREATED").size() > madeLines
+                && last("BACKUP_CREATED").startsWith("Admin|site=blog.example.com name=blog_example_com_"));
+        check("  another number, or another site's: 409, said", refused(call(api, "GET", askJob + "0".repeat(64), null, null), 409, "server.backups.jobGone")
+                && refused(call(api, "GET", "/api/website_backups/list?site=shop.example.com&job=" + number, null, null), 409, "server.backups.jobGone"));
+        for (int i = 0; i < 200 && FileJobs.working("blog.example.com"); i++) Thread.sleep(50);
+        Files.deleteIfExists(dir.resolve(longName));
+        if (second.json().has("running")) {
+            String other = call(api, "GET", askJob + second.json().getString("running"), null, null).json().optString("filename");
+            if (!other.isEmpty()) Files.deleteIfExists(dir.resolve(other));
+        }
         // The backups' folder immutable (the system's flag, which binds root too): not made, said, its line with success=false.
         org.daemoxcp.web.util.Shell.run(java.time.Duration.ofSeconds(10), "/bin/chflags", "schg", dir.toString());
         FakeExchange notMade;
@@ -1411,6 +1437,18 @@ public class SiteApisTest {
         Path goneLogs = SiteLogs.siteConfs.resolve("gone.example.com.conf");
         write(goneLogs, "# gone.example.com's logs\n");
         org.daemoxcp.web.handlers.vhost.DeleteVhost delete = new org.daemoxcp.web.handlers.vhost.DeleteVhost();
+        // Its files being worked on (a copy, a backup: FileJobs): its user would be taken away under them.
+        java.time.Duration keepWait = FileJobs.waitFor;
+        FileJobs.waitFor = java.time.Duration.ofMillis(50);
+        java.util.concurrent.CountDownLatch ends = new java.util.concurrent.CountDownLatch(1);
+        FileJobs.run("gone.example.com", "Admin", "backup", () -> { ends.await(); return new JSONObject().put("success", true); });
+        FakeExchange working = FakeExchange.run(delete, new FakeExchange("POST", "/delete_vhost",
+                new JSONObject().put("vhost", "gone.example.com").toString()).withCookie().withToken(csrf));
+        ends.countDown();
+        for (int i = 0; i < 100 && FileJobs.working("gone.example.com"); i++) Thread.sleep(20);
+        FileJobs.waitFor = keepWait;
+        check("a site whose files are being copied or backed up: not deleted, said (" + working.text() + ")", refused(working, 409, "server.vhost.filesBusy")
+                && VirtualHost.exists("gone.example.com") && !FileJobs.working("gone.example.com"));
         FakeExchange gone = FakeExchange.run(delete, new FakeExchange("POST", "/delete_vhost",
                 new JSONObject().put("vhost", "gone.example.com").toString()).withCookie().withToken(csrf));
         check("a site deleted: its line, who, no user to remove, no record removed, the folder kept (" + last("SITE_DELETED") + ")",
@@ -1534,6 +1572,150 @@ public class SiteApisTest {
         return i < 0 || i + 1 + n >= argv.size() ? "" : argv.get(i + 1 + n);
     }
 
+    /** The options root gave the worker with an operation: its last argument. */
+    static JSONObject workerOptions(List<String> argv) { return new JSONObject(workerArg(argv, 6)); }
+
+    /** The file manager of 23/12/2026: permissions, moving, copying, archives, files in and out in pieces, versions. */
+    static void filesOf23December(org.daemoxcp.web.handlers.files.FilesApi api, String uri, String blog, List<List<String>> asked, List<byte[]> given,
+                                  String[] answer) throws Exception {
+        OUT.println("  -- the permissions, moving, copying, archives, files in pieces, previous versions (23/12/2026) --");
+        java.util.function.Supplier<List<String>> worker = () -> asked.get(asked.size() - 1);
+        JSONObject on = new JSONObject().put("site", blog).put("path", "wp-content");
+        answer[0] = "{\"success\":true,\"changed\":12,\"left\":0,\"octal\":\"750\"}";
+        FakeExchange modes = post(api, uri, new JSONObject(on.toString()).put("action", "chmod").put("mode", "750").put("inside", true).put("files", "640").put("folders", "750").toString());
+        JSONObject o = workerOptions(worker.get());
+        check("the permissions of a folder and of what is in it: the worker's four values, how many said (" + modes.text() + ")", modes.json().getBoolean("success")
+                && workerOp(worker.get()).equals("chmod") && o.keySet().equals(java.util.Set.of("mode", "inside", "files", "folders")) && o.getString("mode").equals("750")
+                && o.getBoolean("inside") && o.getString("files").equals("640") && o.getString("folders").equals("750")
+                && modes.json().getString("message").equals(I18n.trn("server.w.fm.perms", 12, java.util.Map.of())) && modes.json().getInt("changed") == 12);
+        check("  root's line says which and how many (" + last("SITE_FILES") + ")", last("SITE_FILES").equals("Admin|site=" + blog
+                + " action=chmod path=wp-content mode=750 inside=true files=640 folders=750 changed=12 left=0 success=true|" + FakeExchange.IP));
+        answer[0] = "{\"success\":true,\"changed\":3,\"left\":2}";
+        check("  some of them another user's: said, with how many", post(api, uri, new JSONObject(on.toString()).put("action", "chmod").put("mode", "750").put("inside", true)
+                .put("files", "640").put("folders", "750").toString()).json().getString("message").equals(I18n.trn("server.w.fm.permsLeft", 2, java.util.Map.of())));
+        answer[0] = "{\"success\":false,\"code\":\"badMode\"}";
+        FakeExchange badMode = post(api, uri, new JSONObject(on.toString()).put("action", "chmod").put("mode", "777").toString());
+        check("  not allowed: its sentence, its code for the page, its line with the ones asked for (" + last("SITE_FILES") + ")", !badMode.json().getBoolean("success")
+                && badMode.json().getString("error").equals(I18n.tr("server.w.fm.badMode")) && badMode.json().getString("code").equals("badMode")
+                && last("SITE_FILES").equals("Admin|site=" + blog + " action=chmod path=wp-content mode=777 success=false code=badMode|" + FakeExchange.IP));
+
+        answer[0] = "{\"success\":true}";
+        post(api, uri, new JSONObject(on.toString()).put("action", "move").put("to", "old site").toString());
+        check("moved: where to, to the worker and in the line (" + last("SITE_FILES") + ")", workerOp(worker.get()).equals("move") && workerOptions(worker.get()).toMap().equals(java.util.Map.of("to", "old site"))
+                && last("SITE_FILES").equals("Admin|site=" + blog + " action=move path=wp-content to=old?site success=true|" + FakeExchange.IP));
+        answer[0] = "{\"success\":true,\"copied\":4,\"links\":1}";
+        FakeExchange copied = post(api, uri, new JSONObject(on.toString()).put("action", "copy").put("to", "").put("name", "wp-copy").toString());
+        check("copied: the links left out are said", workerArg(worker.get(), 3).equals("wp-copy") && copied.json().getString("message").equals(I18n.trn("server.w.fm.copiedNoLinks", 1, java.util.Map.of())));
+        answer[0] = "{\"success\":true,\"files\":30,\"folders\":4}";
+        FakeExchange opened = post(api, uri, new JSONObject().put("site", blog).put("path", "theme.zip").put("action", "extract").put("to", "wp-content/themes").put("name", "theme").toString());
+        check("an archive opened: its files said, its line (" + last("SITE_FILES") + ")", opened.json().getString("message").equals(I18n.trn("server.w.fm.extracted", 30, java.util.Map.of()))
+                && last("SITE_FILES").equals("Admin|site=" + blog + " action=extract path=theme.zip name=theme to=wp-content/themes files=30 folders=4 success=true|" + FakeExchange.IP));
+
+        // One that takes long: a number, asked for until it ends; its line when it ends, for who asked it.
+        SiteFiles.Launcher answers = SiteFiles.launcher;
+        java.time.Duration keepWait = FileJobs.waitFor;
+        FileJobs.waitFor = java.time.Duration.ofMillis(100);
+        java.util.concurrent.CountDownLatch ends = new java.util.concurrent.CountDownLatch(1);
+        int already = audit("SITE_FILES").size();
+        SiteFiles.launcher = (argv, env, stdin, to, timeout) -> {
+            if (workerOp(argv).equals("delete") && workerOptions(argv).optBoolean("single"))
+                return new SiteFiles.Outcome(0, "{\"success\":false,\"code\":\"isDir\"}".getBytes(StandardCharsets.UTF_8), false);
+            if (!workerOp(argv).equals("copy")) return answers.run(argv, env, stdin, to, timeout);
+            try {
+                ends.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return new SiteFiles.Outcome(0, "{\"success\":true,\"copied\":7,\"links\":0}".getBytes(StandardCharsets.UTF_8), false);
+        };
+        FakeExchange going = post(api, uri, new JSONObject(on.toString()).put("action", "copy").put("to", "").put("name", "long").toString());
+        String number = going.json().optString("running");
+        check("a copy that takes long: a number to ask with, no line yet (" + going.text() + ")", going.status == 200 && going.json().getBoolean("success") && number.matches("[0-9a-f]{64}")
+                && audit("SITE_FILES").size() == already);
+        FakeExchange still = call(api, "GET", uri + "?site=" + blog + "&action=job&job=" + number, null, null);
+        FakeExchange another = post(api, uri, new JSONObject(on.toString()).put("action", "delete").toString());
+        check("  asked: still going; another long one on the site: refused, said", still.json().optString("running").equals(number)
+                && !another.json().getBoolean("success") && another.json().getString("error").equals(I18n.tr("server.w.fm.busy")));
+        answer[0] = "{\"success\":true,\"entries\":[]}";
+        check("  its folders are read meanwhile, and say which one is going", number.equals(call(api, "GET", uri + "?site=" + blog + "&path=wp-content&action=list", null, null).json().optString("job")));
+        ends.countDown();
+        FakeExchange end = call(api, "GET", uri + "?site=" + blog + "&action=job&job=" + number, null, null);
+        for (int i = 0; i < 20 && end.json().has("running"); i++) end = call(api, "GET", uri + "?site=" + blog + "&action=job&job=" + number, null, null);
+        check("  it ends: its own sentence, its line (" + end.text() + ", " + last("SITE_FILES") + ")", end.json().getString("message").equals(I18n.tr("server.w.fm.copied"))
+                && last("SITE_FILES").startsWith("Admin|site=" + blog + " action=copy path=wp-content name=long to=") && last("SITE_FILES").endsWith("success=true|" + FakeExchange.IP));
+        FileJobs.waitFor = java.time.Duration.ZERO;
+        String zip = FileJobs.run(blog, "Admin", FileJobs.BACKUP, () -> new JSONObject().put("success", true)).optString("running");
+        FakeExchange backed = call(api, "GET", uri + "?site=" + blog + "&action=job&job=" + zip, null, null);
+        check("  a backup followed from here: its own sentence, not a deletion's (" + backed.text() + ")", backed.json().getString("message").equals(I18n.tr("server.w.fm.backupMade")));
+        check("  nothing going any more; a number that is nobody's: said", !call(api, "GET", uri + "?site=" + blog + "&path=wp-content&action=list", null, null).json().has("job")
+                && call(api, "GET", uri + "?site=" + blog + "&action=job&job=" + "0".repeat(64), null, null).json().getString("error").equals(I18n.tr("server.w.fm.jobGone")));
+        SiteFiles.launcher = answers;
+        FileJobs.waitFor = keepWait;
+
+        String id = "0123456789abcdef0123456789abcdef";
+        int lines = audit("SITE_FILES").size();
+        JSONObject upload = new JSONObject(on.toString()).put("action", "upload").put("name", "a.bin").put("id", id).put("offset", 0).put("total", 5).put("replace", false)
+                .put("content", java.util.Base64.getEncoder().encodeToString(new byte[] { 1, 0, 2 }));
+        answer[0] = "{\"success\":true,\"received\":3}";
+        FakeExchange piece = post(api, uri, upload.toString());
+        check("a piece of a file: its bytes on the worker's input as they are, how far it is said, no line yet", java.util.Arrays.equals(given.get(given.size() - 1), new byte[] { 1, 0, 2 })
+                && workerOptions(worker.get()).toMap().equals(java.util.Map.of("id", id, "offset", 0, "total", 5, "replace", false)) && !workerArg(worker.get(), 5).isEmpty()
+                && piece.json().getInt("received") == 3 && audit("SITE_FILES").size() == lines);
+        answer[0] = "{\"success\":true,\"done\":true}";
+        FakeExchange whole = post(api, uri, new JSONObject(upload.toString()).put("offset", 3).toString());
+        check("  the last one: one line for the whole file (" + last("SITE_FILES") + ")", whole.json().getBoolean("done") && audit("SITE_FILES").size() == lines + 1
+                && last("SITE_FILES").equals("Admin|site=" + blog + " action=upload path=wp-content name=a.bin bytes=5 replace=false success=true|" + FakeExchange.IP));
+        int before = asked.size();
+        check("  a piece larger than one may be: refused, the worker never asked", !askAction(uri, true, "site_files_change", new JSONObject(upload.toString()).put("domain", blog)
+                .put("content", java.util.Base64.getEncoder().encodeToString(new byte[SiteFilesWorker.MAX_CHUNK + 1])), "upload").getJSONObject("result").getBoolean("success") && asked.size() == before);
+        answer[0] = "{\"success\":true}";
+        lines = audit("SITE_FILES").size();
+        check("  given up: done, no line (nothing of the site changed)", post(api, uri, new JSONObject().put("site", blog).put("action", "upload_stop").put("id", id).toString()).json().getBoolean("success")
+                && workerOptions(worker.get()).toMap().equals(java.util.Map.of("id", id)) && audit("SITE_FILES").size() == lines);
+
+        answer[0] = "{\"success\":false,\"code\":\"stale\"}";
+        FakeExchange stale = post(api, uri, new JSONObject(on.toString()).put("path", "index.php").put("action", "save").put("content", "x").put("seen", "13-1-a").put("charset", "iso-8859-1").toString());
+        check("a file saved: as it was seen, in its own character set; changed meanwhile, the page is told which refusal it is", workerOptions(worker.get()).toMap()
+                .equals(java.util.Map.of("version", "13-1-a", "charset", "iso-8859-1")) && stale.json().getString("code").equals("stale") && stale.json().getString("error").equals(I18n.tr("server.w.fm.stale")));
+
+        // Taken away: three pieces, one answer, one line.
+        List<String> pieces = List.of("ab", "cd", "e");
+        SiteFiles.Launcher keep = SiteFiles.launcher;
+        SiteFiles.launcher = (argv, env, stdin, to, timeout) -> {
+            asked.add(List.copyOf(argv));
+            given.add(stdin);
+            int at = (int) (workerOptions(argv).optLong("offset", 0) / 2);
+            return new SiteFiles.Outcome(0, new JSONObject().put("success", true).put("name", "caff\u00e8 \"1\".pdf").put("size", 5).put("version", "v1")
+                    .put("data", java.util.Base64.getEncoder().encodeToString(pieces.get(at).getBytes())).toString().getBytes(StandardCharsets.UTF_8), false);
+        };
+        lines = audit("SITE_FILE_DOWNLOADED").size();
+        before = asked.size();
+        FakeExchange download = call(api, "GET", uri + "?site=" + blog + "&path=x.pdf&action=download", null, null);
+        check("a file downloaded: whole, asked for a piece at a time, each as the first was (" + download.text() + ")", download.status == 200 && download.text().equals("abcde") && asked.size() == before + 3
+                && workerOptions(asked.get(before)).getString("version").isEmpty() && workerOptions(asked.get(before + 2)).getString("version").equals("v1") && workerOptions(asked.get(before + 2)).getInt("offset") == 4);
+        check("  always as a file to save, never a page of the panel's address: " + download.responseHeaders.getFirst("Content-Disposition"),
+                "application/octet-stream".equals(download.responseHeaders.getFirst("Content-Type")) && "no-store".equals(download.responseHeaders.getFirst("Cache-Control"))
+                        && "attachment; filename=\"caff_ _1_.pdf\"; filename*=UTF-8''caff%C3%A8%20%221%22.pdf".equals(download.responseHeaders.getFirst("Content-Disposition")));
+        check("  one line, with its size (" + last("SITE_FILE_DOWNLOADED") + ")", audit("SITE_FILE_DOWNLOADED").size() == lines + 1
+                && last("SITE_FILE_DOWNLOADED").equals("Admin|site=" + blog + " path=x.pdf bytes=5 success=true|" + FakeExchange.IP));
+        SiteFiles.launcher = keep;
+        answer[0] = "{\"success\":false,\"code\":\"link\"}";
+        FakeExchange noFile = call(api, "GET", uri + "?site=" + blog + "&path=link&action=download", null, null);
+        check("  refused: 404 with its sentence, a line that says so", noFile.status == 404 && noFile.json().getString("error").equals(I18n.tr("server.w.fm.link"))
+                && last("SITE_FILE_DOWNLOADED").endsWith("success=false|" + FakeExchange.IP));
+
+        answer[0] = "{\"success\":true,\"entries\":[],\"more\":false}";
+        call(api, "GET", uri + "?site=" + blog + "&path=wp-content&action=find&name=style", null, null);
+        check("a name looked for", workerOp(worker.get()).equals("find") && workerArg(worker.get(), 3).equals("style"));
+        answer[0] = "{\"success\":true,\"content\":\"old\"}";
+        before = asked.size();
+        call(api, "GET", uri + "?site=" + blog + "&path=index.php&action=read_version&time=1766480000000", null, null);
+        check("a previous version read: which one to the worker and in the line (" + last("SITE_FILE_READ") + ")", workerOptions(worker.get()).getLong("time") == 1766480000000L
+                && last("SITE_FILE_READ").equals("Admin|site=" + blog + " path=index.php version=1766480000000 success=true|" + FakeExchange.IP));
+        check("  a time that is not one: 400, nothing asked", refused(call(api, "GET", uri + "?site=" + blog + "&path=index.php&action=read_version&time=../x", null, null), 400, "server.common.badRequest")
+                && asked.size() == before + 1);
+    }
+
     static void files(Path base) throws Exception {
         OUT.println("\n== /files_api: a site's files, the page in the work part, root runs the site's worker and writes the lines (stage 6d) ==");
         org.daemoxcp.web.handlers.files.FilesApi api = new org.daemoxcp.web.handlers.files.FilesApi();
@@ -1541,15 +1723,13 @@ public class SiteApisTest {
         check("the page runs in the work part", WorkPart.ROUTES.contains(uri));
         // The page's script: each change it posts carries the session's token in the X-CSRF-Token header, the only place
         // the page reads it; a token in the body would be refused (403), so the file manager could change nothing.
-        String script = Files.readString(Path.of("src/main/resources/assets/pages/files.js"));
-        java.util.regex.Matcher posts = java.util.regex.Pattern.compile("fetch\\([^)]*method\\s*:\\s*'POST'[^)]*\\)").matcher(script);
-        int posted = 0, withHeader = 0;
-        while (posts.find()) {
-            posted++;
-            if (posts.group().contains("'X-CSRF-Token':csrfToken")) withHeader++;
-        }
-        check("  its script posts with the token in the X-CSRF-Token header, never in the body (" + withHeader + " of " + posted + ")",
-                posted >= 1 && withHeader == posted && !script.contains("csrf_token:") && !script.contains("csrf_token ="));
+        // Since 23/12/2026 it posts only through the panel's own function (panel.js), as its uploads do.
+        String script = Files.readString(Path.of("src/main/resources/assets/pages/files.js")) + Files.readString(Path.of("src/main/resources/assets/file-upload.js"));
+        String shared = Files.readString(Path.of("src/main/resources/assets/panel.js"));
+        int posted = script.split("panelPost\\('/files_api'", -1).length - 1;
+        check("  its script posts with the token in the X-CSRF-Token header, never in the body (" + posted + " places, all through panelPost)",
+                posted >= 2 && !script.matches("(?s).*fetch\\([^;]*method\\s*:.*") && !script.contains("csrf_token")
+                        && shared.contains("headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': panelToken() }"));
         // The worker replaced (SiteFiles.launcher): what root asks it, what it reads on its input, and its answer.
         SiteFiles.Launcher keepLauncher = SiteFiles.launcher;
         List<List<String>> asked = new ArrayList<>();
@@ -1585,12 +1765,12 @@ public class SiteApisTest {
             check("  a reading the worker refuses: its line says so, success=false (" + last("SITE_FILE_READ") + ")",
                     last("SITE_FILE_READ").equals("Admin|site=" + blog + " path=gone.php success=false|" + FakeExchange.IP));
             answer[0] = "{\"success\":true,\"items\":[]}";
-            // A Host that is not the panel's: no answer at all (HostCheck), the worker never asked.
+            // A Host that is not the panel's: 421 (HostCheck), the worker never asked.
             FakeExchange otherHost = new FakeExchange("GET", uri + "?site=" + blog + "&action=list", null).withCookie();
             otherHost.requestHeaders.set("Host", "attacker.example.net");
             int beforeHost = asked.size();
             FakeExchange.run(api, otherHost);
-            check("  another Host: closed, no answer, nothing asked", otherHost.closed && otherHost.status == -1 && otherHost.text().isEmpty()
+            check("  another Host: 421, nothing asked", otherHost.misdirected()
                     && asked.size() == beforeHost);
             int n = asked.size();
             check("  another action: 400, nothing asked", refused(call(api, "GET", uri + "?site=" + blog + "&action=delete&path=x", null, null), 400,
@@ -1610,7 +1790,7 @@ public class SiteApisTest {
                             && refused(call(api, "POST", uri, new JSONObject(save.toString()).put("csrf_token", csrf).toString(), null), 403,
                             "server.common.invalidToken") && asked.size() == n && audit("SITE_FILES").size() == changes);
             check("  another action, none, a body that is not JSON: 400, nothing asked (an unknown action was 200 with the Cloudflare page's words)",
-                    refused(post(api, uri, new JSONObject(save.toString()).put("action", "chmod").toString()), 400, "server.common.badRequest")
+                    refused(post(api, uri, new JSONObject(save.toString()).put("action", "chown").toString()), 400, "server.common.badRequest")
                             && refused(post(api, uri, new JSONObject(save.toString()).put("action", "list").toString()), 400, "server.common.badRequest")
                             && refused(post(api, uri, new JSONObject().put("site", blog).put("path", "x").toString()), 400, "server.common.badRequest")
                             && refused(post(api, uri, "action=save"), 400, "server.common.badRequest") && asked.size() == n);
@@ -1661,6 +1841,8 @@ public class SiteApisTest {
                     broken.json().getString("error").equals(I18n.tr("server.w.fm.failed"))
                             && last("SITE_FILES").equals("Admin|site=" + blog + " action=newfile path=- name=y success=false code=failed|" + FakeExchange.IP));
 
+            filesOf23December(api, uri, blog, asked, given, answer);
+
             OUT.println("  -- root's operations --");
             answer[0] = "{\"success\":true}";
             n = asked.size();
@@ -1691,9 +1873,11 @@ public class SiteApisTest {
                     ask(uri, false, "site_files_read", new JSONObject().put("domain", blog).put("op", "list")).getBoolean("exists")
                             && ask(USERS_ROUTE, false, "site_files_read", new JSONObject().put("domain", blog).put("op", "list")).has("refused"));
             int beforeRead = asked.size();
-            ask(uri, false, "site_files_read", new JSONObject().put("domain", blog).put("op", "delete").put("path", "x"));
-            check("  a reading that names another operation (\"delete\"): a listing, never that operation",
-                    asked.size() == beforeRead + 1 && workerOp(asked.get(beforeRead)).equals("list"));
+            check("  a reading that names another operation (\"delete\", \"chmod\", \"upload\", none): refused, nothing asked",
+                    ask(uri, false, "site_files_read", new JSONObject().put("domain", blog).put("op", "delete").put("path", "x")).has("refused")
+                            && ask(uri, false, "site_files_read", new JSONObject().put("domain", blog).put("op", "chmod").put("path", "x")).has("refused")
+                            && ask(uri, false, "site_files_read", new JSONObject().put("domain", blog).put("op", "upload").put("path", "x")).has("refused")
+                            && ask(uri, false, "site_files_read", new JSONObject().put("domain", blog).put("path", "x")).has("refused") && asked.size() == beforeRead);
         } finally {
             SiteFiles.launcher = keepLauncher;
         }
@@ -2082,7 +2266,7 @@ public class SiteApisTest {
             }
             @Override public SafeTree.Result files(String what, List<String> names, String owner, String mode) {
                 asked.add(what + " " + names);
-                return new SafeTree.Result(0, 0, 0, List.of(), List.of(), List.of("refused by the test"));
+                return new SafeTree.Result(0, 0, 0, 0, List.of(), List.of(), List.of("refused by the test"));
             }
         };
         try {
@@ -2097,6 +2281,17 @@ public class SiteApisTest {
             check("a body over 2,000 bytes: 413, said as too large, never read whole: nothing asked of the system, no line",
                     refused(send.apply(new JSONObject().put("action", "isolate").put("vhost", "blog.example.com").put("x", "a".repeat(3000))), 413,
                             "server.common.tooLarge") && asked.isEmpty() && audit("SITE_ISOLATED").size() == lines);
+            java.time.Duration keepWait = FileJobs.waitFor;
+            FileJobs.waitFor = java.time.Duration.ZERO;
+            java.util.concurrent.CountDownLatch ends = new java.util.concurrent.CountDownLatch(1);
+            FileJobs.run("blog.example.com", "Admin", "copy", () -> { ends.await(); return new JSONObject().put("success", true); });
+            FakeExchange working = send.apply(new JSONObject().put("action", "isolate").put("vhost", "blog.example.com"));
+            ends.countDown();
+            for (int i = 0; i < 100 && FileJobs.working("blog.example.com"); i++) Thread.sleep(20);
+            FileJobs.waitFor = keepWait;
+            check("isolate a site whose files are being copied: refused, said, nothing asked of the system (" + working.text() + ")", !working.json().getBoolean("success")
+                    && working.json().getString("error").equals(I18n.tr("server.w.fm.busy")) && asked.isEmpty());
+            lines = audit("SITE_ISOLATED").size();
             FakeExchange one = send.apply(new JSONObject().put("action", "isolate").put("vhost", "blog.example.com"));
             check("isolate blog: root asks the system for its user, refused here: 500, said, its steps kept, not isolated (" + one.text() + ")",
                     one.status == 500 && !one.json().getBoolean("success") && !one.json().optString("error").isEmpty() && one.json().has("steps")

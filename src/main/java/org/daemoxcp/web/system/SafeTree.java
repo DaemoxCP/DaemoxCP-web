@@ -31,13 +31,29 @@ public final class SafeTree {
 
     /** Deeper than this a folder is left as it is and said: the walk keeps one descriptor open per level. */
     static final int MAX_DEPTH = 200;
+    /**
+     * The entries of one folder looked at: all their names are in memory at once, 200 megabytes at the longest. Many hard
+     * links of one file cost their user no disk.
+     */
+    static final int MAX_NAMES = 500_000;
 
     /**
-     * What a walk did: folders and files seen, entries changed, what changed (at most 200, "path: before -> after"),
-     * files with another name, errors (path: reason).
+     * What a walk did: folders and files seen, entries changed, how many of them could be written by more than their
+     * owner before, what changed (at most 200, "path: before -> after"), files with another name (at most 200, and how many
+     * there are), entries of another user than the one {@link #close} was told, errors (path: reason).
      */
-    public record Result(int folders, int files, int changed, List<String> changes, List<String> otherNames, List<String> errors) {
+    public record Result(int folders, int files, int changed, int writable, List<String> changes, List<String> otherNames, int otherNamesCount,
+                         int notTheirs, List<String> errors) {
+        public Result(int folders, int files, int changed, int writable, List<String> changes, List<String> otherNames, List<String> errors) {
+            this(folders, files, changed, writable, changes, otherNames, otherNames.size(), 0, errors);
+        }
+
         public boolean ok() { return errors.isEmpty(); }
+
+        /** The files with another name in one line: the first ones, and how many more. */
+        public String otherNamesText() {
+            return String.join(", ", otherNames) + (otherNamesCount > otherNames.size() ? " and " + (otherNamesCount - otherNames.size()) + " more" : "");
+        }
 
         /** The errors in one line, at most a few, for a message. */
         public String errorText() {
@@ -63,6 +79,26 @@ public final class SafeTree {
         return tree(folder.getParent(), List.of(folder.getFileName().toString()), owner, mode);
     }
 
+    /**
+     * Rights only taken away: in the folder and in everything inside it each entry keeps, of its own mode, the bits of
+     * {@code most} (octal) and no other. What is already closer stays closer, the owners stay (SitePermissionCheck).
+     */
+    public static Result close(Path anchor, List<String> names, int most) {
+        return run(anchor, names, Ids.of(null), Mode.atMost(most), true);
+    }
+
+    /**
+     * The same for the folder a site's programs and its web server read: nobody loses what it reads through "others".
+     * An entry of {@code uid} in another group than {@code group} (the web server's) goes to that group, with what others
+     * could read of it. One that is another user's (root's, a person's) loses only what others and its group could write and
+     * the set-id bits: the site reads it as one of the others, and whose it is is not for this to change. They are counted
+     * ({@code notTheirs}).
+     */
+    public static Result close(Path anchor, List<String> names, int most, int uid, int group) {
+        if (uid <= 0 || group <= 0) throw new IllegalArgumentException("not a site's user and the web server's group: " + uid + ":" + group);
+        return run(anchor, names, new Ids(-1, -1), Mode.readBy(most, uid, group), true);
+    }
+
     /** Owner and mode given to the one entry {@code anchor/names...} (not what is inside it), never through a link. */
     public static Result entry(Path anchor, List<String> names, String owner, String mode) {
         return run(anchor, names, Ids.of(owner), Mode.of(mode), false);
@@ -81,10 +117,15 @@ public final class SafeTree {
     // ===================== the walk =====================
 
     private static final class Count {
-        int folders, files, changed;
+        int folders, files, changed, writable, otherNamesCount, notTheirs;
         final List<String> changes = new ArrayList<>(), otherNames = new ArrayList<>(), errors = new ArrayList<>();
-        Result result() { return new Result(folders, files, changed, List.copyOf(changes), List.copyOf(otherNames), List.copyOf(errors)); }
-        void error(String path, String why) { if (errors.size() < 200) errors.add(path + ": " + why); }
+        Result result() {
+            return new Result(folders, files, changed, writable, List.copyOf(changes), List.copyOf(otherNames), otherNamesCount, notTheirs, List.copyOf(errors));
+        }
+        void error(String path, String why) { if (errors.size() < 200) errors.add(cut(path) + ": " + why); }
+        void otherName(String path) { otherNamesCount++; if (otherNames.size() < 200) otherNames.add(cut(path)); }
+        /** A path of 200 folders of 255 bytes is fifty thousand characters, two hundred times over. */
+        static String cut(String path) { return path.length() <= 600 ? path : path.substring(0, 400) + "..." + path.substring(path.length() - 190); }
     }
 
     private static Result run(Path anchor, List<String> names, Ids ids, Mode mode, boolean inside) {
@@ -120,11 +161,12 @@ public final class SafeTree {
     private static void walk(NativeFiles.Fd dir, String path, long dev, int depth, Ids ids, Mode mode, Count n) {
         List<byte[]> names;
         try {
-            names = dir.names();
+            names = dir.names(MAX_NAMES);
         } catch (NativeFiles.Failure f) {
             n.error(path, f.getMessage());
             return;
         }
+        if (names.size() == MAX_NAMES) n.error(path, "more than " + MAX_NAMES + " entries, the rest left as it is");
         for (byte[] name : names) {
             String shown = path + "/" + NativeFiles.show(name);
             try (NativeFiles.Fd entry = dir.entry(name)) {
@@ -142,7 +184,7 @@ public final class SafeTree {
                 } else if (st.file()) {
                     n.files++;
                     // A file with more than one name is another file somewhere too: never given away from here.
-                    if (st.links() != 1) { n.otherNames.add(shown); continue; }
+                    if (st.links() != 1) { n.otherName(shown); continue; }
                     change(entry, st, ids, mode, n, shown);
                 } else if (st.link()) {
                     // The link itself, as chown -h: its owner says, to nginx (disable_symlinks if_not_owner), whose it is.
@@ -161,10 +203,21 @@ public final class SafeTree {
         int uid = ids.uid >= 0 && ids.uid != st.uid() ? ids.uid : -1;
         int gid = ids.gid >= 0 && ids.gid != st.gid() ? ids.gid : -1;
         int now = mode != Mode.NONE && !st.link() ? mode.apply(st.permissions(), st.folder()) : st.permissions();
+        if (mode.uid > 0 && !st.link()) {
+            if (st.uid() != mode.uid) {
+                n.notTheirs++;
+                now = st.permissions() & 0755;
+            } else if (st.gid() != mode.group && (st.permissions() & 05) != 0) {
+                gid = mode.group;
+                // What the group it leaves could do is gone with it, and the web server gets what everybody had.
+                now = st.permissions() & mode.most & 0700 | (st.permissions() & 05) << 3 & mode.most;
+            }
+        }
         if (uid >= 0 || gid >= 0) entry.chown(uid, gid);
         if (now != st.permissions()) entry.chmod(now);
         if (uid >= 0 || gid >= 0 || now != st.permissions()) {
             n.changed++;
+            if ((st.permissions() & ~now & 0022) != 0) n.writable++;
             if (n.changes.size() < 200)
                 n.changes.add(shown + ": " + st.uid() + ":" + st.gid() + " " + Integer.toOctalString(st.permissions()) + " -> "
                         + (uid >= 0 ? uid : st.uid()) + ":" + (gid >= 0 ? gid : st.gid()) + " " + Integer.toOctalString(now));
@@ -203,7 +256,7 @@ public final class SafeTree {
                                 n.changes.add(one + ": link removed");
                             } else if (e.file()) {
                                 n.files++;
-                                if (e.links() != 1) { n.otherNames.add(one); continue; }
+                                if (e.links() != 1) { n.otherName(one); continue; }
                                 change(entry, e, ids, Mode.of(fileMode.apply(NativeFiles.show(name))), n, one);
                             }
                         } catch (NativeFiles.Failure f) {
@@ -427,21 +480,40 @@ public final class SafeTree {
      * for a folder or for a file someone may already run. "=" also clears the set-user (u) and set-group (g) bits.
      */
     static final class Mode {
-        static final Mode NONE = new Mode(null, -1);
+        static final Mode NONE = new Mode(null, -1, -1, 0, 0);
         private static final Pattern SYMBOLIC = Pattern.compile("[ugoa]*[-+=][rwxX]*(,[ugoa]*[-+=][rwxX]*)*");
         private final String clauses;
-        private final int octal;
+        private final int octal, most, uid, group;
 
-        private Mode(String clauses, int octal) { this.clauses = clauses; this.octal = octal; }
+        private Mode(String clauses, int octal, int most, int uid, int group) {
+            this.clauses = clauses;
+            this.octal = octal;
+            this.most = most;
+            this.uid = uid;
+            this.group = group;
+        }
+
+        /** Of a mode, only these bits. */
+        static Mode atMost(int bits) {
+            if (bits < 0 || bits > 07777) throw new IllegalArgumentException("not a mode: " + bits);
+            return new Mode(null, -1, bits, 0, 0);
+        }
+
+        /** The same, for entries of this user that this group reads (SafeTree.close). */
+        static Mode readBy(int bits, int uid, int group) {
+            Mode m = atMost(bits);
+            return new Mode(null, -1, m.most, uid, group);
+        }
 
         static Mode of(String mode) {
             if (mode == null) return NONE;
-            if (mode.matches("[0-7]{3,4}")) return new Mode(null, Integer.parseInt(mode, 8));
+            if (mode.matches("[0-7]{3,4}")) return new Mode(null, Integer.parseInt(mode, 8), -1, 0, 0);
             if (!SYMBOLIC.matcher(mode).matches()) throw new IllegalArgumentException("not a mode: " + mode);
-            return new Mode(mode, -1);
+            return new Mode(mode, -1, -1, 0, 0);
         }
 
         int apply(int mode, boolean folder) {
+            if (most >= 0) return mode & most;
             if (clauses == null) return octal;
             int m = mode;
             for (String clause : clauses.split(",")) {

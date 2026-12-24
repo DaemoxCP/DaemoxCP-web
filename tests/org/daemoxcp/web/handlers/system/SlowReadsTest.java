@@ -246,9 +246,11 @@ public class SlowReadsTest {
         f.setAccessible(true);
         @SuppressWarnings("unchecked") Map<String, String> perms = (Map<String, String>) f.get(null);
         List<String> notReads = new ArrayList<>();
+        org.daemoxcp.web.webserver.Access access = org.daemoxcp.web.webserver.Routes.all().stream()
+                .filter(x -> "/system_api".equals(x.path())).findFirst().orElseThrow().access();
         for (String act : SlowReads.ACTIONS)
-            if (!"system.view".equals(perms.get(act)) || !SystemApi.ACTIONS.containsKey(act)) notReads.add(act);
-        check("every slow action is an action of SystemApi and a read (system.view): " + notReads, notReads.isEmpty());
+            if (!SystemApi.ACTIONS.containsKey(act) || !perms.containsKey(act) || "system.manage".equals(perms.get(act)) || access.changes("POST", act)) notReads.add(act);
+        check("every slow action is an action of SystemApi and a read (it changes nothing): " + notReads, notReads.isEmpty());
         // The pages queue these same reads (system-api.js), so that one never meets the session's refusal of another.
         String js = Files.readString(Path.of("src/main/resources/assets/system-api.js"));
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("const SYS_SLOW_READS = \\[([^\\]]*)\\];").matcher(js);

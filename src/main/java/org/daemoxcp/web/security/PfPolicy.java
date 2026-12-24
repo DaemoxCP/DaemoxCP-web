@@ -547,7 +547,7 @@ public final class PfPolicy {
         }
     }
 
-    static boolean pfRunning() {
+    public static boolean pfRunning() {
         // pfctl -s info exits 0 even with pf loaded and off: the status line is what tells.
         return Shell.run(Duration.ofSeconds(15), PFCTL, "-s", "info").output().contains("Status: Enabled");
     }

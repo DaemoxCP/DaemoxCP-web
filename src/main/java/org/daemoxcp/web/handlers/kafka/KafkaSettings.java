@@ -81,7 +81,7 @@ final class KafkaSettings {
 
     /**
      * The action "update_broker_config" {messageMaxBytes, replicaFetchMaxBytes}: whole numbers in their range, or nothing
-     * is written (400). Written in server.properties in place (its owner and mode stay), then Kafka restarted; when it
+     * is written (400). Written in server.properties whole (AtomicReplace: its owner and mode stay), then Kafka restarted; when it
      * does not answer, the file of before goes back and Kafka is restarted with it (500).
      */
     static JSONObject actionUpdateBrokerConfig(KafkaCall call) throws Exception {
@@ -100,7 +100,7 @@ final class KafkaSettings {
         String text = new String(before, StandardCharsets.UTF_8);
         String after = withProperty(withProperty(text, MESSAGE_MAX, message), REPLICA_FETCH_MAX, replica);
         try {
-            Files.write(file, after.getBytes(StandardCharsets.UTF_8));
+            org.daemoxcp.web.system.AtomicReplace.textKeepingRights(file, after, "rw-r-----");
         } catch (IOException e) {
             KafkaApi.LOGGER.log(java.util.logging.Level.WARNING, "[Kafka] server.properties not written", e);
             putBack(file, before);
@@ -428,10 +428,10 @@ final class KafkaSettings {
         }
     }
 
-    /** A file's text of before written back in place: its owner and mode stay. */
+    /** A file's text of before written back whole: its owner and mode stay. */
     private static void putBack(Path file, byte[] before) {
         try {
-            Files.write(file, before);
+            org.daemoxcp.web.system.AtomicReplace.bytesKeepingRights(file, before, "rw-r-----");
         } catch (IOException e) {
             KafkaApi.LOGGER.log(java.util.logging.Level.WARNING, "[Kafka] server.properties not put back", e);
         }

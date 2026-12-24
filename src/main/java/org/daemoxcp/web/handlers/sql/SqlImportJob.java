@@ -94,7 +94,7 @@ public class SqlImportJob {
         status = "cancelled";
         appendLog("");
         appendLog("warning", line);
-        p.destroyForcibly();
+        org.daemoxcp.web.util.ProcessStop.force(p);
         return true;
     }
 

@@ -23,13 +23,13 @@ public class ExchangeHelpers {
     }
 
     /**
-     * A page's frame: the security headers, the Host (another one: no answer at all), the session (401), the method (405
+     * A page's frame: the security headers, the Host (another one: 421, HostCheck.refuse), the session (401), the method (405
      * with Allow), then the page; an exception the page did not answer is 500 "Internal error", its text in the log only.
      */
     public static void serve(HttpExchange ex, java.util.logging.Logger log, Page page, String... methods) throws IOException {
         Responses.addSecurityHeaders(ex);
         try {
-            if (!HostCheck.check_host(ex)) { ex.close(); return; }
+            if (!HostCheck.check_host(ex)) { HostCheck.refuse(ex); return; }
             String sessionId = session(ex);
             if (sessionId == null || !only(ex, methods)) return;
             page.run(sessionId);

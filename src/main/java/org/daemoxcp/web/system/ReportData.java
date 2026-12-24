@@ -317,6 +317,12 @@ final class ReportData {
             // no line: the rest of the report goes out anyway
         }
 
+        // --- a site's files that others could write, closed in the night (SitePermissionCheck): what opens them opens them again ---
+        for (java.util.Map.Entry<String, Integer> e : SitePermissionCheck.openToWrite(SitePermissionCheck.last(), Instant.now()).entrySet())
+            addToDo(toDo, 2, I18n.tr("mail.report.title.sitePermissions", java.util.Map.of("site", e.getKey())),
+                    I18n.trn("server.report.todo.sitePermissions", e.getValue(), java.util.Map.of("site", e.getKey())),
+                    I18n.tr("server.report.where.files", java.util.Map.of("site", e.getKey())));
+
         // --- ways back ---
         r.put("environments", BootEnvironments.bootEnvironments());
 

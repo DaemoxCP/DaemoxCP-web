@@ -186,16 +186,7 @@ public final class CronRuns {
 
     /** The process and the ones it launched: first gently, then by force. */
     private static void kill(Process p) {
-        p.descendants().forEach(ProcessHandle::destroy);
-        p.destroy();
-        Thread t = new Thread(() -> {
-            try {
-                if (!p.waitFor(5, TimeUnit.SECONDS)) {
-                    p.descendants().forEach(ProcessHandle::destroyForcibly);
-                    p.destroyForcibly();
-                }
-            } catch (InterruptedException ignored) { }
-        }, "cron-run-now-stop");
+        Thread t = new Thread(() -> org.daemoxcp.web.util.ProcessStop.stopTree(p, java.time.Duration.ofSeconds(5)), "cron-run-now-stop");
         t.setDaemon(true);
         t.start();
     }

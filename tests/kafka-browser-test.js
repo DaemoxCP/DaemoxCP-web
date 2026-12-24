@@ -151,7 +151,8 @@ async function serve(route) {
     console.log('\n== In English ==');
     await load();
     check('services: ' + await page.textContent('#kafka-status'), await page.textContent('#kafka-status') === EN['kafka.running']);
-    check('title and heading', (await page.title()) === EN['kafka.title'] && (await page.textContent('.kafka-banner p')).trim() === EN['kafka.subtitle']);
+    check('title and heading', (await page.title()) === EN['nav.kafka'] + ' - ' + EN['brand.name'] && (await page.textContent('#main h1')).trim() === EN['nav.kafka']
+        && (await page.textContent('#main .page-lead')).trim() === EN['kafka.subtitle']);
     const badges = await page.$$eval('#topics-list .topic-badge', b => b.map(x => x.textContent));
     check('the topic badges show the topic names: ' + badges.slice(0, 3).join(', '), badges.includes('db_shop.db_shop.orders')
         && badges.includes("orphan.it's") && !badges.some(x => x.includes('function') || x.includes('=>')));

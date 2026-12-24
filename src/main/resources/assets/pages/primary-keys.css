@@ -1,5 +1,4 @@
 /* The tables with and without a primary key (what Debezium needs). */
-.pk-banner { background-color: #146c43; color: #ffffff; padding: 20px; border-radius: 10px; margin-bottom: 30px; }
 .status-ok { color: #146c43; }
 .status-error { color: #dc3545; }
 [data-theme="dark"] .status-ok { color: #75d9a3; }

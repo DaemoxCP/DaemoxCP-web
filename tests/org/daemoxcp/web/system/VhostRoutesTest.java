@@ -472,7 +472,7 @@ public class VhostRoutesTest {
         FakeExchange host = new FakeExchange("GET", "/delete_vhost?vhostname=blog.example.com", null).withCookie();
         host.requestHeaders.set("Host", "evil.example.net");
         FakeExchange.run(del, host);
-        check("wrong Host: closed without an answer", host.closed && host.status == -1);
+        check("wrong Host: 421 and one sentence", host.misdirected());
 
         FakeExchange preview = FakeExchange.run(del, new FakeExchange("GET", "/delete_vhost?vhostname=blog.example.com", null).withCookie());
         check("preview: 200, the site's folder shown, no Cloudflare account",

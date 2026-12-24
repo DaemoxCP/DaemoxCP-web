@@ -31,7 +31,9 @@ public class WelcomeTest {
         }
         try {
             check("the window shows the wrapped text", java.nio.file.Files.readString(java.nio.file.Path.of("src/main/java/org/daemoxcp/web/gui/Welcome.java"))
-                    .contains(".setText(wrap(message, WIDTH))"));
+                    .contains(".setText(wrap(message, width(textGUI.getScreen().getTerminalSize().getColumns())))"));
+            check("  at most " + Welcome.WIDTH + " columns, less in a narrow terminal (80: " + Welcome.width(80) + ")",
+                    Welcome.width(200) == Welcome.WIDTH && Welcome.width(80) == 72 && Welcome.width(10) == 30);
         } catch (java.io.IOException e) {
             check("the window's source read (run from the project's folder): " + e, false);
         }
@@ -58,6 +60,8 @@ public class WelcomeTest {
                 && Welcome.wrap("a\n", 100).equals("a\n") && Welcome.wrap("a\n\n", 100).equals("a\n\n"));
         check("wrapped between words", Welcome.wrap("aaa bbb ccc", 7).equals("aaa bbb\nccc"));
         check("a word longer than the width left whole, on its own line", Welcome.wrap("x " + "y".repeat(12) + " z", 5).equals("x\n" + "y".repeat(12) + "\nz"));
+        check("a list's lines keep their indentation", Welcome.wrap("Here:\n\n  one\n  two\n", 40).equals("Here:\n\n  one\n  two\n"));
+        check("  where they wrap too", Welcome.wrap("  aaa bbb ccc", 9).equals("  aaa bbb\n  ccc"));
         System.out.println("\n" + (failed == 0 ? "ALL GREEN" : failed + " CHECKS FAILED"));
         System.exit(failed == 0 ? 0 : 1);
     }

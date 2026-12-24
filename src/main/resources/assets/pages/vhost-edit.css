@@ -6,6 +6,3 @@
 .preset-production .preset-icon { color: #198754; }
 .preset-development .preset-icon { color: #ffc107; }
 .preset-debug .preset-icon { color: #dc3545; }
-.php-section { border-left: 4px solid #777bb3; }
-.card.card-note-info { border-left: 4px solid #17a2b8; }
-.card.card-note-accent { border-left: 4px solid #e94560; }

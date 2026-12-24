@@ -50,6 +50,7 @@ They are classes with a `main`, compiled against the jar already built and run b
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.content.TouchAndMotionTest # from the project's folder: it reads src/
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.content.PageAccessibilityTest # from the project's folder: it reads src/
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.content.PageHeadingsTest # from the project's folder: it reads src/
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.content.PageShapeTest    # from the project's folder: it reads src/
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.UnusedImportsTest       # from the project's folder: src/, tests/, tools/
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.DocCommentsAttachedTest # from the project's folder: src/, tests/, tools/
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.i18n.EnglishCodeCommentsTest # from the project's folder: the code's comments
@@ -868,6 +869,14 @@ reads (0700, the copy 0600), two copies in the same second not written over each
 refuses puts the text of before back, with its mode, and loads it; a disabled pf is not asked to load; a link in place
 of pf.conf is not written through; in the sources, no statement writes pf.conf outside PfConfFile, PfPolicy and Fail2ban
 go through it. Eleven faults planted on the VM, all caught.
+
+**ProcessStopTest** (anywhere) — a program the panel started is stopped also after the clock was stepped. On FreeBSD a
+process's start time moves with each step of the clock (ntpd's, or a virtual machine's that slept), and Java, which looks
+at it before it signals, from then on stops nothing and says nothing: a command past its limit stayed there for good
+(measured on 23/12/2026; two seconds are enough). The clock is not touched: Java's note of the start is moved in a second
+Java that may write there, and first it is checked that Java alone then stops nothing. Also with what it started: the
+process first, because a shell whose command is stopped goes on with the next one. In the sources nobody stops a program
+in another way.
 
 **CommandTimeLimitTest** (as root on the VM, MySQL running) — every command the panel runs has a time limit that
 really fires, or a reason written in the test (MAIL-PARITY.md stage 4, 18/12/2026, as in DaemoxCP Mail). Before, the
@@ -1899,8 +1908,8 @@ its own, which no client checking the panel's CA accepts. Its checks run in a JV
 that was root's alone both rw-r--r--, root's, read by the mysql user, in one step; the folders made for it rwxr-xr-x;
 Files.writeString there gives 0600 (the control); my.cnf from the settings page new rw-r--r--, one that was there keeps
 its rights. A backup restored from the settings page: a backup made there is 0600, and Files.copy of it over my.cnf
-(the restore until 05/12/2026) gives 0600, which mysql cannot read (the control); restoreMyCnf writes the backup's text
-in place, rw-r--r--, and makes one root's alone readable again, saying so. The repair at every start: root's file
+(the restore until 05/12/2026) gives 0600, which mysql cannot read (the control); restoreMyCnf puts the backup's text
+there in one move, rw-r--r--, and makes one root's alone readable again, saying so. The repair at every start: root's file
 without read for mysqld made rw-r--r--; readable ones, a link, a file of another owner left as they are. What of TLS the file names ([mysqld] only). In the sources: the file and my.cnf
 written only through their helpers, the repair after MysqlSslDir and before MysqlCrl. With `-Dpanel.secrets=` (or
 `PANEL_SECRETS=`) the real MySQL: the state found on the VM made again (the file 0600, MySQL restarted with its own
@@ -2241,6 +2250,20 @@ with the page's token, the ZIP downloaded at once under the server's name, said,
 nothing sent; refused: the server's reason; given back: asked first, said; the list not read said as an alert, never
 "none", an answer that is not the panel's said by its status; none: said in words; at 320 px nothing scrolls sideways.
 
+**home-panel-browser-test.js** — the Home's card about the panel itself, the same card and the same test as DaemoxCP
+Mail's (23/12/2026): how long it has been running, counted with the server's clock and not the browser's; the details
+(version, build, commit, the jar's fingerprint, Java, system, process), asked for only when the eye is opened, with the
+mouse and with the keyboard; no eye for whoever cannot see them, a 403 said in words; a new release with its page, only
+if it is on GitHub; Italian, a phone, dark. No refusal of the strict policy.
+
+    NODE_PATH=$(npm root -g) node tests/home-panel-browser-test.js $D [screenshot-folder]
+
+**PanelInfoTest** — what that card reads (PanelInfo): the entries Maven writes into the jar and those it did not fill;
+the machine's start from kern.boottime; how long the panel has been up, which a clock set right after the boot does not
+change; the details, on FreeBSD the system's real ones, the fingerprint computed again here from the jar.
+
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.PanelInfoTest
+
 **home-browser-test.js** — the Home in the pages' shape (PAGES-SHAPE.md section 9), in English and in Italian, with
 its routes simulated and the panel's strict policy: the buttons are the server's pairs; a button sends exactly its two
 numbers, the token in the header, and its row waits for the answer; the status decides (a 502 that says success is not
@@ -2377,6 +2400,16 @@ first; then no level skipped on the way down; in each dialog the title an h2 (mo
 and below, without skipping either. Hidden sections count: a screen reader reads them once they are shown. In every
 page, script and Java file every modal-title is an h2, and no card says its title in plain text in its header (a card's
 title is a heading, class card-heading, with the header's look: panel.css).
+
+**PageShapeTest** — one look and one way of speaking for this panel and DaemoxCP Mail (23/12/2026): who knows one finds everything
+in the same place in the other. The same test is in both repositories. It wants page-shape.css to be, byte for byte, the
+file the two share (its SHA-256 is written in both tests: a change made in one panel only turns the other red); every
+page of the menu to have the menu's own name and icon as its title, once, and one sentence under it saying what the
+page is for; and one meaning for each colour, in every page and script: a restart is yellow, "Refresh" is grey, no light
+blue button, no card header or card edge of a colour of its own, every table's head with the same look. Each rule is
+then tried on a line that breaks it.
+
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.content.PageShapeTest
 
 **headings-browser-test.js** (Playwright, on the panel of a test machine, signed in with a test passkey) — the same on
 every page of the menu and the sign-in page as the browser has them after their scripts ran on the panel's real
@@ -2927,3 +2960,124 @@ runs. In a jail the same through PhpJails' runner, the test run in the jail, put
 jail is stopped. In the sources: before every reload of the start, in the jails' thread right after the stopped ones
 start, at a jail's making before its example pool goes, and 30 s of wait for a new pool's socket (the isolation and a
 move between PHP versions), since a reload now waits up to 10 s for the requests before the new master makes it.
+
+**The file manager made anew** (23/12/2026): permissions, moving, copying, looking for a name, `.zip` archives, files in
+and out in pieces, previous versions, the editor as tall as its page. **SiteFilesTest**, sections 2a to 2d, in its own
+folders with links planted: which permissions may be given (never a web server that writes, never another site that
+reads, never setuid), to one entry and to everything in a folder with links and other users' files left as they are; a
+move or a copy never through a link nor into itself; an archive whose names leave the folder, repeat or are not names is
+refused before anything is written, one made by Windows keeps its accented letters; a file in pieces is not in the site
+until it is whole, one given up or abandoned leaves nothing, one replaced keeps its permissions and its previous version;
+a text changed by someone else meanwhile, a read-only one, one in ISO-8859-1; and through the real worker, as the user
+nobody, what belongs to root. **SiteApisTest**, "filesOf23December": what the page hands to root and root to the worker
+for each action, the lines of the audit log, a download in pieces with one line, its headers. In Chromium, on the pages of
+PageGenerator, with the site simulated: **files-browser-test.js** (every action by mouse and by keyboard, in both widths)
+and **editor-height-browser-test.js** (the file manager's, php.ini's, www.conf's and my.cnf's editors: their stylesheet
+was linked after the page's and made them 300 px tall; on the pages of before it fails).
+
+### An installation that forgives mistakes (23/12/2026)
+
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.gui.GuidedSetupTest       # openssl, a database/ folder of its own
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.gui.MenuTest
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.InstallCheckTest   # as root on FreeBSD the real reading too
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.OutsideCheckTest
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.ZoneDnsTest
+    NODE_PATH=$(npm root -g) node tests/panel-door-browser-test.js <folder of the pages> [<folder for screenshots>]
+    zsh tests/menu-mistakes.zsh web <ssh key> <host> <panel folder> <jar's name> <server's address>
+
+**GuidedSetupTest** — menu option 2 one question at a time, on a terminal of 80 x 24 that is not there, key by
+key, in both languages: every window whole on the screen, every mistake of a first installation refused with its own
+words, then what is saved read back from the database. **MenuTest** — the menu in that same terminal: the next step at the
+top, every entry, the way out. **InstallCheckTest** — "Check the installation" and `--check`: a good installation says
+everything is in order, and each mistake is found by itself with what to do; what stops an installation before it starts.
+**OutsideCheckTest** — what a stranger gets from the panel's name, each answer told apart. **ZoneDnsTest** — the name asked
+of its own zone's name servers, with a DNS made by the test: who has just added a record and presses "Try again" hears the
+new answer, not the one the server's resolver remembers.
+
+**panel-door-browser-test.js** — in Chromium, with the server simulated: "Who can open this panel" on the Settings page
+step by step (this computer's address, the rule to copy, the look from outside with each answer) and "Check the
+installation", on a wide screen and on a phone 320 px wide.
+
+**menu-mistakes.zsh** — the real menu in a real terminal on a server just installed (tmux, 80 x 24), with every mistake
+made on purpose: an address with https://, a name not in the DNS, a name without the proxy that is put right while the
+window waits, the key in the certificate's place and the other way round, a file that is not there, a certificate for
+another name, one that has ended, another certificate's key. Nothing is saved before the last answer; then "Check the
+installation" changes nothing on the server. It writes the panel's configuration: a test server only.
+
+**MenuLogTest** — while the menu is open the log's lines go to `menu.log`, only the warnings also to the terminal; with
+the panel started in the terminal they are on it again; a link in the file's place is never followed and no line is lost.
+**PanelFolderTest** — the program opened from another folder, or by a user who is not root, says so with the line to
+write and leaves nothing there. **PhpJailsTest**, section 7b — option 3 interrupted halfway (the terminal's connection
+cut, a power cut): while the base was downloaded, and after the jail's configuration was written but before PHP was in it.
+The jail is not offered to the sites, what is left is taken down at the panel's start or at the next try, and then it is
+made; the two states an earlier panel left without a mark are recognised. Never touched: one with a site's PHP in it, one
+whose dataset is not mounted, one another program is making right now (a second Java holds its mark, then is killed).
+
+**MysqlReinstallTest** — MySQL installed again from the terminal menu (option 4) deletes no database: the data folder,
+my.cnf, the TLS settings and the certificates are renamed aside with the time, all or none, with MySQL stopped; an
+installation cut halfway has no database and nothing to keep; a link in the data folder's place, a name already taken, a
+data folder that is a file system of its own are refused before MySQL is stopped; a MySQL that does not stop, or is still
+recovering (no pid file for rc: seen by its process), is left as it is; a rename that fails puts the others back and
+starts MySQL again. The way back, `--mysql-back`: every file as it was, the MySQL of the meantime set aside in its turn;
+one put back that does not start or answer, everything as it was; root's password of then given the panel's at one start,
+with a file that only MySQL's group reads; one that does not stop either is not moved, and it is said where the other is. The
+panel's list of MySQL users follows (also WorkPartTest: kept under the same name, once, with ids, passwords and dates).
+From before its data goes until the new one has root's password MySQL does not start with the server, or a power cut in
+between would leave the empty MySQL, without a root password, that FreeBSD's rc makes by itself; and the one-start setting
+with root's password, if a power cut left it, goes at the panel's start. Tried on the VM too, with a real MySQL, rows, a
+site's user and the PHP jail.
+
+### Files saved, copied and unpacked whole or not at all (23/12/2026)
+
+**SiteFilesTest**, section 2e and, as root on FreeBSD, 4b: a text saved takes the place of the one before in one move, with its
+owner, group and permissions; with a disk of 4 MB really full the file stays as it was and the page says why; a copy that
+fails halfway leaves nothing of itself.
+
+**SiteFilesTest**, sections 5 and 6: a site's backup and a database's copy are made in a hidden folder beside their place and take
+their name in one move, once whole and on the disk (HalfMade): one stopped halfway is never in the list, and what a power cut
+left is removed at the next start.
+
+### The nightly check of the files' permissions (23/12/2026)
+
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.SitePermissionCheckTest     # as root on FreeBSD the real walk too
+
+**SitePermissionCheckTest** — once a night by the server's clock, the nights it moves included; no mode, of all 4096, gets a
+bit it did not have; what the page and the report say; then, as root, a site's real folders with files open to everybody,
+closed further, with another name, behind a link, set-user-id: what must be closed is, the rest is as it was, owners
+included, and a second night finds nothing. A file of the site's in another group, which the web server reads as one of the
+others, goes to the web server's group with what others could read; one of another user (root, a person) loses only what
+others could write, so that the site still reads it. **files-browser-test.js**: what the file manager says of the last night.
+
+### Long work on a site's files, and the names of old sites (23/12/2026)
+
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.FileJobsTest
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.MysqlBackupTest
+
+**FileJobsTest** — a copy, an archive, a deletion, a backup longer than twenty seconds goes on by itself: a number to ask with,
+for who started it alone; one at a time for a site, two on the server and two backups apart; short changes of a site one after
+the other, a single file's deletion among them; a site being deleted or given its user refuses them, and waits for one being
+worked on to end (also **SiteApisTest**, with their lines in the log). Meanwhile neither the panel nor the server restarts from
+the pages; stopped all the same, the panel stops the programs that may last, before it closes the database their lines go to, and says
+which (a second Java, killed with a backup going).
+**files-browser-test.js**: the page follows them, also when it is opened again or the panel starts again meanwhile.
+
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.FilesBeingMadeTest
+
+**FilesBeingMadeTest** — a copy or an archive cut by the panel's stop, or by the power: written down for root alone while it
+is made, hidden and removed at the next start, one site after the other and as a work on its files; a site busy with
+something else is waited for; what cannot be removed is in sight, to delete. The site's worker is a stand-in.
+
+**SiteFilesTest**, section 2f: what is being copied or opened is made beside and takes its place whole, locked
+folders in it included; the page does not show it, by the name root gave it and not by its shape, or a site could hide files
+by it, and a search does not go into it; what a power cut leaves is on the page, and at once gone when the worker is stopped by its limit; an archive damaged at one of its files is
+refused, not opened as if it ended there. Section 2g, on FreeBSD: names that are not UTF-8 (three thousand of random bytes)
+are listed and found again byte by byte, a name with a backslash too. **WorkAnswerTest**: every name a download can carry
+passes from the work part to the browser.
+
+**MysqlBackupTest** — with programs in place of mysqldump: a copy is whole or not there, and however it ends (refused, stopped,
+failed, too long) no mysqldump stays behind. **MysqlReinstallTest**, sections 6 and 6b: MySQL that takes long to stop is waited
+for; when whether it runs cannot be told nothing is moved; a database made meanwhile is set aside, not deleted; one whose
+package is gone while it runs is stopped by its process first, and said to be off if then its data cannot be moved.
+**PhpJailsTest**, section 7b: another program that finishes a jail meanwhile, for four seconds, never has it taken for an
+interrupted one; the mark of the one being made is held for as long as it is made (the other program takes it as the panel
+does: a lock is lost by whoever opens its file again and closes it).

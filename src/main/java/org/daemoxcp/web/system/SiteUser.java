@@ -824,7 +824,7 @@ public final class SiteUser {
             LOGGER.info("[SiteUser] DONE: " + String.join("; ", r.changes()));
         if (!r.otherNames().isEmpty())
             LOGGER.warning("Left as they are in " + String.join("/", names) + ", files with another name somewhere (a hard link): "
-                    + String.join(", ", r.otherNames()));
+                    + r.otherNamesText());
     }
 
     /** "Fix permissions" on a site: if isolated, restores the isolation permissions; null if not. */

@@ -694,36 +694,77 @@ public final class WorkPart {
         }
     }
 
-    /** The console's MySQL reinstall, once the table is the work part's: a mark in root's folder, done at the next start. */
+    /**
+     * What the terminal asks for the panel's list of the MySQL users, once the table is the work part's: a mark in root's
+     * folder, with the name under which the list of now is kept and the one that is put back (MysqlReinstall).
+     */
     static Path clearMysqlUsersMark() { return configFolder().resolve("clear-mysql-users"); }
 
-    /** Asked by the console (DatabaseManager.clearAllMysqlUsers): true if the mark is written. */
-    public static boolean askToClearMysqlUsers() {
+    /**
+     * The list of the MySQL users follows MySQL (MysqlReinstall): the one of now kept under a name, the one of another
+     * name put back, or none (a new MySQL has no user). Done at once by the panel that runs, otherwise at its next
+     * start. True when it is done or asked.
+     */
+    public static boolean askMysqlUsers(String keep, String back) {
         try {
             Path mark = clearMysqlUsersMark();
             if (!Files.isDirectory(configFolder(), LinkOption.NOFOLLOW_LINKS)) return false;
+            JSONObject ask = mysqlUsersAsk(readMysqlUsersMark(mark), keep, back);
             Files.deleteIfExists(mark);
-            Files.writeString(mark, "asked by the console's MySQL reinstall\n", java.nio.file.StandardOpenOption.CREATE_NEW);
+            if (ask == null) return true;
+            Files.writeString(mark, ask + "\n", java.nio.file.StandardOpenOption.CREATE_NEW);
             Files.setPosixFilePermissions(mark, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
-            LOGGER.info("The panel's MySQL users will be cleared at the panel's next start (they are the work part's)");
+            if (Files.exists(socket(), LinkOption.NOFOLLOW_LINKS) && swapMysqlUsers(mark) == null) return true;
+            LOGGER.info("[WorkPart] The panel's list of MySQL users will follow at the panel's next start (it is the work part's)");
             return true;
         } catch (IOException | RuntimeException e) {
-            LOGGER.warning("[WorkPart] the MySQL users could not be asked to be cleared: " + e.getMessage());
+            LOGGER.warning("[WorkPart] the panel's list of MySQL users could not be asked to follow: " + e.getMessage());
             return false;
         }
     }
 
-    /** At the start, once the work part answers: the console's mark, done and removed. */
+    /**
+     * What to ask when something asked before is not done yet: the list is still the first one's, so it keeps the first
+     * name and gets the last one's; back to where it started, nothing (null). Pure.
+     */
+    static JSONObject mysqlUsersAsk(JSONObject pending, String keep, String back) {
+        String first = pending == null ? keep : pending.optString("keep", keep);
+        if (first.equals(back)) return null;
+        JSONObject ask = new JSONObject().put("keep", first);
+        if (back != null) ask.put("back", back);
+        return ask;
+    }
+
+    /** The mark's content; one of 1.0.3 and before, a sentence, keeps the list under the name of its time. Null without it. */
+    private static JSONObject readMysqlUsersMark(Path mark) throws IOException {
+        if (!Files.isRegularFile(mark, LinkOption.NOFOLLOW_LINKS)) return null;
+        try {
+            return new JSONObject(Files.readString(mark));
+        } catch (org.json.JSONException e) {
+            return new JSONObject().put("keep", MysqlReinstall.suffix(java.time.Clock.fixed(
+                    Files.getLastModifiedTime(mark, LinkOption.NOFOLLOW_LINKS).toInstant(), java.time.ZoneOffset.UTC)));
+        }
+    }
+
+    /** The mark done and removed: null, or why not. */
+    private static String swapMysqlUsers(Path mark) {
+        try {
+            JSONObject a = WorkChannel.internal(socket(), USER, "swap_mysql_users", readMysqlUsersMark(mark), 30);
+            Files.deleteIfExists(mark);
+            LOGGER.info("[WorkPart] DONE: the panel's list of MySQL users follows MySQL, as the terminal asked: "
+                    + a.optInt("kept") + " kept, " + a.optInt("back") + " put back");
+            return null;
+        } catch (IOException | RuntimeException e) {
+            return String.valueOf(e.getMessage());
+        }
+    }
+
+    /** At the start, once the work part answers: what the terminal asked. */
     private static void clearMysqlUsersIfAsked() {
         Path mark = clearMysqlUsersMark();
         if (!Files.exists(mark, LinkOption.NOFOLLOW_LINKS)) return;
-        try {
-            JSONObject a = WorkChannel.internal(socket(), USER, "clear_mysql_users", null, 30);
-            Files.deleteIfExists(mark);
-            LOGGER.info("[WorkPart] DONE: the panel's MySQL users cleared, as the console's MySQL reinstall asked (" + a.optInt("cleared") + " rows)");
-        } catch (IOException | RuntimeException e) {
-            LOGGER.warning("[WorkPart] the console asked to clear the panel's MySQL users, not done yet: " + e.getMessage());
-        }
+        String why = swapMysqlUsers(mark);
+        if (why != null) LOGGER.warning("[WorkPart] the terminal asked the panel's list of MySQL users to follow MySQL, not done yet: " + why);
     }
 
     /** The state line for the terminal menu, in root's folder (atomic, 0644: it says nothing secret). */

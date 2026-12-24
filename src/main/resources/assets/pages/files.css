@@ -1,33 +1,99 @@
-/* The file manager: the folder tree, the editor (CodeMirror), the context menu. */
-/* ===== Two-pane layout (VS Code style) ===== */
-.fm-layout { display: flex; border: 1px solid var(--border-color); border-radius: 8px; overflow: hidden; height: 74vh; }
-.fm-sidebar { width: 300px; min-width: 180px; flex-shrink: 0; border-right: 1px solid var(--border-color); display: flex; flex-direction: column; background: var(--bg-card); }
-.fm-sidebar-head { padding: 6px 8px; border-bottom: 1px solid var(--border-color); display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.fm-sidebar-title { font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fm-tree { overflow: auto; flex: 1; padding: 4px 0; }
-.fm-tree-node { display: flex; align-items: center; gap: 4px; padding: 2px 8px; cursor: pointer; white-space: nowrap; user-select: none; font-size: .875rem; line-height: 1.7; }
-.fm-tree-node:hover { background: var(--table-hover); }
-.fm-tree-node.sel { background: rgba(13,110,253,.18); }
-.fm-tree-node .chev { width: 12px; font-size: .7rem; color: var(--text-secondary); flex-shrink: 0; text-align: center; }
-.fm-tree-node .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; }
-.fm-tree-node .fm-perms { font-family: monospace; font-size: .72rem; color: var(--text-secondary); flex-shrink: 0; padding-left: 6px; opacity: .85; }
-/* Bottoni toolbar sidebar (quadrati, chiari — non "pillole") */
-.fm-toolbtn { width: 30px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px; flex-shrink: 0; }
-/* ===== Editor pane ===== */
-.fm-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.fm-placeholder { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--text-muted); gap: 8px; }
-.fm-editor-toolbar { background: var(--table-stripe); border-bottom: 1px solid var(--border-color); padding: 8px 12px; }
-.fm-editor-toolbar .fm-fname { font-family: monospace; font-weight: 600; }
+/* The file manager: where one is, the folders' tree, what is in a folder, the editor (CodeMirror), an item's menu. */
+.fm-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem 1rem; margin-bottom: .75rem; }
+.fm-bar nav { min-width: 0; }
+.fm-bar .breadcrumb { overflow-wrap: anywhere; }
+.fm-bar .breadcrumb button { background: none; border: 0; padding: .25rem 0; color: var(--bs-link-color); text-decoration: underline; min-height: 32px; text-align: left; overflow-wrap: anywhere; }
+[data-theme="dark"] .fm-bar .breadcrumb button { color: #8bb9fe; }
+.fm-bar-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+#fmSite { max-width: 100%; width: auto; }
+
+/* The files on their way in. */
+.fm-uploads { border: 1px solid var(--border-color); border-radius: 8px; padding: .5rem .75rem; margin-bottom: .75rem; background: var(--bg-card); max-height: 14rem; overflow: auto; }
+.fm-uploads li { display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: center; padding: .25rem 0; }
+.fm-uploads .fm-up-name { flex: 1 1 10rem; overflow-wrap: anywhere; }
+.fm-uploads .fm-up-side { display: flex; align-items: center; gap: .5rem; margin-left: auto; }
+.fm-uploads .progress { flex: 0 0 100%; height: .5rem; }
+
+/* The two panes. On a phone the folders' tree gives its place to the list, which goes in and out of the folders too. */
+.fm-layout { border: 1px solid var(--border-color); border-radius: 8px; overflow: hidden; background: var(--bg-card); }
+.fm-sidebar { display: none; }
+.fm-main { min-width: 0; display: flex; flex-direction: column; }
+.fm-list { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.fm-list.fm-over { outline: 3px dashed #0d6efd; outline-offset: -6px; }
+.fm-find { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem .75rem; border-bottom: 1px solid var(--border-color); }
+.fm-find .form-control { flex: 1 1 12rem; width: auto; }
+.fm-selected { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem .75rem; border-bottom: 1px solid var(--border-color); background: var(--table-stripe); }
+.fm-hint { padding: .5rem .75rem; border-top: 1px solid var(--border-color); }
+#fmNotes:not(:empty) { padding: .75rem .75rem 0; }
+#fmWorking { margin: .75rem .75rem 0; }
+
+/* A folder's icon, the same yellow in the list, in the tree and in the window where one is chosen. */
+.fm-dir { color: #b27b00; }
+[data-theme="dark"] .fm-dir { color: #ffca2c; }
+
+#fmTable thead th { vertical-align: middle; }
+#fmTable .fm-c-wide { display: none; }
+#fmTable .fm-c-check { width: 2.5rem; text-align: center; }
+#fmTable .fm-c-menu { width: 3.25rem; text-align: right; }
+#fmTable .form-check-input { width: 1.25rem; height: 1.25rem; margin: 0; }
+.fm-sort { background: none; border: 0; padding: .25rem 0; font-weight: 600; color: inherit; }
+.fm-sort i { font-size: .75em; }
+.fm-name { background: none; border: 0; padding: .35rem 0; color: var(--text-primary); text-align: left; overflow-wrap: anywhere; min-height: 32px; }
+.fm-name:hover .fm-label, .fm-name:focus-visible .fm-label { text-decoration: underline; }
+.fm-name i { width: 1.4rem; text-align: center; margin-right: .35rem; }
+.fm-line { color: var(--text-secondary); font-size: .8rem; overflow-wrap: anywhere; }
+.fm-perms { background: none; border: 0; padding: .25rem 0; color: var(--text-primary); text-decoration: underline; text-decoration-style: dotted; text-underline-offset: .2em; }
+.fm-perms code { background: none; color: inherit; padding: 0; }
+.fm-more { min-width: 36px; min-height: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+
+/* The editor: the text takes all the height its pane has. */
+.fm-editor { display: flex; flex-direction: column; min-height: 0; flex: 1; height: 75vh; background: var(--bg-card); }
+.fm-editor[hidden], .fm-list[hidden] { display: none; }
+.fm-editor-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem 1rem; background: var(--table-stripe); border-bottom: 1px solid var(--border-color); padding: .5rem .75rem; }
+.fm-fname { font-family: var(--bs-font-monospace); font-size: 1rem; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
 #fmCmWrap { flex: 1; min-height: 0; overflow: hidden; }
 .CodeMirror { height: 100%; font-size: 13.5px; line-height: 1.5; }
 .CodeMirror-gutters { border-right: 1px solid rgba(128,128,128,.25); }
-.fm-statusbar { background: var(--table-stripe); border-top: 1px solid var(--border-color); padding: 3px 12px; font-family: monospace; font-size: .78rem; color: var(--text-secondary); display: flex; justify-content: space-between; gap: 12px; }
-/* ===== Menu contestuale ===== */
-.fm-ctx { position: fixed; z-index: 3000; background: var(--dropdown-bg); border: 1px solid var(--border-color); border-radius: 6px; box-shadow: 0 6px 20px var(--shadow-color); padding: 4px 0; min-width: 175px; display: none; }
-.fm-ctx button { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 6px 16px; font-size: .85rem; color: var(--text-primary); }
-.fm-ctx button:hover { background: var(--table-hover); }
-.fm-ctx .sep { border-top: 1px solid var(--border-color); margin: 4px 0; }
-#main { max-width: 1320px; }
-#fmSite { min-width: 240px; }
-/* The editor's pane: hidden until a file is opened (the script sets display flex or none). */
-#fmEditorPane { display: none; flex: 1; min-height: 0; flex-direction: column; }
+.fm-statusbar { background: var(--table-stripe); border-top: 1px solid var(--border-color); padding: .25rem .75rem; font-family: var(--bs-font-monospace); font-size: .8rem; color: var(--text-secondary); display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem .75rem; }
+/* The whole window for the text: above the frame, below the panel's windows and notices. */
+.fm-editor.fm-full { position: fixed; inset: 0; z-index: 1045; height: auto; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+
+/* An item's menu: the "more" button's, and the right click's. */
+.fm-menu { position: fixed; z-index: 1060; background: var(--dropdown-bg); border: 1px solid var(--border-color); border-radius: 6px; box-shadow: 0 6px 20px var(--shadow-color); padding: 4px 0; min-width: 13rem; max-width: calc(100vw - 12px); max-height: calc(100vh - 12px); overflow: auto; }
+.fm-menu button { display: block; width: 100%; text-align: left; background: none; border: 0; padding: .5rem 1rem; font-size: .9rem; color: var(--text-primary); }
+.fm-menu button i { width: 1.4rem; text-align: center; margin-right: .35rem; }
+.fm-menu button:hover, .fm-menu button:focus { background: var(--table-hover); }
+.fm-menu .sep { border-top: 1px solid var(--border-color); margin: 4px 0; }
+
+/* The windows: a folder to choose, the previous versions, who can do what. */
+.fm-pick li { border-bottom: 1px solid var(--border-color); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.fm-pick li:last-child { border-bottom: 0; }
+.fm-pick button.fm-folder { flex: 1; text-align: left; background: none; border: 0; padding: .6rem .25rem; color: var(--text-primary); min-height: 44px; overflow-wrap: anywhere; }
+.fm-pick button.fm-folder:hover { background: var(--table-hover); }
+#fmPermsChoices .form-check { margin-bottom: .6rem; }
+
+@media (min-width: 992px) {
+    .fm-layout { display: flex; height: 74vh; min-height: 26rem; }
+    .fm-sidebar { display: flex; flex-direction: column; width: 16rem; flex-shrink: 0; border-right: 1px solid var(--border-color); }
+    .fm-main { flex: 1; }
+    .fm-scroll { overflow: auto; flex: 1; min-height: 0; }
+    .fm-scroll thead th { position: sticky; top: 0; z-index: 1; }
+    .fm-editor { height: auto; }
+    #fmSite { min-width: 15rem; }
+    #fmTable .fm-c-wide { display: table-cell; white-space: nowrap; }
+    /* The size ends where the date begins: apart. */
+    #fmTable .fm-c-wide + .fm-c-wide { padding-left: 1.5rem; }
+    #fmTable .fm-line { display: none; }
+    /* What a search finds is in more than one folder: where, under its name. */
+    #fmTable .fm-line.fm-where { display: block; }
+}
+.fm-tree, .fm-tree ul { list-style: none; margin: 0; padding: 0; }
+.fm-tree { overflow: auto; flex: 1; padding: .25rem 0; }
+.fm-tree .fm-node { display: flex; align-items: center; gap: .25rem; padding: .2rem .5rem; cursor: pointer; white-space: nowrap; user-select: none; font-size: .9rem; }
+.fm-tree .fm-node:hover { background: var(--table-hover); }
+.fm-tree [aria-selected="true"] > .fm-node { background: rgba(13,110,253,.18); font-weight: 600; }
+.fm-tree [role="treeitem"]:focus { outline: none; }
+.fm-tree [role="treeitem"]:focus-visible > .fm-node { outline: 2px solid #0d6efd; outline-offset: -2px; }
+[data-theme="dark"] .fm-tree [role="treeitem"]:focus-visible > .fm-node { outline-color: #8bb9fe; }
+.fm-tree .fm-open { width: 1.25rem; text-align: center; font-size: .75rem; color: var(--text-secondary); flex-shrink: 0; }
+.fm-tree .fm-node-name { overflow: hidden; text-overflow: ellipsis; }

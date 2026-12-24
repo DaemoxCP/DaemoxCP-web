@@ -67,6 +67,8 @@ public final class WorkOps {
         final String action;
         /** A site's key handed out for this request (site_key): one, once. */
         final java.util.concurrent.atomic.AtomicBoolean keyGiven = new java.util.concurrent.atomic.AtomicBoolean();
+        /** The site's file this request is taking away, a piece at a time (site_files_read): its line is written. */
+        volatile String fileTaken;
         /** The operations of {@link #once} this request has run. */
         private final java.util.Set<String> ran = ConcurrentHashMap.newKeySet();
         /**

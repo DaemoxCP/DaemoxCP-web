@@ -223,10 +223,10 @@ let iniRead = false, wwwRead = false;
             + '<div class="mb-2 d-flex flex-wrap align-items-center gap-2">'
             + '<span class="text-muted small">' + t('php.ext.pkgVersion') + ' <code>' + escHtml(prefix || '?') + '</code></span>'
             + (missing > 0 ? '<button class="btn btn-sm btn-primary" data-action="installMissingEssential"><i class="fas fa-bolt me-1" aria-hidden="true"></i>' + t('php.ext.installMissing', { n: missing }) + '</button>' : '<span class="badge bg-success">' + t('php.ext.essentialOk') + '</span>')
-            + '<button class="btn btn-sm btn-outline-secondary" data-action="loadExtensions"><i class="fas fa-redo me-1" aria-hidden="true"></i>' + t('common.refresh') + '</button>'
+            + '<button class="btn btn-sm btn-outline-secondary" data-action="loadExtensions"><i class="fas fa-sync-alt me-1" aria-hidden="true"></i>' + t('common.refresh') + '</button>'
             + '</div>'
             + '<div class="table-responsive"><table class="table table-cards table-sm table-striped align-middle mb-2"><caption class="visually-hidden">' + t('php.extensionsInstalled') + '</caption>'
-            + '<thead><tr><th scope="col">' + t('php.ext.col.extension') + '</th><th scope="col">' + t('php.ext.col.category') + '</th><th scope="col">' + t('php.ext.col.package') + '</th><th scope="col">' + t('php.ext.col.status') + '</th><th scope="col"><span class="visually-hidden">' + t('common.actions') + '</span></th></tr></thead>'
+            + '<thead class="table-light"><tr><th scope="col">' + t('php.ext.col.extension') + '</th><th scope="col">' + t('php.ext.col.category') + '</th><th scope="col">' + t('php.ext.col.package') + '</th><th scope="col">' + t('php.ext.col.status') + '</th><th scope="col"><span class="visually-hidden">' + t('common.actions') + '</span></th></tr></thead>'
             + '<tbody>' + rows + '</tbody></table></div>'
             + '<div id="extInstallLog" class="small mb-2" hidden></div>'
             + '<div class="text-muted small">' + t('php.ext.restartHint') + '</div>'
@@ -319,7 +319,7 @@ let iniRead = false, wwwRead = false;
                 + '<td class="text-end">' + action + '</td></tr>';
         }).join('');
         box.innerHTML = '<div class="table-responsive"><table class="table table-cards table-sm table-striped align-middle mb-0">'
-            + '<caption class="visually-hidden">' + escHtml(t('php.versions.title')) + '</caption><thead><tr>'
+            + '<caption class="visually-hidden">' + escHtml(t('php.versions.title')) + '</caption><thead class="table-light"><tr>'
             + '<th scope="col">' + escHtml(t('php.versions.col.version')) + '</th><th scope="col">' + escHtml(t('php.versions.col.state')) + '</th>'
             + '<th scope="col">FreeBSD</th><th scope="col">PHP</th><th scope="col">' + escHtml(t('php.versions.col.sites')) + '</th>'
             + '<th scope="col"><span class="visually-hidden">' + escHtml(t('php.versions.col.actions')) + '</span></th></tr></thead><tbody>' + rows + '</tbody></table></div>'

@@ -8,8 +8,10 @@
 {{LAYOUT:updates}}
     <main id="main" tabindex="-1" class="content container mt-4">
         <div class="content-container">
-            <h1 class="h2 mb-3"><i class="fas fa-arrow-up-right-dots me-2" aria-hidden="true"></i>{{t:nav.updates}}</h1>
-            <p class="text-muted">{{t:uc.lead}}</p>
+            <div class="page-head">
+                {{TITLE}}
+            </div>
+            <p class="page-lead">{{t:uc.lead}}</p>
             <!-- A package job that was interrupted: what the panel completed when it started again, the packages still
                  unprotected (update-center.js, ucInterruption). -->
             <div id="ucNotice" hidden></div>
@@ -18,7 +20,7 @@
                  checked, and stops at the first one that does not go well. The rows' panels open under the row itself. -->
             <section class="card mb-4 border-primary" id="update-center" aria-labelledby="ucTitle">
                 <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-                    <h2 class="h5 mb-0" id="ucTitle" tabindex="-1"><i class="fas fa-circle-arrow-up me-2" aria-hidden="true"></i>{{t:uc.title}}</h2>
+                    <h2 class="card-heading" id="ucTitle" tabindex="-1"><i class="fas fa-circle-arrow-up me-2" aria-hidden="true"></i>{{t:uc.title}}</h2>
                     <div class="d-flex flex-wrap gap-2">
                         <button type="button" class="btn btn-sm btn-outline-secondary" data-action="ucLoad"><i class="fas fa-rotate me-1" aria-hidden="true"></i>{{t:uc.reread}}</button>
                         <button type="button" class="btn btn-sm btn-primary" id="ucSearchButton" data-action="ucSearch"><i class="fas fa-magnifying-glass me-1" aria-hidden="true"></i>{{t:uc.search}}</button>
@@ -64,9 +66,9 @@
                                     </select>
                                     <button type="button" class="btn btn-sm btn-outline-primary" data-action="osPreflight"><i class="fas fa-clipboard-check me-1" aria-hidden="true"></i>{{t:updates.release.check}}</button>
                                     <button type="button" class="btn btn-sm btn-outline-secondary" data-action="osInstructions"><i class="fas fa-list-ol me-1" aria-hidden="true"></i>{{t:updates.release.instructions}}</button>
-                                    <button type="button" class="btn btn-sm btn-outline-success" data-action="osVerify"><i class="fas fa-clipboard-list me-1" aria-hidden="true"></i>{{t:updates.release.verify}}</button>
+                                    <button type="button" class="btn btn-sm btn-outline-primary" data-action="osVerify"><i class="fas fa-clipboard-list me-1" aria-hidden="true"></i>{{t:updates.release.verify}}</button>
                                     <button type="button" class="btn btn-sm btn-outline-warning" data-action="jumpStatus"><i class="fas fa-forward-step me-1" aria-hidden="true"></i>{{t:updates.release.continue}}</button>
-                                    <button type="button" class="btn btn-sm btn-outline-info" data-action="beShow"><i class="fas fa-life-ring me-1" aria-hidden="true"></i>{{t:updates.release.wayBack}}</button>
+                                    <button type="button" class="btn btn-sm btn-outline-primary" data-action="beShow"><i class="fas fa-life-ring me-1" aria-hidden="true"></i>{{t:updates.release.wayBack}}</button>
                                 </div>
                                 <div id="os-result"><span class="text-muted small">{{t:updates.release.hint}}</span></div>
                                 <!-- The log OUTSIDE os-result: reading the state again redraws that container. -->
@@ -133,7 +135,7 @@
                  signature and installs it, as from the server's terminal. -->
             <section class="card mb-4" id="panelRelease" aria-labelledby="relTitle">
                 <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-                    <h2 class="h5 mb-0" id="relTitle"><i class="fas fa-tag me-2" aria-hidden="true"></i>{{t:rel.title}}</h2>
+                    <h2 class="card-heading" id="relTitle"><i class="fas fa-tag me-2" aria-hidden="true"></i>{{t:rel.title}}</h2>
                     <button type="button" class="btn btn-sm btn-outline-primary" id="relCheckButton">
                         <i class="fas fa-magnifying-glass me-1" aria-hidden="true" id="relCheckIcon"></i>{{t:rel.checkNow}}
                     </button>
@@ -157,8 +159,8 @@
             <!-- The package branch (quarterly or latest), at the bottom, as in the mail panel. -->
             <section class="card mb-4" id="branch" aria-labelledby="branchTitle">
                 <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-                    <h2 class="h5 mb-0" id="branchTitle"><i class="fas fa-code-branch me-2" aria-hidden="true"></i>{{t:updates.branch.title}}</h2>
-                    <button type="button" class="btn btn-sm btn-outline-primary" data-action="branchStatus"><i class="fas fa-rotate me-1" aria-hidden="true"></i>{{t:updates.branch.reload}}</button>
+                    <h2 class="card-heading" id="branchTitle"><i class="fas fa-code-branch me-2" aria-hidden="true"></i>{{t:updates.branch.title}}</h2>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-action="branchStatus"><i class="fas fa-rotate me-1" aria-hidden="true"></i>{{t:updates.branch.reload}}</button>
                 </div>
                 <div class="card-body">
                     <p class="small">{{t:updates.branch.intro.html}}</p>

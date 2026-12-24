@@ -2,64 +2,197 @@
 <html lang="{{lang}}">
 <head>
 {{HEAD:files}}
-    <title>{{t:files.title}}</title>
-<link href="/cm/lib/codemirror.css" rel="stylesheet">
-<link href="/cm/theme/material-darker.css" rel="stylesheet">
+    <title>{{t:nav.files}} - {{t:brand.name}}</title>
 </head>
 <body>
 {{LAYOUT:files}}
-<main id="main" tabindex="-1" class="content container-fluid mt-4">
+<main id="main" tabindex="-1" class="content container mt-4">
     <div class="content-container">
-        <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-            <h1 class="h2 mb-0"><i class="fas fa-folder-open me-2" aria-hidden="true"></i>{{t:files.heading}} <small class="text-muted fs-6">{{t:files.subtitle}}</small></h1>
-            <div class="d-flex align-items-center gap-2">
+        <div class="page-head">
+            {{TITLE}}
+            <div class="page-actions">
                 <label class="small text-muted mb-0" for="fmSite">{{t:files.site}}</label>
                 <select id="fmSite" class="form-select form-select-sm" data-on-change="fmChangeSite"><option value="">{{t:files.loadingSites}}</option></select>
             </div>
         </div>
+        <p class="page-lead">{{t:files.subtitle}}</p>
 
-        <div class="fm-layout">
-            <div class="fm-sidebar">
-                <div class="fm-sidebar-head">
-                    <span class="fm-sidebar-title" id="fmSiteLabel">{{t:files.noSite}}</span>
-                    <span class="d-flex gap-1">
-                        <button class="btn btn-sm btn-outline-secondary fm-toolbtn" title="{{t:files.newFileTitle}}" aria-label="{{t:files.newFileTitle}}" data-action="fmNewFile"><i class="fas fa-file-circle-plus" aria-hidden="true"></i></button>
-                        <button class="btn btn-sm btn-outline-secondary fm-toolbtn" title="{{t:files.newFolderTitle}}" aria-label="{{t:files.newFolderTitle}}" data-action="fmNewFolder"><i class="fas fa-folder-plus" aria-hidden="true"></i></button>
-                        <button class="btn btn-sm btn-outline-secondary fm-toolbtn" title="{{t:common.refresh}}" aria-label="{{t:common.refresh}}" data-action="fmReload"><i class="fas fa-rotate" aria-hidden="true"></i></button>
-                    </span>
+        <p class="text-muted" id="fmNoSite">{{t:files.selectSite}}</p>
+
+        <section id="fmWork" aria-label="{{t:nav.files}}" hidden>
+            <div class="fm-bar">
+                <nav aria-label="{{t:files.where}}"><ol class="breadcrumb mb-0" id="fmCrumbs"></ol></nav>
+                <div class="fm-bar-buttons">
+                    <button type="button" class="btn btn-primary btn-sm" data-action="fmUpload"><i class="fas fa-upload me-1" aria-hidden="true"></i>{{t:files.upload}}</button>
+                    <button type="button" class="btn btn-primary btn-sm" data-action="fmNewFile"><i class="fas fa-file-circle-plus me-1" aria-hidden="true"></i>{{t:files.newFile}}</button>
+                    <button type="button" class="btn btn-primary btn-sm" data-action="fmNewFolder"><i class="fas fa-folder-plus me-1" aria-hidden="true"></i>{{t:files.newFolder}}</button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-action="fmReload"><i class="fas fa-sync-alt me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
                 </div>
-                <div class="fm-tree" id="fmTree"><p class="text-muted small p-3 mb-0">{{t:files.selectSite}}</p></div>
             </div>
-            <div class="fm-main">
-                <div class="fm-placeholder" id="fmPlaceholder">
-                    <i class="fas fa-file-code fa-2x" aria-hidden="true"></i>
-                    <span>{{t:files.selectFile}}</span>
+            <input type="file" id="fmFiles" multiple hidden data-on-change="fmChosen" aria-label="{{t:files.upload}}">
+            <div class="fm-uploads" id="fmUploads" hidden>
+                <h2 class="visually-hidden"><i class="fas fa-upload me-2" aria-hidden="true"></i>{{t:files.uploads}}</h2>
+                <ul class="list-unstyled mb-0" id="fmUploadList"></ul>
+            </div>
+
+            <div class="fm-layout" id="fmLayout">
+                <div class="fm-sidebar">
+                    <ul class="fm-tree" id="fmTree" role="tree" aria-label="{{t:files.folders}}"></ul>
                 </div>
-                <div id="fmEditorPane">
-                    <div class="fm-editor-toolbar d-flex justify-content-between align-items-center flex-wrap gap-2">
-                        <span><i class="fas fa-file-pen me-2 text-primary" aria-hidden="true"></i><span class="fm-fname" id="fmEditName"></span> <span id="fmDirty" class="badge bg-warning text-dark ms-1" hidden>{{t:files.unsaved}}</span></span>
-                        <div class="d-flex align-items-center gap-2">
-                            <div class="form-check form-switch m-0">
-                                <input class="form-check-input" type="checkbox" id="fmWrap" data-on-change="fmToggleWrap">
-                                <label class="form-check-label small" for="fmWrap">{{t:files.wrap}}</label>
+                <div class="fm-main">
+                    <div class="fm-list" id="fmListPane">
+                        <form class="fm-find" data-on-submit="fmFind" role="search">
+                            <label class="visually-hidden" for="fmFindText">{{t:files.findLabel}}</label>
+                            <input type="search" class="form-control form-control-sm" id="fmFindText" maxlength="255" placeholder="{{t:files.findLabel}}" autocomplete="off">
+                            <button type="submit" class="btn btn-outline-primary btn-sm"><i class="fas fa-magnifying-glass me-1" aria-hidden="true"></i>{{t:files.find}}</button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm" id="fmFindEnd" data-action="fmFindEnd" hidden><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:files.findEnd}}</button>
+                        </form>
+                        <div class="fm-selected" id="fmSelected" role="group" aria-label="{{t:files.withSelected}}" hidden>
+                            <span id="fmSelectedCount" role="status"></span>
+                            <button type="button" class="btn btn-primary btn-sm" data-action="fmMoveSelected"><i class="fas fa-arrow-right-to-bracket me-1" aria-hidden="true"></i>{{t:files.move}}</button>
+                            <button type="button" class="btn btn-primary btn-sm" data-action="fmCopySelected"><i class="fas fa-copy me-1" aria-hidden="true"></i>{{t:files.copy}}</button>
+                            <button type="button" class="btn btn-danger btn-sm" data-action="fmDeleteSelected"><i class="fas fa-trash me-1" aria-hidden="true"></i>{{t:common.delete}}</button>
+                        </div>
+                        <div role="status"><p class="alert alert-info mb-0" id="fmWorking" hidden><i class="fas fa-spinner fa-spin me-2" aria-hidden="true"></i>{{t:common.stillWorking}}</p></div>
+                        <div id="fmNotes" role="status"></div>
+                        <div class="fm-scroll">
+                            <table class="table table-hover table-sm align-middle mb-0" id="fmTable">
+                                <caption class="visually-hidden" id="fmCaption">{{t:files.caption}}</caption>
+                                <thead class="table-light">
+                                    <tr>
+                                        <th scope="col" class="fm-c-check"><input type="checkbox" class="form-check-input" id="fmAll" data-on-change="fmSelectAll" aria-label="{{t:files.selectAll}}"></th>
+                                        <th scope="col" data-sort="name"><button type="button" class="fm-sort" data-action="fmSort">{{t:files.colName}}<i class="fas fa-sort ms-1" aria-hidden="true"></i></button></th>
+                                        <th scope="col" class="fm-c-wide text-end" data-sort="size"><button type="button" class="fm-sort" data-action="fmSort">{{t:files.colSize}}<i class="fas fa-sort ms-1" aria-hidden="true"></i></button></th>
+                                        <th scope="col" class="fm-c-wide" data-sort="modified"><button type="button" class="fm-sort" data-action="fmSort">{{t:files.colModified}}<i class="fas fa-sort ms-1" aria-hidden="true"></i></button></th>
+                                        <th scope="col" class="fm-c-wide">{{t:files.colPerms}}</th>
+                                        <th scope="col" class="fm-c-menu"><span class="visually-hidden">{{t:files.colActions}}</span></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="fmRows"></tbody>
+                            </table>
+                            <p class="text-muted p-3 mb-0" id="fmEmpty" hidden></p>
+                        </div>
+                        <p class="fm-hint small text-muted mb-0">{{t:files.dropHint}}</p>
+                        <div class="fm-hint small text-muted" id="fmNightly" hidden></div>
+                    </div>
+
+                    <div class="fm-editor" id="fmEditorPane" hidden>
+                        <div class="fm-editor-toolbar">
+                            <h2 class="fm-fname" id="fmEditHead"><i class="fas fa-file-pen me-2 text-primary" aria-hidden="true"></i><span id="fmEditName"></span> <span id="fmDirty" class="badge bg-warning text-dark ms-1" hidden>{{t:files.unsaved}}</span></h2>
+                            <div class="fm-bar-buttons">
+                                <div class="form-check form-switch m-0">
+                                    <input class="form-check-input" type="checkbox" id="fmWrap" data-on-change="fmToggleWrap">
+                                    <label class="form-check-label small" for="fmWrap">{{t:files.wrap}}</label>
+                                </div>
+                                <button type="button" class="btn btn-outline-primary btn-sm" data-action="fmSeek" aria-expanded="false" aria-controls="fmSeekBar" id="fmSeekBtn"><i class="fas fa-magnifying-glass me-1" aria-hidden="true"></i>{{t:files.find}}</button>
+                                <button type="button" class="btn btn-outline-primary btn-sm" data-action="fmFull" aria-pressed="false" id="fmFullBtn"><i class="fas fa-expand me-1" aria-hidden="true"></i>{{t:files.full}}</button>
+                                <button type="button" class="btn btn-primary btn-sm" data-action="fmSave"><i class="fas fa-save me-1" aria-hidden="true"></i>{{t:common.save}}</button>
+                                <button type="button" class="btn btn-outline-secondary btn-sm" data-action="fmCloseEditor"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.close}}</button>
                             </div>
-                            <button class="btn btn-success btn-sm" data-action="fmSave"><i class="fas fa-save me-1" aria-hidden="true"></i>{{t:common.save}}</button>
-                            <button class="btn btn-outline-secondary btn-sm" data-action="fmCloseEditor"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.close}}</button>
+                        </div>
+                        <form class="fm-find" id="fmSeekBar" data-on-submit="fmSeekNext" role="search" hidden>
+                            <label class="visually-hidden" for="fmSeekText">{{t:files.seekLabel}}</label>
+                            <input type="search" class="form-control form-control-sm" id="fmSeekText" maxlength="255" placeholder="{{t:files.seekLabel}}" autocomplete="off" data-on-input="fmSeekType">
+                            <button type="submit" class="btn btn-outline-primary btn-sm"><i class="fas fa-arrow-down me-1" aria-hidden="true"></i>{{t:files.seekNext}}</button>
+                            <button type="button" class="btn btn-outline-primary btn-sm" data-action="fmSeekBack"><i class="fas fa-arrow-up me-1" aria-hidden="true"></i>{{t:files.seekBack}}</button>
+                            <span class="small" id="fmSeekCount" role="status"></span>
+                        </form>
+                        <div id="fmCmWrap"><textarea id="fmContent" aria-labelledby="fmEditName"></textarea></div>
+                        <div class="fm-statusbar">
+                            <span id="fmStatusPos"></span>
+                            <span id="fmStatusInfo"></span>
+                            <span id="fmEditMsg" role="status"></span>
                         </div>
                     </div>
-                    <div id="fmCmWrap"><textarea id="fmContent" aria-labelledby="fmEditName"></textarea></div>
-                    <div class="fm-statusbar">
-                        <span id="fmStatusPos">Ln 1, Col 1</span>
-                        <span id="fmStatusInfo"></span>
-                        <span id="fmEditMsg"></span>
-                    </div>
                 </div>
             </div>
-        </div>
+        </section>
     </div>
 </main>
 
-<div class="fm-ctx" id="fmCtx"></div>
+<div class="fm-menu" id="fmMenu" role="menu" hidden></div>
+
+<div class="modal fade" id="fmPermsModal" tabindex="-1" aria-labelledby="fmPermsTitle">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title h5 text-long" id="fmPermsTitle"></h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button>
+            </div>
+            <div class="modal-body">
+                <p id="fmPermsNow"></p>
+                <div class="alert alert-warning" id="fmPermsNotMine" hidden>
+                    <p>{{t:files.permsNotMine}}</p>
+                    <button type="button" class="btn btn-primary btn-sm" data-action="fmGiveBack"><i class="fas fa-user-check me-1" aria-hidden="true"></i>{{t:files.giveBack}}</button>
+                </div>
+                <fieldset id="fmPermsSet">
+                    <legend class="h6">{{t:files.permsWho}}</legend>
+                    <div id="fmPermsChoices"></div>
+                    <div class="table-responsive" id="fmPermsGrid" hidden>
+                        <table class="table table-sm align-middle">
+                            <caption class="visually-hidden">{{t:files.permsGrid}}</caption>
+                            <thead class="table-light"><tr><th scope="col">{{t:files.permsWhoCol}}</th><th scope="col">{{t:files.permsRead}}</th><th scope="col">{{t:files.permsWrite}}</th><th scope="col" id="fmPermsRun"></th></tr></thead>
+                            <tbody id="fmPermsRows"></tbody>
+                        </table>
+                    </div>
+                    <p class="small text-muted" id="fmPermsOthers"></p>
+                    <div id="fmPermsInsideBox" hidden>
+                        <div class="form-check">
+                            <input type="checkbox" class="form-check-input" id="fmPermsInside" data-on-change="fmPermsInside">
+                            <label class="form-check-label" for="fmPermsInside">{{t:files.permsInside}}</label>
+                        </div>
+                        <div class="mt-2" id="fmPermsFilesBox" hidden>
+                            <label class="form-label" for="fmPermsFiles">{{t:files.permsFiles}}</label>
+                            <select class="form-select" id="fmPermsFiles"></select>
+                        </div>
+                    </div>
+                </fieldset>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</button>
+                <button type="button" class="btn btn-primary" id="fmPermsSave" data-action="fmPermsSave"><i class="fas fa-save me-1" aria-hidden="true"></i>{{t:common.save}}</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="fmPickModal" tabindex="-1" aria-labelledby="fmPickTitle">
+    <div class="modal-dialog modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title h5 text-long" id="fmPickTitle"></h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button>
+            </div>
+            <div class="modal-body">
+                <p id="fmPickWhere" role="status"></p>
+                <ul class="list-unstyled fm-pick" id="fmPickList"></ul>
+                <div id="fmPickNameBox" hidden>
+                    <label class="form-label" for="fmPickName">{{t:files.copyName}}</label>
+                    <input type="text" class="form-control" id="fmPickName" maxlength="255" autocomplete="off" spellcheck="false">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</button>
+                <button type="button" class="btn btn-primary" id="fmPickGo" data-action="fmPickGo"><i class="fas fa-copy me-1" aria-hidden="true"></i>{{t:files.copyHere}}</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="fmVersionsModal" tabindex="-1" aria-labelledby="fmVersionsTitle">
+    <div class="modal-dialog modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title h5 text-long" id="fmVersionsTitle"></h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button>
+            </div>
+            <div class="modal-body">
+                <p>{{t:files.versionsLead}}</p>
+                <ul class="list-unstyled fm-pick mb-0" id="fmVersionsList"></ul>
+            </div>
+        </div>
+    </div>
+</div>
 <input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
 
 {{FOOTER}}
@@ -77,6 +210,6 @@
 <script src="/cm/addon/edit/matchbrackets.js"></script>
 <script src="/cm/addon/edit/closebrackets.js"></script>
 <script src="/cm/addon/selection/active-line.js"></script>
-{{SCRIPTS:files}}
+{{SCRIPTS:files:file-upload.js}}
 </body>
 </html>

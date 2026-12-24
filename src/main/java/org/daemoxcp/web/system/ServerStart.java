@@ -24,8 +24,10 @@ final class ServerStart {
     private static final Pattern BOOT = Pattern.compile("\\{\\s*sec\\s*=\\s*([0-9]{1,12})\\s*,");
 
     /** Whether rc is still at work. A variable only for the tests. */
-    static BooleanSupplier going = () -> going(out("/bin/ps", "-axww", "-o", "ppid=", "-o", "stat=", "-o", "command="),
-            sinceBoot(out("/sbin/sysctl", "-n", "kern.boottime"), Instant.now()));
+    static BooleanSupplier going = () -> going(out("/bin/ps", "-axww", "-o", "ppid=", "-o", "stat=", "-o", "command="), up());
+
+    /** How long the server has been up; null when it cannot be told. */
+    static Duration up() { return sinceBoot(out("/sbin/sysctl", "-n", "kern.boottime"), Instant.now()); }
 
     /**
      * rc is the /etc/rc that init started, the leader of its session ("s" in the state): what a script of its leaves

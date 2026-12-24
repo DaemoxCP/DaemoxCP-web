@@ -934,25 +934,21 @@ public class DatabaseManager {
     }
 
     /**
-     * Clear all MySQL users from SQLite (used when MySQL is reinstalled)
+     * MySQL installed again, or one of before put back, from the terminal (MysqlReinstall): the panel's list of its users
+     * kept under a name, and the one of another name put back, or none. The work part's list follows when the panel runs,
+     * otherwise at its next start.
      */
-    public boolean clearAllMysqlUsers() {
-        if (!mysqlUsersLocal()) {
-            // The table is the work part's: the console asks for it to be emptied at the panel's next start (WorkPart).
-            return org.daemoxcp.web.system.WorkPart.askToClearMysqlUsers();
-        }
+    public boolean mysqlUsersFollow(String keep, String back) {
+        if (!mysqlUsersLocal()) return org.daemoxcp.web.system.WorkPart.askMysqlUsers(keep, back);
         try {
-            PreparedStatement preparedStatement = this.database_.get(1).connection.prepareStatement(
-                    "DELETE FROM mysql_users"
-            );
-            preparedStatement.executeUpdate();
-            LOGGER.info("All MySQL users cleared from panel database");
+            org.daemoxcp.web.system.WorkTables.swapMysqlUsers(new org.json.JSONObject().put("keep", keep).put("back", back == null ? "" : back));
             return true;
         } catch (SQLException e) {
-            LOGGER.warning("Error clearing MySQL users: " + e.getMessage());
+            LOGGER.warning("The panel's list of MySQL users did not follow MySQL: " + e.getMessage());
             return false;
         }
     }
+
     public boolean updateMysqlUserPassword(String username, String databaseName, String newPassword) {
         if (!mysqlUsersWritable()) return false;
         try {

@@ -74,6 +74,8 @@ body { display: flex; flex-direction: column; min-height: 100vh; background-colo
 .divider span { padding: 0 10px; color: var(--text-secondary); font-size: 0.9rem; }
 .char-hint { font-size: 0.75rem; color: var(--text-secondary); margin-top: 4px; }
 .code-input { letter-spacing: 8px; font-size: 1.5rem; }
+/* The console's twelve digits with their spaces fit a phone's width */
+@media (max-width: 479.98px) { #consoleCode { letter-spacing: 2px; font-size: 1.25rem; } }
 .login-links { display: flex; justify-content: space-between; gap: 1rem; margin-top: 1rem; font-size: .9rem; }
 /* Back, resend, the console: actions, so buttons (r9), drawn as the links they looked like. */
 .login-link { color: var(--accent-text); background: none; border: 0; padding: 0; font: inherit; text-decoration: underline; cursor: pointer; }

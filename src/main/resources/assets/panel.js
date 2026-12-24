@@ -62,6 +62,18 @@ async function panelAnswer(request) {
     if (!r.ok) return Object.assign({}, d, { success: false, status: r.status, error: typeof d.error === 'string' && d.error ? d.error : status });
     return d;
 }
+// A long work the server goes on with by itself ({success: true, running: number}): asked for until it ends, sooner at
+// first and then every ten seconds; its answer. A network that comes and goes, or a panel starting again, is waited for.
+// Not the administrator's own requests: a page left open on a long backup does not keep the session alive.
+async function panelFollow(ask) {
+    for (let pause = 1500, lost = 0; ; pause = Math.min(pause * 1.4, 10000)) {
+        await new Promise(done => setTimeout(done, pause));
+        const d = await panelAnswer(panelQuietly(ask));
+        if (d.success && d.running) { lost = 0; continue; }
+        if (!d.success && (d.status === 0 || d.status >= 502) && ++lost < 30) continue;
+        return d;
+    }
+}
 // A list the server answers as it is, a JSON array with a 2xx status (/get_mysql_user_db_list): the array; anything
 // else read as panelAnswer reads it, so a refusal, a status that is not JSON or the network are {success: false, ...}.
 async function panelList(request) {

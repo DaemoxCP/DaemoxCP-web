@@ -25,6 +25,7 @@
 const { chromium } = require('playwright');
 const { execSync } = require('child_process');
 const HOST = process.env.HOST || '127.0.0.1';
+// THEMES=light or THEMES=dark: one theme by itself, so that the two can run side by side
 const ADMIN = process.env.ADMIN || '';
 const PANEL_DIR = process.env.PANEL_DIR || '/home/panel';
 const BASE = 'https://' + HOST + ':2096';
@@ -193,8 +194,8 @@ async function measureHover(page) {
     return all;
 }
 
-// Chooses the first site in the file manager and opens its first file, going down the first folder when a level
-// has no file (two levels at most): the file's name, or null.
+// Chooses the first site in the file manager and opens its first text file, going down the first folder when a level
+// has none (two levels at most): the file's name, or null.
 async function openFirstFile(page, settle) {
     const siteName = await page.evaluate(() => { const o = [...document.querySelectorAll('#fmSite option')].find(x => x.value); return o ? o.value : null; });
     if (!siteName) return null;
@@ -202,17 +203,16 @@ async function openFirstFile(page, settle) {
     await settle();
     for (let level = 0; level < 3; level++) {
         const name = await page.evaluate(() => {
-            const nodes = [...document.querySelectorAll('#fmTree .fm-tree-node')];
-            const file = nodes.find(n => !n.querySelector('.fa-folder, .fa-folder-open, .fa-link'));
-            if (file) { file.click(); return file.querySelector('.nm').textContent; }
-            const closed = nodes.slice(1).find(n => n.querySelector('.fa-folder') && !n.dataset.contrastOpened);
-            if (closed) { closed.dataset.contrastOpened = '1'; closed.click(); }
-            return null;
+            const names = [...document.querySelectorAll('#fmRows .fm-name')];
+            const file = names.find(n => /\.(html?|php|css|js|txt|json|xml|md)$/i.test(n.querySelector('.fm-label').textContent));
+            const next = file || names.find(n => n.querySelector('.fa-folder'));
+            if (next) next.click();
+            return file ? file.querySelector('.fm-label').textContent : null;
         });
         await settle();
         if (name) {
-            await page.waitForSelector('.CodeMirror', { timeout: 15000 }).catch(() => {});
-            return name;
+            const shown = await page.waitForSelector('.CodeMirror', { timeout: 15000 }).catch(() => null);
+            return shown ? name : null;
         }
     }
     return null;
@@ -238,7 +238,7 @@ async function openFirstFile(page, settle) {
         for (const i of r.images.slice(0, 3)) console.log('           (not measured: ' + i + ')');
     };
     try {
-        for (const theme of ['light', 'dark']) {
+        for (const theme of (process.env.THEMES || 'light,dark').split(',')) {
             console.log('\n== The ' + theme + ' theme');
             const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1400, height: 1000 },
                 locale: 'en-US', colorScheme: theme });

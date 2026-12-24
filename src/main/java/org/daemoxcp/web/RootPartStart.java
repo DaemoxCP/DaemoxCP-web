@@ -153,7 +153,7 @@ final class RootPartStart {
                             org.daemoxcp.web.security.PanelCertificate.generate(ip);
                     if (generated == null) {
                         System.out.println(Main.ANSI_RED + "ERROR: could not generate the TLS certificate (is openssl there?)." + Main.ANSI_RESET);
-                        System.out.println(Main.ANSI_YELLOW + "Put one in from the 'Modify Data' menu and start again." + Main.ANSI_RESET);
+                        System.out.println(Main.ANSI_YELLOW + "Put one in from the terminal menu, option 2, and start again." + Main.ANSI_RESET);
                         Main.waitForEnter();
                         return false;
                     }
@@ -168,7 +168,7 @@ final class RootPartStart {
                     else
                         System.out.println(Main.ANSI_GREEN + "Self-signed certificate generated and saved."
                                 + " The browser will warn that nobody signed it: that is correct."
-                                + " Replace it with a real one from 'Modify Data'." + Main.ANSI_RESET);
+                                + " Replace it with a real one from the terminal menu, option 2." + Main.ANSI_RESET);
                 }
 
                 // Validate certificate format
@@ -274,7 +274,7 @@ final class RootPartStart {
                     System.out.println(Main.ANSI_YELLOW + "You can reach it only by IP address: "
                             + HostCheck.localAddresses() + Main.ANSI_RESET);
                     System.out.println(Main.ANSI_YELLOW + "To reach it by name (and to use passkeys on that name),"
-                            + " set it in 'Modify Data'." + Main.ANSI_RESET);
+                            + " set it in the terminal menu, option 2." + Main.ANSI_RESET);
                 } else {
                     System.out.println(Main.ANSI_GREEN + "Open your browser and navigate to https://" + org.daemoxcp.web.util.HostLiteral.forUrl(ip) + ":" + port + Main.ANSI_RESET);
                 }
@@ -349,9 +349,14 @@ final class RootPartStart {
      * database, the repairs. True if the database was created now (the menu says so in a window).
      */
     static boolean startCommon() {
+        // The running jar's fingerprint, now: an update replaces the file while this process still runs (PanelInfo).
+        org.daemoxcp.web.system.PanelInfo.jarSha256();
         writeInstallScripts();
         Main.dbManager = new DatabaseManager();
+        // First the jobs going, which write their lines in the database. Named here, so that the class is there at the stop.
+        java.util.function.Supplier<java.util.List<String>> stopJobs = org.daemoxcp.web.system.RunningWork::stopAll;
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            for (String s : stopJobs.get()) System.out.println("Stopped with the panel: " + s);
             System.out.println("Shutting down - closing database connections...");
             if (Main.dbManager != null) Main.dbManager.closeAll();
         }));
@@ -433,6 +438,8 @@ final class RootPartStart {
         org.daemoxcp.web.system.PhpIsolation.ensureAtBoot();
         // Every site isolated (the owner's decision of 28/11/2026), its pool with its limits.
         org.daemoxcp.web.system.SiteUser.ensureAtBoot();
+        // Every night, what is more open than it should be in the sites' folders closed (23/12/2026).
+        if (Main.nonInteractive) org.daemoxcp.web.system.SitePermissionCheck.ensureAtBoot();
         // The sites' logs rotated every night (VHOST-OVERHAUL.md stage 1), each as its site's user: after the sites got
         // their users. Until 19/12/2026 it ran before, and on a server moving from FreeBSD Web Panel the first start wrote
         // it for no site and the second start for all of them (the rehearsal of the real server's update, try 4).
@@ -466,6 +473,8 @@ final class RootPartStart {
         org.daemoxcp.web.system.MysqlCrl.ensureAtBoot();
         // MySQL's socket in its own folder, once moved (PHP-JAILS.md): the folder and /tmp/mysql.sock's link there.
         org.daemoxcp.web.system.MysqlSocket.ensureAtBoot();
+        // Not from a menu opened beside the one that is putting a MySQL back: that file is in use then.
+        if (Main.nonInteractive) org.daemoxcp.web.system.MysqlReinstall.leftoversAtBoot();
         // The PHP versions' jails running (PHP-JAILS.md): rc starts them at boot, this starts one that is not.
         org.daemoxcp.web.system.PhpJails.ensureAtBoot();
         org.daemoxcp.web.system.Fail2ban.setup();
@@ -474,6 +483,10 @@ final class RootPartStart {
         // The site backups, the SQL dumps and the SQL files to import readable by root only (26/11/2026): they were
         // 0755 folders with 0644 files under /home/panel, readable by every site's PHP.
         org.daemoxcp.web.system.SiteFiles.privateFoldersAtBoot();
+        // Only at the service's start: the menu opens beside a running panel, which may be making one (23/12/2026).
+        if (Main.nonInteractive) for (java.nio.file.Path copies : org.daemoxcp.web.system.SiteFiles.privateFolders()) org.daemoxcp.web.system.HalfMade.clean(copies);
+        // The copies and the archives of the sites' files that the stop of before cut halfway.
+        if (Main.nonInteractive) org.daemoxcp.web.system.SiteFiles.leftoversAtBoot();
         // The copies of /etc the FreeBSD upgrade's preparation keeps readable by root only (security review 01/12/2026,
         // F10): until then 0644 in 0755 folders, with root's password hash and the SSH host's keys.
         org.daemoxcp.web.system.UpgradeCopies.ensureAtBoot();

@@ -99,7 +99,7 @@ public class LoginE2EServer {
             ex.sendResponseHeaders(404, b.length);
             try (OutputStream os = ex.getResponseBody()) { os.write(b); }
         };
-        for (String path : List.of("/stats", "/services_action", "/services_status", "/kafka_api", "/system_api"))
+        for (String path : List.of("/stats", "/services_action", "/services_status", "/kafka_api", "/system_api", "/api/panel_info", "/api/panel_details"))
             s.createContext(path, notHere);
         s.start();
         err.println("READY");

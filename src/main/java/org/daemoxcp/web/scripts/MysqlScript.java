@@ -54,9 +54,6 @@ public class MysqlScript {
                 "echo \"Installation complete.\"\n" +
                 "echo \"Setting up ${MYSQL_PKGS%% *}...\"\n" +
                 "\n" +
-                "# Enable MySQL service\n" +
-                "sysrc mysql_enable=YES\n" +
-                "\n" +
                 "# Create MySQL config directory if needed\n" +
                 "mkdir -p /usr/local/etc/mysql\n" +
                 "\n" +
@@ -223,6 +220,10 @@ public class MysqlScript {
                 "# The data folder mysql's and its group's, as mysql_tmpdir and mysql_secure: nobody else lists the databases\n" +
                 "# (ServiceDataFolders, at every start).\n" +
                 "chmod 750 /var/db/mysql\n" +
+                "\n" +
+                "# Only now does MySQL start with the server: its root has the password. Before, a restart halfway would have\n" +
+                "# made FreeBSD's rc prepare an empty MySQL by itself, whose root has none.\n" +
+                "sysrc mysql_enable=YES\n" +
                 "\n" +
                 "# Start MySQL service\n" +
                 "service mysql-server start\n" +

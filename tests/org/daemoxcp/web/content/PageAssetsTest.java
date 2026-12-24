@@ -189,7 +189,7 @@ public class PageAssetsTest {
             // As the panel serves it: the Administrators page gets its roles' table from PanelContent ({{ROLE_...}}).
             String raw = name.equals("admins") ? PanelContent.getAdminsHtml() : Pages.html(name);
             for (String lang : I18n.LANGUAGES) {
-                String ready = I18n.render(Layout.expand(raw.replace("{{CSRF_TOKEN}}", "token"), lang, ALL_SERVICES, SUPERADMIN), lang);
+                String ready = I18n.render(Layout.expand(raw.replace("{{CSRF_TOKEN}}", "token").replace("{{SERVER_LINE}}", "a server"), lang, ALL_SERVICES, SUPERADMIN), lang);
                 List<String> why = inline(ready);
                 check(name + " (" + lang + "): nothing written in it to run or to style" + (why.isEmpty() ? "" : " " + why), why.isEmpty());
                 List<String> bad = badAssets(ready);

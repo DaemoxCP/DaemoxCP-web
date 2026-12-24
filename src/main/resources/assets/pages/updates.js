@@ -15,7 +15,7 @@ async function my84Preflight() {
     my84CanProceed = !!r.canProceed;
 
     let html = '<div class="table-responsive"><table class="table table-sm align-middle mb-3"><caption class="visually-hidden">' + escHtml(t('updates.mysql84.title')) + '</caption>'
-             + '<thead><tr><th scope="col" class="w-8rem">' + escHtml(t('my84.colResult')) + '</th><th scope="col" class="w-16rem">' + escHtml(t('my84.colCheck')) + '</th><th scope="col">' + escHtml(t('my84.colDetail')) + '</th></tr></thead><tbody>';
+             + '<thead class="table-light"><tr><th scope="col" class="w-8rem">' + escHtml(t('my84.colResult')) + '</th><th scope="col" class="w-16rem">' + escHtml(t('my84.colCheck')) + '</th><th scope="col">' + escHtml(t('my84.colDetail')) + '</th></tr></thead><tbody>';
     (r.checks || []).forEach(c => {
         html += '<tr><td>' + my84Badge(c.level) + '</td>'
               + '<td class="small"><strong>' + escHtml(c.label) + '</strong></td>'
@@ -91,7 +91,7 @@ async function my84Backups() {
         el.innerHTML = '<span class="text-muted small">' + escHtml(t('my84.noCopies', { root: r.root })) + '</span>';
         return;
     }
-    let html = '<table class="table table-cards table-sm align-middle mb-0"><caption class="visually-hidden">' + escHtml(t('updates.mysql84.backupsTitle')) + '</caption><thead><tr>'
+    let html = '<table class="table table-cards table-sm align-middle mb-0"><caption class="visually-hidden">' + escHtml(t('updates.mysql84.backupsTitle')) + '</caption><thead class="table-light"><tr>'
              + '<th scope="col">' + escHtml(t('my84.colCopy')) + '</th><th scope="col">' + escHtml(t('my84.colSize')) + '</th><th scope="col">' + escHtml(t('my84.colState')) + '</th><th scope="col" class="text-end">' + escHtml(t('my84.colActions')) + '</th></tr></thead><tbody>';
     r.backups.forEach(b => {
         html += '<tr><td class="small"><code>' + escHtml(b.id) + '</code></td>'
@@ -776,7 +776,7 @@ async function my84Delete(id) {
             }
             tell();
             box.innerHTML = '<div class="table-responsive"><table class="table table-cards table-sm align-middle mb-0"><caption class="visually-hidden">' + escHtml(t('jailUpd.title')) + '</caption>'
-                + '<thead><tr><th scope="col">PHP</th><th scope="col">FreeBSD</th><th scope="col">' + escHtml(t('jailUpd.col.packages')) + '</th><th scope="col">' + escHtml(t('jailUpd.col.wayBack'))
+                + '<thead class="table-light"><tr><th scope="col">PHP</th><th scope="col">FreeBSD</th><th scope="col">' + escHtml(t('jailUpd.col.packages')) + '</th><th scope="col">' + escHtml(t('jailUpd.col.wayBack'))
                 + '</th><th scope="col"><span class="visually-hidden">' + escHtml(t('jailUpd.col.actions')) + '</span></th></tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
         }
 

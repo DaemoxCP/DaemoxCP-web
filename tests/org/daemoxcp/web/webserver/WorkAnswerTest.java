@@ -79,6 +79,13 @@ public class WorkAnswerTest {
                 "Content-Disposition", "attachment; filename=\"shop_db-05-12-2026-h-10-10am.sql\"")));
         check("  a database's name starting with _: passes", passes(200, h("Content-Type", "application/octet-stream",
                 "Content-Disposition", "attachment; filename=\"_x-05-12-2026-h-10-10am.sql\"")));
+        // A site's file (23/12/2026): every name the file manager's own header can hold, or no download of its passed.
+        for (String name : List.of("index.php", ".htaccess", "a b.sql", "caff\u00e8 \"1\".pdf", "\u6587\u4ef6.zip", "a;b=c'd.txt", "\\back", "\u00e8".repeat(127), "\u6587".repeat(85),
+                "x".repeat(255), "caff\uEFE8.txt", "-", "line\nend")) {
+            String sent = org.daemoxcp.web.handlers.files.FilesApi.disposition(name);
+            List<String[]> out = WorkChannel.answerHeaders(200, h("Content-Type", "application/octet-stream", "Content-Disposition", sent));
+            check("a site's file downloaded: " + (sent.length() > 90 ? sent.substring(0, 90) + "..." : sent), out != null && out.get(1)[1].equals(sent));
+        }
         check("no type: application/octet-stream given", names(WorkChannel.answerHeaders(405, h("Allow", "POST")))
                 .equals("Allow: POST, Content-Type: application/octet-stream"));
         check("the redirect its routes make, to /index: passes", passes(302, h("Location", "/index")));
@@ -92,7 +99,10 @@ public class WorkAnswerTest {
                 {"a download shown in the page (inline)", 200, h("Content-Type", "application/octet-stream", "Content-Disposition", "inline")},
                 {"a file name with a quote", 200, h("Content-Disposition", "attachment; filename=\"a\\\".html\"")},
                 {"two downloads", 200, h("Content-Disposition", "attachment; filename=\"a.sql\"", "Content-Disposition", "attachment; filename=\"b.sql\"")},
-                {"a file name with a space", 200, h("Content-Disposition", "attachment; filename=\"a b.sql\"")},
+                {"something after a download's two names", 200, h("Content-Disposition", "attachment; filename=\"a.sql\"; filename*=UTF-8''a.sql; x=1")},
+                {"a second name in another character set", 200, h("Content-Disposition", "attachment; filename=\"a.sql\"; filename*=UTF-7''a.sql")},
+                {"a second name with a quote", 200, h("Content-Disposition", "attachment; filename=\"a.sql\"; filename*=UTF-8''a\".sql")},
+                {"a second name longer than a name can be", 200, h("Content-Disposition", "attachment; filename=\"a.sql\"; filename*=UTF-8''" + "%C3".repeat(300))},
                 {"a redirect elsewhere", 302, h("Location", "https://attacker.example/")},
                 {"a redirect to another path of the panel", 302, h("Location", "/api/admins")},
                 {"a redirect without a place", 302, h()},

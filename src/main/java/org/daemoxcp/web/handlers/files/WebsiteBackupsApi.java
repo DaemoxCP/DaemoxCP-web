@@ -55,13 +55,13 @@ public class WebsiteBackupsApi implements HttpHandler {
     @Override
     public void handle(HttpExchange exchange) throws IOException {
         Responses.addSecurityHeaders(exchange);
-        if (!HostCheck.check_host(exchange)) { exchange.close(); return; }
+        if (!HostCheck.check_host(exchange)) { HostCheck.refuse(exchange); return; }
         try {
             String sessionId = SiteApi.session(exchange);
             if (sessionId == null) return;
             String path = exchange.getRequestURI().getPath();
             switch (path) {
-                case "/api/website_backups/list" -> handleList(exchange);
+                case "/api/website_backups/list" -> handleList(exchange, sessionId);
                 case "/api/website_backups/create" -> handleCreate(exchange, sessionId);
                 case "/api/website_backups/delete" -> handleDelete(exchange, sessionId);
                 case "/api/website_backups/download" -> handleDownload(exchange, sessionId);
@@ -76,8 +76,17 @@ public class WebsiteBackupsApi implements HttpHandler {
         }
     }
 
-    private void handleList(HttpExchange exchange) throws IOException {
+    private void handleList(HttpExchange exchange, String sessionId) throws IOException {
         if (!SiteApi.only(exchange, "GET")) return;
+        String query = exchange.getRequestURI().getRawQuery(), job = ExchangeHelpers.param(query, "job");
+        if (job != null) {
+            // How a backup that takes long goes, for the administrator who asked it (FileJobs).
+            String site = SiteApi.named(exchange, ExchangeHelpers.param(query, "site"));
+            if (site == null) return;
+            String admin = String.valueOf(org.daemoxcp.web.Main.sessionsManager.getUsername(sessionId));
+            answer(exchange, SSLWebServer.unlocked(() -> org.daemoxcp.web.system.FileJobs.state(site, admin, job)));
+            return;
+        }
         JSONArray backups = new JSONArray();
         for (Backup b : backups()) {
             backups.put(new JSONObject().put("name", b.name()).put("size", formatSize(b.size()))
@@ -109,25 +118,35 @@ public class WebsiteBackupsApi implements HttpHandler {
         Path zipPath = backupsPath.resolve(filename);
 
         // The site's user archives its folders, root only ssl/, and links stay links (zip -y): before, root ran
-        // zip -r, which follows links. Outside the handlers' lock: a large site takes minutes.
-        JSONObject made;
-        try {
-            made = SSLWebServer.outsideTheLock(() -> org.daemoxcp.web.system.SiteFiles.zip(domain, zipPath));
-        } catch (Exception e) {
-            LOGGER.log(Level.WARNING, "Backup of " + domain + " not made", e);
-            made = new JSONObject().put("success", false).put("message", e.getClass().getSimpleName());
-        }
-        SiteAudit.line(exchange, sessionId, "BACKUP_CREATED", "site=" + domain + " name=" + filename, made.optBoolean("success"));
-        if (!made.optBoolean("success")) {
-            LOGGER.warning("Backup of " + domain + " not made: " + made.optString("message", made.optString("code")));
-            SiteApi.failText(exchange, 500, I18n.tr("server.backups.failed", java.util.Map.of("message", made.optString("message", made.optString("code")))));
+        // zip -r, which follows links. A job (FileJobs), outside the handlers' lock: a large site takes minutes, and the
+        // page asks how it goes. Its line is written when it ends, for who asked it.
+        String admin = String.valueOf(org.daemoxcp.web.Main.sessionsManager.getUsername(sessionId));
+        String ip = org.daemoxcp.web.webserver.RequestOrigin.getRealIpAddress(exchange);
+        answer(exchange, SSLWebServer.unlocked(() -> org.daemoxcp.web.system.FileJobs.run(domain, admin, org.daemoxcp.web.system.FileJobs.BACKUP, () -> {
+            JSONObject made = org.daemoxcp.web.system.SiteFiles.zip(domain, zipPath);
+            boolean ok = made.optBoolean("success");
+            org.daemoxcp.web.security.AuthStore.audit(admin, "BACKUP_CREATED", "site=" + domain + " name=" + filename + " success=" + ok, ip);
+            if (!ok) LOGGER.warning("Backup of " + domain + " not made: " + made.optString("message", made.optString("code")));
+            else LOGGER.info("Created backup: " + filename + " (" + formatSize(Files.size(zipPath)) + "), as " + made.optString("asUser"));
+            return ok ? made.put("filename", filename).put("size", formatSize(Files.size(zipPath))) : made;
+        })));
+    }
+
+    /** A backup's outcome for the page, or its number while it is being made. */
+    private static void answer(HttpExchange exchange, JSONObject made) throws IOException {
+        if (made.has("running")) {
+            SiteApi.send(exchange, 200, new JSONObject().put("success", true).put("running", made.getString("running")));
             return;
         }
-        long size = Files.size(zipPath);
-        JSONObject response = new JSONObject().put("success", true).put("filename", filename).put("size", formatSize(size));
+        if (!made.optBoolean("success")) {
+            String code = made.optString("code");
+            if (code.equals("busy") || code.equals("jobGone")) SiteApi.fail(exchange, 409, code.equals("busy") ? "server.w.fm.busy" : "server.backups.jobGone");
+            else SiteApi.failText(exchange, 500, I18n.tr("server.backups.failed", java.util.Map.of("message", made.optString("message", code))));
+            return;
+        }
+        JSONObject response = new JSONObject().put("success", true).put("filename", made.getString("filename")).put("size", made.getString("size"));
         if (made.optBoolean("skipped")) response.put("warning", I18n.tr("server.backups.skipped"));
         SiteApi.send(exchange, 200, response);
-        LOGGER.info("Created backup: " + filename + " (" + formatSize(size) + "), as " + made.optString("asUser"));
     }
 
     private void handleDelete(HttpExchange exchange, String sessionId) throws IOException {

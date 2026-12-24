@@ -40,6 +40,7 @@ import org.daemoxcp.web.handlers.sql.SqlImportStart;
 import org.daemoxcp.web.handlers.sql.SqlImportStatus;
 import org.daemoxcp.web.handlers.ssl.FixAllSslPermissionsApi;
 import org.daemoxcp.web.handlers.ssl.SslDiagnosticsApi;
+import org.daemoxcp.web.handlers.system.PanelCard;
 import org.daemoxcp.web.handlers.system.CronApi;
 import org.daemoxcp.web.handlers.system.Stats;
 import org.daemoxcp.web.handlers.system.SystemApi;
@@ -92,10 +93,10 @@ public final class Routes {
             "os_versions", "os_instructions", "os_verify", "be_list", "jump_status",
             "jump_libraries", "reboot_preview", "site_limits_status", "os_preflight", "rc_status", "rc_preview",
             "rc_remove_preview", "f2b_status", "f2b_preview", "panel_release", "panel_release_check", "jails_updates_status",
-            "panel_update_status", "package_turn", "reboot_state", "interruption_status", "os_patch_status",
+            "panel_update_status", "package_turn", "reboot_state", "interruption_status", "os_patch_status", "install_check",
         SETTINGS, "panel_release_auto", "report_status", "report_save", "report_password_clear", "report_test",
             "report_preview", "report_send", "proxy_status", "proxy_check", "proxy_accept", "panel_port_from",
-            "http_redirect_status", "http_redirect", "addresses_status", "addresses_step", "ip_family");
+            "http_redirect_status", "http_redirect", "addresses_status", "addresses_step", "ip_family", "panel_door_status", "panel_door_check");
 
     /** /kafka_api: the actions that read (including those of the MySQL SSL page); all the others change things. */
     static final Map<String, String> KAFKA_ACTIONS = actions(
@@ -143,6 +144,9 @@ public final class Routes {
         // Home
         r.add(new Route("/home", Access.page(HOME), () -> new SimplePage(PanelContent::getHomeHtml)));
         r.add(new Route("/stats", Access.api(HOME), Stats::new));
+        // The card about the panel itself: how long it has been running for whoever sees the Home, the rest with system.view.
+        r.add(new Route("/api/panel_info", Access.api(HOME), PanelCard::new));
+        r.add(new Route("/api/panel_details", Access.api(SYSTEM_VIEW), PanelCard.Details::new));
         // Start, restart, reload, stop: they change the system (and need a recent confirmation, Access.CONFIRMED).
         r.add(new Route("/services_action", Access.api(SERVICES_MANAGE), ServiceAction::new));
         // The status the Home shows at every opening: a read, with a GET. Before, it was a POST to /services_action,
@@ -239,7 +243,7 @@ public final class Routes {
         // Sistema
         // The settings actions that only read or preview: no confirmation to open the Settings page
         r.add(new Route("/system_api", Access.apiByAction(SYSTEM_VIEW, SYSTEM_ACTIONS, SYSTEM_MANAGE)
-                .reading("report_status", "report_preview", "proxy_status", "http_redirect_status", "addresses_status"), SystemApi::new));
+                .reading("report_status", "report_preview", "proxy_status", "http_redirect_status", "addresses_status", "panel_door_status", "panel_door_check"), SystemApi::new));
         r.add(new Route("/updates", Access.page(SYSTEM_VIEW), () -> new SimplePage(PanelContent::getUpdatesHtml)));
         r.add(new Route("/server", Access.page(SYSTEM_VIEW), () -> new SimplePage(PanelContent::getServerHtml)));
         r.add(new Route("/cron", Access.page(SYSTEM_VIEW), () -> new SimplePage(PanelContent::getCronHtml)));

@@ -2,21 +2,26 @@
 <html lang="{{lang}}">
 <head>
 {{HEAD:databases}}
-    <title>{{t:dbList.title}}</title>
+    <title>{{t:nav.databases}} - {{t:brand.name}}</title>
 </head>
 <body>
 {{LAYOUT:mysql}}
 <main id="main" tabindex="-1" class="content container mt-4">
     <div class="content-container">
-        <h1 class="h2 mb-4"><i class="fas fa-database me-2" aria-hidden="true"></i>{{t:dbList.heading}}</h1>
-        <div class="mb-4"><a href="/add_mysql_user_db" class="btn btn-primary"><i class="fas fa-plus me-1" aria-hidden="true"></i> {{t:dbList.create}}</a></div>
+        <div class="page-head">
+            {{TITLE}}
+            <div class="page-actions">
+                <a href="/add_mysql_user_db" class="btn btn-primary"><i class="fas fa-plus me-1" aria-hidden="true"></i> {{t:dbList.create}}</a>
+            </div>
+        </div>
+        <p class="page-lead">{{t:dbList.lead}}</p>
         <div id="handNotice" class="alert alert-warning text-long" hidden>
             <i class="fas fa-triangle-exclamation me-1" aria-hidden="true"></i><span id="handNoticeText"></span>
             <a href="/mysql_ssl#hand-accounts" class="alert-link ms-1"><i class="fas fa-lock me-1" aria-hidden="true"></i>{{t:dbList.connect.toSsl}}</a>
         </div>
         <div class="table-responsive">
             <table class="table table-cards table-hover">
-                <caption class="visually-hidden">{{t:dbList.heading}}</caption>
+                <caption class="visually-hidden">{{t:nav.databases}}</caption>
                 <thead class="table-light"><tr><th scope="col">{{t:dbList.col.description}}</th><th scope="col">{{t:dbList.col.database}}</th><th scope="col">{{t:dbList.col.user}}</th><th scope="col">{{t:dbList.col.site}}</th><th scope="col">{{t:dbList.col.access}}</th><th scope="col">{{t:dbList.col.cert}}</th><th scope="col">{{t:common.actions}}</th></tr></thead>
                 <tbody id="mysqlUsersTable"></tbody>
             </table>

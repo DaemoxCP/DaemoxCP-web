@@ -303,7 +303,7 @@ public final class Shell {
             try {
                 if (!endsInTime(p, timeout, cmd, line, language)) {
                     late.set(true);
-                    stopTree(p);
+                    ProcessStop.forceTree(p);
                 }
             } catch (InterruptedException ignored) {
                 // the command ended: the guard is no longer needed
@@ -329,7 +329,7 @@ public final class Shell {
             }
             return new Result(code, kept.toString(), false, cmd);
         } catch (InterruptedException e) {
-            int code = afterInterruption(p, cmd, () -> stopTree(p));
+            int code = afterInterruption(p, cmd, () -> ProcessStop.forceTree(p));
             guard.interrupt();
             return new Result(code, kept.toString(), false, cmd);
         }
@@ -420,12 +420,6 @@ public final class Shell {
         } finally {
             Thread.currentThread().interrupt();
         }
-    }
-
-    /** A process and what it started, stopped: a shell's children keep the output open after the shell is gone. */
-    private static void stopTree(Process p) {
-        p.descendants().forEach(ProcessHandle::destroyForcibly);
-        p.destroyForcibly();
     }
 
     /**
@@ -624,7 +618,7 @@ public final class Shell {
                         java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()));
 
             if (!endsInTime(p, timeout, cmd, null, "en")) {
-                p.destroyForcibly();
+                ProcessStop.force(p);
                 // Wait a moment for the kill to reach its target
                 p.waitFor(2, TimeUnit.SECONDS);
                 String partial = "";
@@ -642,7 +636,7 @@ public final class Shell {
             return new Result(-2, "IOException: " + e.getMessage(), false, cmd);
         } catch (InterruptedException e) {
             final Process started = p;
-            return new Result(started == null ? -3 : afterInterruption(started, cmd, started::destroyForcibly), "Interrupted: " + e.getMessage(), false, cmd);
+            return new Result(started == null ? -3 : afterInterruption(started, cmd, () -> ProcessStop.force(started)), "Interrupted: " + e.getMessage(), false, cmd);
         }
     }
 

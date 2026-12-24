@@ -71,6 +71,129 @@ final class ConsoleCommands {
         return 0;
     }
 
+    /** The check's lines fit in any terminal. */
+    static final int CHECK_WIDTH = 78;
+
+    /**
+     * The program opened from the wrong folder, or the menu by a user who is not root: said, with what to write. 0 when it
+     * may start, otherwise the exit. Before anything is written, so the language is the terminal's or --lang's.
+     */
+    static int openedWrong(String[] args) {
+        org.daemoxcp.web.system.PanelFolder.Refusal r = org.daemoxcp.web.system.PanelFolder.refusal(
+                java.util.List.of(org.daemoxcp.web.i18n.ConsoleLanguage.withoutFlag(args)));
+        if (r == null) return 0;
+        java.util.List<String> languages = org.daemoxcp.web.i18n.I18n.LANGUAGES;
+        org.daemoxcp.web.i18n.I18n.setCurrent(org.daemoxcp.web.i18n.ConsoleLanguage.choose(
+                org.daemoxcp.web.i18n.ConsoleLanguage.fromFlag(args, languages, v -> { }),
+                org.daemoxcp.web.i18n.ConsoleLanguage.fromTerminal(System.getenv(), languages), null, null));
+        System.err.println(org.daemoxcp.web.i18n.I18n.tr(r.key(), r.values()));
+        return r.exit();
+    }
+
+    /**
+     * The installation looked at from beginning to end, from the server's terminal: where it is needed when the panel
+     * does not open (InstallCheck). As root, from the panel's folder, with the service running or not; it changes
+     * nothing. 0 when nothing is wrong, 1 when something is.
+     *   java -jar daemoxcp-web.jar --check
+     */
+    static int check(String[] args) {
+        Main.dbManager = new DatabaseManager();
+        if (Main.dbManager.configMissing()) { Main.dbManager.create_tables(); Main.dbManager.insert_data_default(); }
+        chooseConsoleLanguage(args);
+        if (!"root".equals(System.getProperty("user.name"))) {
+            System.err.println(I18n.tr("console.check.asRoot"));
+            return 77;
+        }
+        Main.dbManager.ensureAuthTablesExist();
+        org.daemoxcp.web.security.AuthStore.migrate();
+        return org.daemoxcp.web.system.InstallCheck.console(System.out, CHECK_WIDTH);
+    }
+
+    /** Option 4's question: MySQL already here with its databases, which are set aside, or not. */
+    static String mysqlQuestion() {
+        java.util.List<String> databases;
+        try {
+            databases = org.daemoxcp.web.system.MysqlReinstall.databases();
+        } catch (java.io.IOException e) {
+            return I18n.tr("console.mysqlInstallConfirm");
+        }
+        if (databases.isEmpty()) return I18n.tr("console.mysqlInstallConfirm");
+        StringBuilder names = new StringBuilder();
+        for (String d : databases.subList(0, Math.min(6, databases.size()))) names.append("  ").append(d).append('\n');
+        if (databases.size() > 6) names.append("  ").append(I18n.tr("console.mysqlAgain.more", java.util.Map.of("n", String.valueOf(databases.size() - 6)))).append('\n');
+        return I18n.trn("console.mysqlAgainConfirm", databases.size(), java.util.Map.of("names", names.toString()));
+    }
+
+    /**
+     * A MySQL that the menu's option 4 set aside, put back with its databases, users, settings and certificates; the one
+     * of now set aside in its turn. Without a name: those there are, with what to write. As root, from the panel's folder,
+     * with the service running or not. If it does not work everything is as it was.
+     *   java -jar daemoxcp-web.jar --mysql-back [before-reinstall-20261223T171501Z]
+     */
+    static int mysqlBack(String name, String[] args) {
+        Main.dbManager = new DatabaseManager();
+        if (Main.dbManager.configMissing()) { Main.dbManager.create_tables(); Main.dbManager.insert_data_default(); }
+        chooseConsoleLanguage(args);
+        if (!"root".equals(System.getProperty("user.name"))) {
+            System.err.println(I18n.tr("console.mysqlBack.root"));
+            return 77;
+        }
+        try {
+            java.util.List<org.daemoxcp.web.system.MysqlReinstall.Aside> there = org.daemoxcp.web.system.MysqlReinstall.available();
+            if (there.isEmpty()) {
+                System.out.println(I18n.tr("console.mysqlBack.none"));
+                return name == null ? 0 : 2;
+            }
+            if (name == null || there.stream().noneMatch(a -> a.suffix().equals("." + name))) {
+                (name == null ? System.out : System.err).println(I18n.tr(name == null ? "console.mysqlBack.list" : "console.mysqlBack.unknown"));
+                for (org.daemoxcp.web.system.MysqlReinstall.Aside a : there) {
+                    System.out.println();
+                    System.out.println(a.databases().isEmpty() ? I18n.tr("console.mysqlBack.empty") : String.join(", ", a.databases()));
+                    System.out.println("  " + org.daemoxcp.web.system.MysqlReinstall.command(a.suffix()));
+                }
+                return name == null ? 0 : 64;
+            }
+        } catch (java.io.IOException e) {
+            System.err.println(e);
+            return 2;
+        }
+        // The log lines in the menu's file: on the terminal, only the sentences for who is in front of it.
+        org.daemoxcp.web.util.MenuLog.start(java.nio.file.Path.of(org.daemoxcp.web.system.RcService.DATA_DIR, "menu.log"));
+        String why = org.daemoxcp.web.system.MysqlReinstall.putBack("." + name, System.out::println);
+        if (why != null) {
+            System.err.println(I18n.tr("console.mysqlBack.not", java.util.Map.of("why", why)));
+            return 2;
+        }
+        Main.dbManager.setServiceInstalled("mysql", true);
+        String jails = org.daemoxcp.web.system.SitePhp.mysqlToJails(line -> System.out.println("  | " + line));
+        if (jails != null) System.out.println(I18n.tr("console.mysql.jailsNot", java.util.Map.of("why", jails)));
+        System.out.println(I18n.tr("console.mysqlBack.done"));
+        return 0;
+    }
+
+    /**
+     * Before an installation from the menu touches anything: what would stop it halfway (no network, no space, no ZFS
+     * for PHP's jail), said with what to do. False when it must not start.
+     */
+    static boolean mayInstall(MultiWindowTextGUI gui, boolean jail) {
+        BasicWindow w = new BasicWindow(I18n.tr("console.installTitle"));
+        w.setComponent(new Label(I18n.tr("console.stop.looking")));
+        w.setHints(java.util.List.of(Window.Hint.CENTERED));
+        gui.addWindow(w);
+        java.util.List<String> stops;
+        try {
+            gui.updateScreen();
+            stops = org.daemoxcp.web.system.InstallCheck.beforeInstalling(jail);
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        } finally {
+            w.close();
+        }
+        if (stops.isEmpty()) return true;
+        new Welcome(I18n.tr("console.stop.title"), I18n.tr("console.stop.text") + "\n\n- " + String.join("\n\n- ", stops)).show(gui);
+        return false;
+    }
+
     /**
      * The panel's port only from Cloudflare, off or on again from the server's terminal (26/11/2026): to get into the
      * panel when Cloudflare is in the way (a name that changed, a proxy that is down), set things right from the

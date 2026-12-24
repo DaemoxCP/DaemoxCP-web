@@ -152,7 +152,7 @@ public final class SitesToJails {
         String def = PhpJails.defaultVersion();
         if (PhpJails.pkgName(def) == null) return "no default PHP version (the host has no PHP and none was chosen)";
         log.line("== Every site to the jails: Default is PHP " + def);
-        if (!PhpJails.present().contains(def)) {
+        if (!PhpJails.present().contains(def) || PhpJails.withoutPhp(def)) {
             String why = makeJail.apply(def, log);
             if (why != null) return "PHP " + def + "'s jail was not made: " + why;
         }
@@ -197,7 +197,8 @@ public final class SitesToJails {
         String def = PhpJails.defaultVersion();
         if (PhpJails.pkgName(def) == null) def = FRESH_DEFAULT;
         SitePhp.settings.set(DEFAULT, def);
-        if (!PhpJails.present().contains(def)) {
+        // One an earlier installation left without PHP in it is made again (PhpJails.make).
+        if (!PhpJails.present().contains(def) || PhpJails.withoutPhp(def)) {
             String why = makeJail.apply(def, log);
             if (why != null) return "PHP " + def + "'s jail was not made: " + why;
         }

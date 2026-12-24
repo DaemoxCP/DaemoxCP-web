@@ -280,7 +280,7 @@ function beTable(be) {
     }
     let h = '<h3 class="h6 mt-4 mb-1"><i class="fas fa-clock-rotate-left me-2" aria-hidden="true"></i>' + escHtml(t('sysPage.beTitle')) + '</h3>'
           + '<p class="small text-muted mb-2">' + escHtml(be.whatTheyAre) + '</p>'
-          + '<div class="table-responsive"><table class="table table-cards table-sm align-middle mb-2"><caption class="visually-hidden">' + escHtml(t('sysPage.beTitle')) + '</caption><thead><tr>'
+          + '<div class="table-responsive"><table class="table table-cards table-sm align-middle mb-2"><caption class="visually-hidden">' + escHtml(t('sysPage.beTitle')) + '</caption><thead class="table-light"><tr>'
           + '<th scope="col">' + escHtml(t('sysPage.beEnv')) + '</th><th scope="col">' + escHtml(t('sysPage.beWhat')) + '</th><th scope="col">' + escHtml(t('sysPage.state')) + '</th>'
           + '<th scope="col" class="text-end">' + escHtml(t('sysPage.beSpace')) + '</th><th scope="col">' + escHtml(t('sysPage.beCreated')) + '</th></tr></thead><tbody>';
     (be.environments || []).forEach(x => {
@@ -950,7 +950,7 @@ async function osPrepare(targetVersion) {
                    + escHtml(tn('pkgs.stackUnlocked', s.stackUnlocked)) + '</span>'
                    + '<button type="button" class="btn btn-sm btn-success" data-action="pkgLockAll" data-lock="true"><i class="fas fa-lock me-1" aria-hidden="true"></i>' + escHtml(t('pkgs.bulk.lockAll')) + '</button></div>';
             }
-            h += '<div class="table-responsive"><table class="table table-cards table-sm align-middle mb-2"><caption class="visually-hidden">' + escHtml(t('pkgs.title')) + '</caption><thead><tr>'
+            h += '<div class="table-responsive"><table class="table table-cards table-sm align-middle mb-2"><caption class="visually-hidden">' + escHtml(t('pkgs.title')) + '</caption><thead class="table-light"><tr>'
                + '<th scope="col">' + escHtml(t('pkgs.colPackage')) + '</th><th scope="col">' + escHtml(t('pkgs.colInstalled')) + '</th><th scope="col">' + escHtml(t('pkgs.colAvailable')) + '</th>'
                + '<th scope="col">' + escHtml(t('pkgs.colSecurity')) + '</th><th scope="col">' + escHtml(t('pkgs.colLock')) + '</th><th scope="col"><span class="visually-hidden">' + escHtml(t('common.actions')) + '</span></th></tr></thead><tbody>';
             (r.packages || []).forEach((p, i) => {

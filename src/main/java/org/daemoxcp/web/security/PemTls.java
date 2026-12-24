@@ -282,18 +282,9 @@ public final class PemTls {
         info.add(I18n.tr("console.tls.for", Map.of("names", String.join(", ", all))));
         info.add(I18n.tr("console.tls.issuer", Map.of("issuer", leaf.getIssuerX500Principal().getName())));
         info.add(I18n.tr("console.tls.until", Map.of("date", leaf.getNotAfter().toInstant().toString().substring(0, 10))));
-        if (now.isAfter(leaf.getNotAfter().toInstant())) errors.add(I18n.tr("console.tls.expired"));
-        // Ten minutes of tolerance: a freshly issued certificate (the Cloudflare Origin Certificate) starts at the
-        // second it is born, and a server clock slightly behind must not reject it.
-        if (now.plus(Duration.ofMinutes(10)).isBefore(leaf.getNotBefore().toInstant()))
-            errors.add(I18n.tr("console.tls.notYet"));
-        if (dnsName(host)) {
-            if (!covers(names, host))
-                errors.add(I18n.tr("console.tls.notCovered", Map.of("host", host, "names", String.join(", ", all))));
-        } else {
-            // An address or 0.0.0.0: the panel opens anyway, but without a name no Cloudflare and no passkeys
-            warnings.add(I18n.tr("console.tls.notDomain", Map.of("host", host)));
-        }
+        errors.addAll(leafErrors(host, leaf, now));
+        // An address or 0.0.0.0: the panel opens anyway, but without a name no Cloudflare and no passkeys
+        if (!dnsName(host)) warnings.add(I18n.tr("console.tls.notDomain", Map.of("host", host)));
         if (leaf.getIssuerX500Principal().equals(leaf.getSubjectX500Principal()))
             warnings.add(I18n.tr("console.tls.selfSigned"));
         if (chainPem != null && !chainPem.isBlank()) {
@@ -310,6 +301,31 @@ public final class PemTls {
             errors.add(I18n.tr("console.tls.keyUnreadable", Map.of("why", e.getClass().getSimpleName())));
         }
         return new Check(errors, warnings, info);
+    }
+
+    /** What is wrong with the certificate by itself, without its key: unreadable, expired, for another name. */
+    public static List<String> certificateErrors(String host, String certPem, Instant now) {
+        try {
+            return leafErrors(host, certificates(certPem).get(0), now);
+        } catch (Exception e) {
+            return List.of(I18n.tr("console.tls.unreadable"));
+        }
+    }
+
+    private static List<String> leafErrors(String host, X509Certificate leaf, Instant now) {
+        List<String> errors = new ArrayList<>();
+        if (now.isAfter(leaf.getNotAfter().toInstant())) errors.add(I18n.tr("console.tls.expired"));
+        // Ten minutes of tolerance: a freshly issued certificate (the Cloudflare Origin Certificate) starts at the
+        // second it is born, and a server clock slightly behind must not reject it.
+        if (now.plus(Duration.ofMinutes(10)).isBefore(leaf.getNotBefore().toInstant()))
+            errors.add(I18n.tr("console.tls.notYet"));
+        List<String> names = names(leaf);
+        if (dnsName(host) && !covers(names, host)) {
+            List<String> all = new ArrayList<>(names);
+            all.addAll(addresses(leaf));
+            errors.add(I18n.tr("console.tls.notCovered", Map.of("host", host, "names", String.join(", ", all))));
+        }
+        return errors;
     }
 
     /**

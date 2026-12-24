@@ -2,7 +2,6 @@ package org.daemoxcp.web.gui;
 
 import com.googlecode.lanterna.TerminalSize;
 import com.googlecode.lanterna.gui2.*;
-import com.googlecode.lanterna.gui2.dialogs.MessageDialog;
 import com.googlecode.lanterna.gui2.dialogs.MessageDialogButton;
 import org.daemoxcp.web.i18n.I18n;
 import org.daemoxcp.web.security.PemTls;
@@ -27,6 +26,8 @@ import java.util.regex.Pattern;
  * </ul>
  * The MySQL root password is no longer shown: the box is empty and masked, and empty means "leave it as it is".
  * Before, it appeared in clear text on screen to whoever opened the form.
+ *
+ * <p>The same data one question at a time: {@link GuidedSetup}, which the option proposes first (23/12/2026).
  */
 public class ModifyData {
     private TextBox panelPort;
@@ -63,6 +64,9 @@ public class ModifyData {
         return kept == null ? host : kept;
     }
     private static final Pattern PREFIX_PATTERN = Pattern.compile("^[a-zA-Z0-9_-]{1,20}$");
+
+    /** The hints wrap here: the form is then no wider than its fields. */
+    private static final int HINT_WIDTH = 78;
 
     private static final String PORT_HINT = "[0-9] (1-65535)";
     // Rule r4's profile username (InputProfiles.USERNAME): a letter first.
@@ -121,6 +125,44 @@ public class ModifyData {
         }
     }
 
+    /** The fields the guided version asks about, or needs. */
+    enum Field { PORT, HOST, CERTIFICATE, KEY, USERNAME, EMAIL }
+
+    String value(Field f) {
+        TextBox box = switch (f) {
+            case PORT -> panelPort;
+            case HOST -> panelHost;
+            case CERTIFICATE -> panelSslCert;
+            case KEY -> panelSslCertKey;
+            case USERNAME -> panelUsername;
+            case EMAIL -> panelAdminEmail;
+        };
+        return box.getText();
+    }
+
+    /** Menu option 2: one question at a time, or the whole form. */
+    public void open(MultiWindowTextGUI gui) {
+        int how = GuidedSetup.choose(gui, I18n.tr("console.cfg.title"), I18n.tr("console.guide.choose"),
+                I18n.tr("console.guide.stepByStep"), I18n.tr("console.guide.allTogether"), I18n.tr("console.cancel"));
+        if (how == 0) new GuidedSetup(gui, this).run();
+        else if (how == 1) show(gui);
+    }
+
+    /**
+     * What the guided version asked, checked and saved as the form does; everything else stays as it was. A chain
+     * belongs to its certificate: a new certificate goes without the chain of the one before. True when saved.
+     */
+    boolean saveFromGuide(MultiWindowTextGUI gui, String host, String certificate, String key, String username, String email) {
+        this.gui = gui;
+        if (!certificate.strip().equals(typed().cert().strip())) panelSslChain.setText("");
+        panelHost.setText(host);
+        panelSslCert.setText(certificate);
+        panelSslCertKey.setText(key);
+        panelUsername.setText(username);
+        panelAdminEmail.setText(email);
+        return submit();
+    }
+
     /** setText(null) crashes Lanterna: a missing value is an empty box. */
     private static void setTextSafe(TextBox textBox, String value) {
         textBox.setText(value == null ? "" : value);
@@ -142,6 +184,15 @@ public class ModifyData {
         window.setComponent(mainPanel.withBorder(Borders.doubleLine()));
         window.setHints(Arrays.asList(Window.Hint.CENTERED));
         this.gui = gui;
+        // Esc does what "Exit" does: the form asks before it leaves what was typed.
+        window.addWindowListener(new WindowListenerAdapter() {
+            @Override
+            public void onUnhandledInput(Window w, com.googlecode.lanterna.input.KeyStroke key, java.util.concurrent.atomic.AtomicBoolean handled) {
+                if (key.getKeyType() != com.googlecode.lanterna.input.KeyType.Escape) return;
+                handled.set(true);
+                onExit();
+            }
+        });
         gui.addWindowAndWait(window);
     }
 
@@ -159,7 +210,7 @@ public class ModifyData {
 
     private static void addHint(Panel panel, String labelKey, String hint) {
         panel.addComponent(new Label(I18n.tr(labelKey)));
-        panel.addComponent(new Label(hint));
+        panel.addComponent(new Label(Welcome.wrap(hint, HINT_WIDTH)));
     }
 
     private Panel createFormPanel() {
@@ -310,11 +361,22 @@ public class ModifyData {
     }
 
     private void onSubmit() {
+        if (submit()) {
+            say("console.savedTitle", I18n.tr("console.savedText"));
+            window.close();
+        }
+    }
+
+    private void say(String title, String text) {
+        new Welcome(I18n.tr(title), text).show(gui);
+    }
+
+    /** The fields checked, the summary, and saved after a yes. True when saved. */
+    private boolean submit() {
         String validationErrors = validateInputs();
         if (validationErrors != null) {
-            MessageDialog.showMessageDialog(this.gui, I18n.tr("console.invalidTitle"),
-                    I18n.tr("console.invalidText") + "\n\n" + validationErrors, MessageDialogButton.OK);
-            return;
+            say("console.invalidTitle", I18n.tr("console.invalidText") + "\n\n" + validationErrors);
+            return false;
         }
 
         StringBuilder message = new StringBuilder();
@@ -335,24 +397,17 @@ public class ModifyData {
         }
 
         // Cancel first: it is the button that has the focus
-        MessageDialogButton result = MessageDialog.showMessageDialog(this.gui, I18n.tr("console.confirmTitle"),
-                I18n.tr("console.confirmSave") + "\n\n" + message, MessageDialogButton.Cancel, MessageDialogButton.OK);
-
-        if (result == MessageDialogButton.OK) {
-            if (saveDataToDatabase()) {
-                MessageDialog.showMessageDialog(this.gui, I18n.tr("console.savedTitle"), I18n.tr("console.savedText"),
-                        MessageDialogButton.OK);
-                window.close();
-            } else {
-                MessageDialog.showMessageDialog(this.gui, I18n.tr("console.errorTitle"), I18n.tr("console.saveFailed"),
-                        MessageDialogButton.OK);
-            }
-        }
+        MessageDialogButton result = new Welcome(I18n.tr("console.confirmTitle"), I18n.tr("console.confirmSave") + "\n\n" + message,
+                MessageDialogButton.Cancel, MessageDialogButton.OK).show(gui);
+        if (result != MessageDialogButton.OK) return false;
+        if (saveDataToDatabase()) return true;
+        say("console.errorTitle", I18n.tr("console.saveFailed"));
+        return false;
     }
 
     private void onExit() {
-        MessageDialogButton result = MessageDialog.showMessageDialog(this.gui, I18n.tr("console.exitTitle"),
-                I18n.tr("console.exitText"), MessageDialogButton.Cancel, MessageDialogButton.OK);
+        MessageDialogButton result = new Welcome(I18n.tr("console.exitTitle"), I18n.tr("console.exitText"),
+                MessageDialogButton.Cancel, MessageDialogButton.OK).show(gui);
         if (result == MessageDialogButton.OK) {
             window.close();
         }
@@ -386,8 +441,7 @@ public class ModifyData {
             String email = panelAdminEmail.getText();
             return email.isEmpty() || org.daemoxcp.web.security.AuthStore.setEmail(adminId, email);
         } catch (Exception e) {
-            MessageDialog.showMessageDialog(this.gui, I18n.tr("console.errorTitle"),
-                    I18n.tr("console.saveFailedWhy", Map.of("e", String.valueOf(e.getMessage()))), MessageDialogButton.OK);
+            say("console.errorTitle", I18n.tr("console.saveFailedWhy", Map.of("e", String.valueOf(e.getMessage()))));
         }
         return false;
     }

@@ -44,6 +44,17 @@ public class MockKeysTest {
             // The restart's lock: a click on a button the page shows as switched off (update-center-browser-test.js).
             Map.entry("force", "Playwright: page.click on an element that looks disabled"),
             Map.entry("colorScheme", "Playwright: browser context"),
+            Map.entry("timezoneId", "Playwright: browser context"),
+            Map.entry("isMobile", "Playwright: browser context"),
+            Map.entry("hasTouch", "Playwright: browser context"),
+            Map.entry("acceptDownloads", "Playwright: browser context"),
+            Map.entry("has", "Playwright: locator filter"),
+            Map.entry("clip", "Playwright: page.screenshot"),
+            Map.entry("bubbles", "DOM: an event made by the test"),
+            Map.entry("cancelable", "DOM: an event made by the test"),
+            Map.entry("dataTransfer", "DOM: a DragEvent made by the test"),
+            Map.entry("ch", "CodeMirror: a position in the text"),
+            Map.entry("writeText", "DOM: the clipboard, put in the browser's place"),
             Map.entry("mimeType", "Playwright: page.setInputFiles"),
             Map.entry("buffer", "Playwright: page.setInputFiles"),
             Map.entry("accept", "panel-dialogs.js: answer a panel window"),
@@ -93,6 +104,14 @@ public class MockKeysTest {
      */
     static final Map<String, String> TEXT_PLACEHOLDERS = Map.ofEntries(
             Map.entry("cpu", "serverPage.limits.what"));
+
+    /**
+     * What one test names for itself, never sent to a page nor read from one: what it measures there, and the made-up
+     * server it answers with (its folders and files). Only for that test: the same name in another one is still checked.
+     */
+    static final Map<String, Set<String>> OWN_NAMES = Map.of(
+            "home-panel-browser-test.js", Set.of("box", "controls", "datetime", "expanded", "hidden", "icon", "scroll", "stacked"),
+            "files-browser-test.js", Set.of("children", "plugins", "themes", "pieces", "wrap", "pane", "over", "href"));
 
     /**
      * Browser tests that neither answer the pages nor send the server anything: their object literals are their own
@@ -150,6 +169,7 @@ public class MockKeysTest {
         check(tests.size() + " browser tests read, " + serverNames.size() + " names in the server's code",
                 tests.size() >= 10 && serverNames.size() > 1000);
         Set<String> unusedOptions = new TreeSet<>(TOOL_OPTIONS.keySet());
+        OWN_NAMES.forEach((test, names) -> names.forEach(n -> unusedOptions.add(test + " " + n)));
         unusedOptions.addAll(PASSED_THROUGH.keySet());
         unusedOptions.addAll(TEXT_PLACEHOLDERS.keySet());
         check("MySQL's status passed through as MySQL names it (" + PASSED_THROUGH.size() + " names the MySQL page reads)",
@@ -185,6 +205,10 @@ public class MockKeysTest {
                 keys++;
                 if (TOOL_OPTIONS.containsKey(key) || PASSED_THROUGH.containsKey(key) || TEXT_PLACEHOLDERS.containsKey(key)) {
                     unusedOptions.remove(key);
+                    continue;
+                }
+                if (OWN_NAMES.getOrDefault(test.getFileName().toString(), Set.of()).contains(key)) {
+                    unusedOptions.remove(test.getFileName() + " " + key);
                     continue;
                 }
                 if (!serverNames.contains(key))

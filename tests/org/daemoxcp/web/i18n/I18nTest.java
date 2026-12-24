@@ -77,6 +77,10 @@ public class I18nTest {
         }
         check("no empty text" + (empty.isEmpty() ? "" : ": " + empty), empty.isEmpty());
         check("the same {values} in the two languages" + (differentValues.isEmpty() ? "" : ": " + differentValues), differentValues.isEmpty());
+        // Renaming the code's names had also changed the words of the sentences (24/12/2026)
+        Pattern renamed = Pattern.compile("(?<![\\w{./'-])(?:signature|n\u00e8)(?![\\w}-])|(?<![\\w{./-])l[a']? ?fingerprint(?![\\w}-])", Pattern.CASE_INSENSITIVE);
+        List<String> badWords = it.entrySet().stream().filter(e -> renamed.matcher(e.getValue()).find()).map(Map.Entry::getKey).sorted().toList();
+        check("no English word left in the Italian sentences by a renaming, no wrong accent" + (badWords.isEmpty() ? "" : ": " + badWords), badWords.isEmpty());
         List<String> badPatterns = new ArrayList<>();
         for (Map<String, String> bundle : List.of(it, en))
             for (Map.Entry<String, String> e : bundle.entrySet())

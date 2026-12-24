@@ -2,19 +2,22 @@
 <html lang="{{lang}}">
 <head>
 {{HEAD:site-backups}}
-    <title>{{t:backups.title}}</title>
+    <title>{{t:nav.backups}} - {{t:brand.name}}</title>
 </head>
 <body>
 {{LAYOUT:backups}}
 <main id="main" tabindex="-1" class="content container mt-4">
     <div class="content-container">
-        <h1 class="h2 mb-4"><i class="fas fa-archive me-2" aria-hidden="true"></i>{{t:nav.backups}}</h1>
+        <div class="page-head">
+            {{TITLE}}
+        </div>
+        <p class="page-lead">{{t:backups.lead}}</p>
 
         <div class="row">
             <!-- Left: Create Backup -->
             <div class="col-md-6">
                 <div class="card backup-card mb-4">
-                    <div class="card-header bg-primary text-white">
+                    <div class="card-header">
                         <h2 class="card-heading"><i class="fas fa-plus-circle me-2" aria-hidden="true"></i>{{t:backups.create}}</h2>
                     </div>
                     <div class="card-body">
@@ -38,7 +41,7 @@
                 </div>
 
                 <div class="card backup-card">
-                    <div class="card-header bg-info text-white">
+                    <div class="card-header">
                         <h2 class="card-heading"><i class="fas fa-info-circle me-2" aria-hidden="true"></i>{{t:backups.info}}</h2>
                     </div>
                     <div class="card-body">
@@ -55,9 +58,9 @@
             <!-- Right: Existing Backups -->
             <div class="col-md-6">
                 <div class="card backup-card">
-                    <div class="card-header bg-success text-white d-flex justify-content-between align-items-center">
+                    <div class="card-header d-flex justify-content-between align-items-center">
                         <h2 class="card-heading"><i class="fas fa-folder-open me-2" aria-hidden="true"></i>{{t:backups.existing}}</h2>
-                        <button class="btn btn-sm btn-light" data-action="loadBackups" aria-label="{{t:common.refresh}}">
+                        <button class="btn btn-sm btn-outline-secondary" data-action="loadBackups" aria-label="{{t:common.refresh}}">
                             <i class="fas fa-sync-alt" aria-hidden="true"></i>
                         </button>
                     </div>

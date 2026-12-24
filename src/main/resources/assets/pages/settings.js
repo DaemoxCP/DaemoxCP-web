@@ -46,7 +46,7 @@ function addrRender(r) {
         + '</td><td>' + addrYesNo(f.route) + '</td><td>' + addrYesNo(f.internet) + '</td></tr>';
     const local = s.v6.local && s.v6.local.length ? '<div class="small text-muted">' + escHtml(t('addr.local', { list: s.v6.local.join(', ') })) + '</div>' : '';
     let h = '<div class="table-responsive"><table class="table table-sm align-middle mb-2"><caption class="small">' + escHtml(t('addr.caption'))
-        + (s.iface ? ' (' + escHtml(s.iface) + ')' : '') + '</caption><thead><tr><th scope="col">' + escHtml(t('addr.col.family')) + '</th><th scope="col">'
+        + (s.iface ? ' (' + escHtml(s.iface) + ')' : '') + '</caption><thead class="table-light"><tr><th scope="col">' + escHtml(t('addr.col.family')) + '</th><th scope="col">'
         + escHtml(t('addr.col.addresses')) + '</th><th scope="col">' + escHtml(t('addr.col.route')) + '</th><th scope="col">' + escHtml(t('addr.col.internet'))
         + '</th></tr></thead><tbody>' + row('IPv4', s.v4) + row('IPv6', s.v6, local) + '</tbody></table></div>';
     h += '<p class="small mb-1">' + escHtml(r.family.chosen ? t('addr.familyNow', { family: addrFamName(r.family.chosen) }) : t('addr.familyNever')) + '</p>';

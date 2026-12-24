@@ -245,9 +245,8 @@ final class KafkaMigration {
                     text = new String(in.readAllBytes(), StandardCharsets.UTF_8);
                 }
                 String after = withoutKey(text, COMPRESSION_KEY) + (type.isEmpty() ? "" : COMPRESSION_KEY + "=" + type + "\n");
-                // In place: Connect's file keeps its owner and mode.
-                if (!after.equals(text)) Files.writeString(live, after, StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.WRITE,
-                        java.nio.file.StandardOpenOption.TRUNCATE_EXISTING, LinkOption.NOFOLLOW_LINKS);
+                // Whole: Connect's file keeps its owner and mode.
+                if (!after.equals(text)) org.daemoxcp.web.system.AtomicReplace.textKeepingRights(live, after, "rw-r-----");
             }
         } catch (IOException | RuntimeException e) {
             KafkaApi.LOGGER.log(Level.WARNING, "[Kafka] the compression not written", e);

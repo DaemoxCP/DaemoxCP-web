@@ -211,7 +211,7 @@ public class CloudflareApiTest {
         FakeExchange host = new FakeExchange("GET", "/cloudflare_api", null).withCookie();
         host.requestHeaders.set("Host", "evil.example:2096");
         FakeExchange.run(new CloudflareApi(), host);
-        check("another Host: closed with no answer", host.closed && host.status == -1);
+        check("another Host: 421 and one sentence", host.misdirected());
         check("Cloudflare never asked by any of these, no line written", asked.isEmpty() && lines() == 0);
     }
 

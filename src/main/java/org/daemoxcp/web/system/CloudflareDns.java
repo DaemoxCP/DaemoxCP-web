@@ -294,19 +294,29 @@ public final class CloudflareDns {
      * without either, and comes as it is.
      */
     static List<String> jndiTxt(InetAddress server, int port, String name) {
-        Hashtable<String, String> env = new Hashtable<>();
-        env.put(Context.INITIAL_CONTEXT_FACTORY, "com.sun.jndi.dns.DnsContextFactory");
+        return jndi(url(server, port), name, "TXT");
+    }
+
+    /** A name server's address as JNDI wants it. Pure. */
+    static String url(InetAddress server, int port) {
         String host = server.getHostAddress();
         int pct = host.indexOf('%');
         if (pct >= 0) host = host.substring(0, pct);
-        env.put(Context.PROVIDER_URL, "dns://" + (server instanceof Inet6Address ? "[" + host + "]" : host) + ":" + port);
+        return "dns://" + (server instanceof Inet6Address ? "[" + host + "]" : host) + ":" + port;
+    }
+
+    /** The values of one type for the name; "dns:" asks the server's own resolver. */
+    static List<String> jndi(String url, String name, String type) {
+        Hashtable<String, String> env = new Hashtable<>();
+        env.put(Context.INITIAL_CONTEXT_FACTORY, "com.sun.jndi.dns.DnsContextFactory");
+        env.put(Context.PROVIDER_URL, url);
         env.put("com.sun.jndi.dns.timeout.initial", "2000");
         env.put("com.sun.jndi.dns.timeout.retries", "2");
         DirContext ctx = null;
         try {
             ctx = new InitialDirContext(env);
-            Attributes attributes = ctx.getAttributes(name + ".", new String[]{"TXT"});
-            Attribute t = attributes.get("TXT");
+            Attributes attributes = ctx.getAttributes(name + ".", new String[]{type});
+            Attribute t = attributes.get(type);
             List<String> out = new ArrayList<>();
             if (t != null) for (NamingEnumeration<?> e = t.getAll(); e.hasMore(); ) out.add(unquoted(String.valueOf(e.next())));
             return out;

@@ -2,13 +2,16 @@
 <html lang="{{lang}}">
 <head>
 {{HEAD:vhost-add}}
-    <title>{{t:vhostAdd.title}}</title>
+    <title>{{t:vhosts.create}} - {{t:brand.name}}</title>
 </head>
 <body>
 {{LAYOUT:vhosts}}
 <main id="main" tabindex="-1" class="content container mt-4">
     <div class="content-container">
-        <h1 class="h2 mb-4"><i class="fas fa-plus-circle me-2" aria-hidden="true"></i>{{t:vhosts.create}}</h1>
+        <div class="page-head">
+            {{TITLE:vhosts.create|fas fa-plus}}
+        </div>
+        <p class="page-lead">{{t:vhostAdd.lead}}</p>
         <form id="createVirtualHostForm">
             <input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
             <div class="mb-3">
@@ -96,7 +99,7 @@
             </div>
             <div class="mt-4">
                 <button type="submit" class="btn btn-primary"><i class="fas fa-plus me-1" aria-hidden="true"></i>{{t:vhostAdd.submit}}</button>
-                <a href="/virtualhosts" class="btn btn-danger ms-2"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</a>
+                <a href="/virtualhosts" class="btn btn-outline-secondary ms-2"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</a>
             </div>
             <div id="makeStatus" class="mt-3" aria-live="polite"></div>
         </form>

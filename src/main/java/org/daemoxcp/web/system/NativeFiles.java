@@ -297,6 +297,11 @@ final class NativeFiles {
          * has them. getdents(2): its answer says end (0) and error (-1) apart, where readdir's NULL needs errno.
          */
         List<byte[]> names() throws Failure {
+            return names(Integer.MAX_VALUE);
+        }
+
+        /** The same, {@code most} of them at most: the rest is not read. */
+        List<byte[]> names(int most) throws Failure {
             List<byte[]> out = new ArrayList<>();
             try (Arena a = Arena.ofConfined()) {
                 MemorySegment state = a.allocate(CALL_STATE), buffer = a.allocate(65536, 8);
@@ -306,6 +311,7 @@ final class NativeFiles {
                     if (got == 0) break;
                     long at = 0;
                     while (at < got) {
+                        if (out.size() >= most) return out;
                         int record = Short.toUnsignedInt(buffer.get(JAVA_SHORT, at + DIRENT_RECLEN));
                         if (record <= 0) throw new Failure("getdents (a record of no length)", 0);
                         long inode = buffer.get(JAVA_LONG, at);

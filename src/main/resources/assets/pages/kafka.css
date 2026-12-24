@@ -1,10 +1,4 @@
 /* Kafka: the broker, Connect, the topics, the connectors (Debezium), the presets, the migration. */
-/*
- * Same accent as the rest of the panel (.welcome-banner, .stat-card): with Bootstrap's
- * blue the Kafka page looked taken from another application.
- */
-.kafka-banner { background-color: var(--accent-bg); color: #ffffff; padding: 20px; border-radius: 10px; margin-bottom: 30px; }
-.service-card { border-left: 4px solid #e94560; }
 .port-info { font-family: monospace; background-color: var(--bg-input); padding: 0.2rem 0.5rem; border-radius: 0.25rem; }
 pre { background-color: var(--table-stripe); color: var(--text-primary); padding: 1rem; border-radius: 0.5rem; border: 1px solid var(--border-color); max-height: 200px; overflow-y: auto; }
 .topic-badge { background-color: var(--accent-bg); color: white; }

@@ -70,7 +70,7 @@ public class KafkaEventStream implements HttpHandler {
             return;
         }
         try {
-            if (!HostCheck.check_host(exchange)) { exchange.close(); return; }
+            if (!HostCheck.check_host(exchange)) { HostCheck.refuse(exchange); return; }
 
             // SSE uses GET (EventSource can only do GET requests)
             if (!"GET".equalsIgnoreCase(exchange.getRequestMethod())) {

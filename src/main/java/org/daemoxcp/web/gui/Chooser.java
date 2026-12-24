@@ -5,8 +5,6 @@ import com.googlecode.lanterna.gui2.*;
 import com.googlecode.lanterna.gui2.dialogs.MessageDialogButton;
 import org.daemoxcp.web.i18n.I18n;
 
-import org.daemoxcp.web.i18n.I18n;
-
 import java.io.IOException;
 import java.util.Arrays;
 
@@ -20,6 +18,9 @@ public class Chooser {
      */
     private static int lastIndex = 0;
     private ActionListBox list;
+    /** The two lines above the entries, replaced in the tests. */
+    static volatile java.util.function.Supplier<String> nextStep = org.daemoxcp.web.system.InstallCheck::nextStep;
+    static volatile java.util.function.Supplier<String> workPartReason = org.daemoxcp.web.system.WorkPart::menuReason;
 
     public Chooser() {
         this.window = new BasicWindow(I18n.tr("console.menu.title", java.util.Map.of("product", org.daemoxcp.web.system.Product.NAME,
@@ -44,9 +45,18 @@ public class Chooser {
         selectionPanel.setLayoutManager(new LinearLayout(Direction.VERTICAL));
         // The running panel's work part, when it could not start (ROOT-REDUCTION.md decision 3 (a)): its pages say so,
         // and so does this menu, with the reason.
-        String workPart = org.daemoxcp.web.system.WorkPart.menuReason();
+        int width = Welcome.width(gui.getScreen().getTerminalSize().getColumns());
+        String workPart = workPartReason.get();
         if (workPart != null)
-            selectionPanel.addComponent(new Label(I18n.tr("console.menu.workPartDown", java.util.Map.of("reason", workPart))));
+            selectionPanel.addComponent(new Label(fewLines(Welcome.wrap(I18n.tr("console.menu.workPartDown", java.util.Map.of("reason", workPart)), width))));
+        // Where the installation has got to: the first of the README's steps that is not done yet. Not under the warning,
+        // which comes first: with both, on 80 x 24 the last entries of the menu went out of the screen.
+        String next = workPart != null ? "" : nextStep.get();
+        if (!next.isEmpty()) {
+            Label step = new Label(Welcome.wrap(next, width));
+            step.addStyle(com.googlecode.lanterna.SGR.BOLD);
+            selectionPanel.addComponent(step);
+        }
         selectionPanel.addComponent(new Label(I18n.tr("console.menu.choose")));
 
         ActionListBox actionListBox = new ActionListBox();
@@ -89,6 +99,9 @@ public class Chooser {
             }
         });
 
+        // It only reads: no question first.
+        actionListBox.addItem(I18n.tr("console.menu.check"), () -> setOptionAndClose(9));
+
         actionListBox.setLayoutData(GridLayout.createLayoutData(
                 GridLayout.Alignment.FILL,
                 GridLayout.Alignment.CENTER,
@@ -121,6 +134,14 @@ public class Chooser {
         window.setHints(Arrays.asList(Window.Hint.CENTERED, Window.Hint.EXPANDED, Window.Hint.FULL_SCREEN));
 
         gui.addWindowAndWait(this.window);
+    }
+
+    /** At most four lines, so that the entries stay on an 80 x 24 terminal: the rest of a longer reason is in the log. */
+    static String fewLines(String text) {
+        String[] lines = text.split("\n");
+        if (lines.length <= 4) return text;
+        String last = lines[3];
+        return lines[0] + "\n" + lines[1] + "\n" + lines[2] + "\n" + last.substring(0, Math.max(0, last.length() - 4)) + " ...";
     }
 
     private void setOptionAndClose(int option) {

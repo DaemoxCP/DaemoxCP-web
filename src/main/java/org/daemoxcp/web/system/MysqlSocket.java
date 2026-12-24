@@ -169,8 +169,7 @@ public final class MysqlSocket {
             }
             log.line("== MySQL's socket moves to " + socket() + " (MySQL restarted once)");
             folder(Path.of(dir));
-            Files.writeString(c, confText(), StandardCharsets.UTF_8);
-            Files.setPosixFilePermissions(c, PosixFilePermissions.fromString("rw-r--r--"));
+            AtomicReplace.text(c, confText(), "rw-r--r--");
             Shell.Result r = runner.run(Duration.ofMinutes(3), "/usr/sbin/service", "mysql-server", "restart");
             if (!r.outputTrim().isEmpty()) log.line(r.outputTrim());
             if (!waitFor(Path.of(socket()))) {

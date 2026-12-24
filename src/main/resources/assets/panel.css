@@ -43,9 +43,6 @@ body { display: flex; flex-direction: column; min-height: 100vh; background-colo
 .btn-panel:hover { background-color: #d63850; border-color: #d63850; color: white; }
 .btn-logout { background-color: #dc3545; border-color: #dc3545; }
 .btn-logout:hover { background-color: #c82333; border-color: #bd2130; color: white; }
-.stat-card { border-left: 4px solid #e94560; }
-.welcome-banner { background-color: var(--accent-bg); color: #ffffff; padding: 20px; border-radius: 10px; margin-bottom: 30px; }
-.action-btn { padding: 0.25rem 0.5rem; font-size: 0.875rem; line-height: 1.5; border-radius: 0.2rem; margin-right: 5px; }
 /* ===== DARK THEME OVERRIDES ===== */
 [data-theme="dark"] .card { background-color: var(--bg-card); border-color: var(--border-color); }
 [data-theme="dark"] .card-header { background-color: var(--table-stripe); border-color: var(--border-color); color: var(--text-primary); }
@@ -70,7 +67,7 @@ body { display: flex; flex-direction: column; min-height: 100vh; background-colo
 [data-theme="dark"] .nav-tabs .nav-link { color: var(--text-secondary); text-decoration: none; }
 [data-theme="dark"] .nav-tabs .nav-link.active { background-color: var(--bg-card); border-color: var(--border-color) var(--border-color) var(--bg-card); color: var(--text-primary); }
 [data-theme="dark"] .nav-pills .nav-link { color: var(--text-primary); text-decoration: none; }
-[data-theme="dark"] .nav-pills .nav-link.active { background-color: var(--accent-bg); color: #fff; }
+[data-theme="dark"] .nav-pills .nav-link.active { color: #fff; }
 [data-theme="dark"] .footer { background-color: var(--bg-card) !important; }
 [data-theme="dark"] .text-muted { color: var(--text-muted) !important; }
 [data-theme="dark"] .bg-light { background-color: var(--table-stripe) !important; }
@@ -282,3 +279,8 @@ body { display: flex; flex-direction: column; min-height: 100vh; background-colo
 /* The text of a row of "Update the server" next to its icon, even when it is long: without a zero flex basis it wrapped
    under the icon (UPDATES-LIKE-MAIL.md stage 5, as DaemoxCP Mail's finding 207). */
 .uc-head > .flex-grow-1 { flex: 1 1 0; min-width: 0; }
+
+/* The installation's check (Server page): the marks in a column of their own, the texts beside them. The addresses of
+   "Who can open this panel" (Settings): a field as long as an address, not as the page. */
+.install-check-mark { flex: none; min-width: 7.5rem; }
+.door-address { max-width: 26rem; }

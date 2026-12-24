@@ -17,6 +17,7 @@ nginx · PHP-FPM · MySQL · Apache Kafka® + Debezium · fail2ban · Cloudflare
 
 <a href="https://buymeacoffee.com/pietrogdamico"><img alt="Offrimi un caffè" src="https://img.shields.io/badge/Buy%20me%20a%20coffee-FFDD00" /></a>
 <a href="https://www.paypal.com/paypalme/pietrogdamico28"><img alt="Dona con PayPal" src="https://img.shields.io/badge/PayPal-donate-00457C" /></a>
+<a href="https://www.patreon.com/cw/pietrogdamico"><img alt="Dona con Patreon" src="https://img.shields.io/badge/Patreon-donate-000000" /></a>
 
 [English](README.md) · **Italiano**
 
@@ -43,6 +44,7 @@ nginx · PHP-FPM · MySQL · Apache Kafka® + Debezium · fail2ban · Cloudflare
 - [Requisiti](#requisiti)
 - [I programmi](#i-programmi)
 - [Sicurezza](#sicurezza)
+- [Che cosa cambia sul tuo server, e come toglierlo](#che-cosa-cambia-sul-tuo-server-e-come-toglierlo)
 - [Installazione](#installazione)
 - [Tenerlo aggiornato](#tenerlo-aggiornato)
 - [Kafka e Debezium](#kafka-e-debezium)
@@ -102,9 +104,16 @@ certificati e copie di sicurezza. Per i siti che lo chiedono aggiunge la cattura
 - **Un utente di sistema per ogni sito**: il PHP di ogni sito gira in un suo pool PHP-FPM, nella jail della sua
   versione di PHP, con quell'utente, col suo socket, i suoi file temporanei, le sue sessioni e i suoi registri. Un sito non legge i file di un altro, né la
   propria chiave TLS. I suoi cron girano con lo stesso utente.
-- **Gestione file**, limitata ai file del sito. Lavora come utente del sito, non come root, quindi può fare solo
-  quello che potrebbe fare il sito stesso. Mostra i collegamenti simbolici ma non li apre e non ci passa mai
-  attraverso: cancellare una cartella cancella i collegamenti che contiene, mai quello a cui puntano.
+- **Gestione file**, limitata ai file del sito: cercarli per nome, modificarli, caricarli (fino a 4 GB l'uno, anche
+  trascinandoli sulla pagina), scaricarli, spostarli, copiarli, rinominarli ed eliminarli, uno o più insieme; aprire un
+  archivio `.zip`; tornare a una delle ultime 10 versioni di un file salvato o sostituito dal pannello. Lavora come utente
+  del sito, non come root, quindi può fare solo quello che potrebbe fare il sito stesso. Mostra i collegamenti simbolici
+  ma non li apre e non ci passa mai attraverso: cancellare una cartella cancella i collegamenti che contiene, mai quello a
+  cui puntano.
+- **Permessi dei file**, a parole (normali, privati, sola lettura, bloccata) o uno per uno, per un elemento o per tutto
+  ciò che c'è in una cartella. Il pannello rifiuta quelli che farebbero scrivere il server web o leggere un altro sito,
+  dice quali elementi sono più aperti di così e li chiude con un pulsante. Un file sostituito tiene i permessi che aveva.
+  Ogni notte il pannello li guarda tutti da solo e chiude quelli troppo aperti; quello che hai chiuso di più resta chiuso.
 - **Copie dei siti**. L'utente del sito archivia le sue cartelle e root aggiunge solo `ssl/`; i collegamenti restano
   collegamenti. Gli archivi, come i dump SQL e i file SQL da importare, li legge solo root.
 - **Cron**: i lavori del sito, col registro di ogni esecuzione. Il crontab di root, e quello di ogni altro account
@@ -114,7 +123,7 @@ certificati e copie di sicurezza. Per i siti che lo chiedono aggiunge la cattura
   che gli farebbero caricare o aprire qualcosa vengono rifiutate, col numero di riga: un'estensione con un percorso o
   non installata, `extension_dir`, un preload, `include`, registri fuori da `/var/log`, un utente del pool diverso da
   `www`.
-- **Versioni di PHP, ognuna in una jail tutta sua** (`PHP-JAILS.md`): su FreeBSD due versioni di PHP
+- **Versioni di PHP, ognuna in una jail tutta sua** ([PHP-JAILS.md](docs/design/PHP-JAILS.md)): su FreeBSD due versioni di PHP
   non si possono installare insieme, quindi ogni versione che i siti possono scegliere ha una jail completa, un FreeBSD
   intero con quel PHP dentro, in un dataset ZFS tutto suo. La pagina PHP le installa e le rimuove: il sistema base di
   FreeBSD della release, controllato col suo `MANIFEST`, aggiornato alla patch dell'host, i pacchetti della versione
@@ -207,18 +216,19 @@ certificati e copie di sicurezza. Per i siti che lo chiedono aggiunge la cattura
 </tr>
 <tr>
 <td><img src="docs/screenshots/it/site.png" alt="La pagina di un sito: la sua versione di PHP, come PHP mostra gli errori e la cache dei file statici"><br><sub>La pagina di un sito: la versione di PHP, come PHP mostra gli errori, la cache dei file statici.</sub></td>
+<td><img src="docs/screenshots/it/files.png" alt="File manager: le cartelle di un sito ad albero, i suoi file in una tabella con chi può aprirli, e cosa si può fare con quelli scelti"><br><sub>File: le cartelle ad albero, chi può aprire ogni file, e cosa fare con quelli scelti.</sub></td>
+</tr>
+<tr>
 <td><img src="docs/screenshots/it/php.png" alt="Pagina PHP: ogni versione in una jail tutta sua, coi siti che serve"><br><sub>PHP: ogni versione in una jail tutta sua, e i siti che serve.</sub></td>
-</tr>
-<tr>
 <td><img src="docs/screenshots/it/databases.png" alt="Pagina dei database: database e utenti di MySQL"><br><sub>Database: database e utenti di MySQL.</sub></td>
+</tr>
+<tr>
 <td><img src="docs/screenshots/it/updates.png" alt="Pagina Aggiornamenti: Aggiorna il server, FreeBSD, i pacchetti e le jail di PHP"><br><sub>Aggiornamenti: tutto il server in un solo lavoro, con la protezione e la strada del ritorno.</sub></td>
+<td><img src="docs/screenshots/it/server.png" alt="Pagina Server: il controllo dell'installazione, il riavvio programmato, i limiti di ogni sito, il guardiano degli accessi (fail2ban) e l'avvio automatico del pannello"><br><sub>Server: il controllo dell'installazione, il riavvio programmato, i limiti di ogni sito, fail2ban e l'avvio automatico del pannello.</sub></td>
 </tr>
 <tr>
-<td><img src="docs/screenshots/it/server.png" alt="Pagina Server: il riavvio programmato, i limiti di ogni sito, il guardiano degli accessi (fail2ban) e l'avvio automatico del pannello"><br><sub>Server: il riavvio programmato, i limiti di ogni sito, fail2ban e l'avvio automatico del pannello.</sub></td>
 <td><img src="docs/screenshots/it/home-dark.png" alt="La dashboard col tema scuro"><br><sub>Tema scuro.</sub></td>
-</tr>
-<tr>
-<td align="center" colspan="2"><img src="docs/screenshots/it/mobile-home.png" alt="La dashboard sul telefono" width="260"><br><sub>Sul telefono.</sub></td>
+<td align="center"><img src="docs/screenshots/it/mobile-home.png" alt="La dashboard sul telefono" width="260"><br><sub>Sul telefono.</sub></td>
 </tr>
 </table>
 
@@ -432,18 +442,94 @@ documentazione (`203.0.113.0/24`, `2001:db8::/32`).</sub>
 
 ---
 
+## Che cosa cambia sul tuo server, e come toglierlo
+
+### Che cosa cambia
+
+Il pannello usa i pacchetti di FreeBSD e ne scrive la configurazione. Qui c'è tutto quello che tocca, e quando. Su un
+server che fa già qualcos'altro, leggilo prima di installare.
+
+| Quando | Che cosa cambia |
+|---|---|
+| **Parte il menu del terminale o il pannello**, dalla prima volta | il firewall `pf`, solo se sul server non c'è un `/etc/pf.conf`: SSH resta aperto com'era, poi la 443, la porta del pannello e ciò che serve alla rete stessa. Un `pf.conf` tuo non viene mai toccato. Alcune righe in `/etc/sysctl.conf`: nessun utente vede i processi di un altro né fa un hard link a un file di un altro. `/var/cron/allow`, chi può usare crontab: root, le persone e gli utenti dei siti. `/boot/loader.conf.d/daemoxcp-web.conf`: il conteggio delle risorse, per i limiti di ogni sito, dal prossimo riavvio. Due utenti senza password e senza shell, `daemoxcp_web` e `daemoxcp_work`. Il programma degli aggiornamenti `/usr/local/sbin/daemoxcp-web-update` e la cartella `/var/db/daemoxcp-web/` |
+| **Menu, 1)** | il fuso orario, la sincronizzazione dell'orologio, i server DNS (`/etc/resolv.conf`, `/etc/dhclient.conf`) |
+| **Menu, 3)** | i pacchetti nginx, sqlite3, python3, zip, fail2ban e dotnet-host (il piccolo programma che avvia le applicazioni .NET di un sito). `nginx.conf` viene riscritto: di uno cambiato a mano resta una copia accanto. PHP va in una jail tutta sua, in un dataset ZFS, con il suo `/etc/jail.conf.d/daemoxcp_php84.conf` |
+| **Menu, 4)** | i pacchetti mysql84-server, mysql84-client e pv, `my.cnf` e i certificati di MySQL in `/home/panel/configurations_files/mysql/`. I database di un MySQL che c'è già vengono messi da parte, mai cancellati |
+| **Menu, 5)** | il pacchetto kafka con la sua configurazione, il connettore Debezium, e il nome del server in `/etc/hosts` se non c'è |
+| ***Avvio automatico del pannello*** | il servizio `/usr/local/etc/rc.d/daemoxcp_web` |
+| **Ogni sito** | un utente senza password e senza shell, la sua cartella in `/home/panel/`, il suo file di nginx, il suo pool PHP nella jail, la rotazione dei suoi registri, i suoi limiti di processi e processore in `/etc/rctl.conf`; il suo crontab, se gliene dai uno |
+| **Un certificato di Let's Encrypt** | il pacchetto acme.sh, eseguito da un utente suo, `acme` |
+
+In `/etc/rc.conf` aggiunge solo le righe che fanno partire questi servizi con il server, e la memoria di Kafka.
+
+**Non tocca mai** SSH (la porta, le chiavi, chi entra), gli altri utenti e le loro cartelle, un `pf.conf` che non è il
+suo, e i pacchetti e i servizi che non sono in questa tabella.
+
+### Togliere il pannello e tenere i siti
+
+I siti non girano dentro il pannello: nginx, le jail di PHP e MySQL vanno avanti senza, anche dopo un riavvio. Si ferma
+quello che faceva il pannello: non rinnova più i certificati di Let's Encrypt, non fa i backup, non manda i rapporti. Un
+certificato di Cloudflare (*Origin*) dura anni e non ne ha bisogno.
+
+Da root:
+
+```bash
+cp -p /home/panel/config/panel-secrets.properties /root/   # contiene la password di root di MySQL (mysql_root_password)
+service daemoxcp_web stop
+service fail2ban stop
+sysrc -x daemoxcp_web_enable fail2ban_enable
+rm /usr/local/etc/rc.d/daemoxcp_web /usr/local/sbin/daemoxcp-web-update
+pw userdel daemoxcp_web
+pw userdel daemoxcp_work
+mkdir -p /etc/pf-tables
+grep -o '"/var/db/daemoxcp-web/[^"]*"' /etc/pf.conf | tr -d '"' | xargs -I % cp -p % /etc/pf-tables/
+sed -i '' 's#/var/db/daemoxcp-web/#/etc/pf-tables/#' /etc/pf.conf
+pfctl -nf /etc/pf.conf && rm -r /var/db/daemoxcp-web
+cd /home/panel && rm -r daemoxcp-web.jar config database work work-config install_scripts
+```
+
+- fail2ban si ferma perché la sua unica regola riguarda l'accesso al pannello. Se gliene hai date altre, togli solo la
+  sezione `[daemoxcp-web-auth]` da `/usr/local/etc/fail2ban/jail.local` e lascialo acceso.
+- `/etc/pf.conf` resta e continua a proteggere il server: da adesso è tuo. Le righe con `pf-tables` spostano gli elenchi
+  di indirizzi che legge: senza, al riavvio `pf` partirebbe senza regole. Se `pfctl -nf` scrive un errore, la cartella
+  non viene cancellata: correggilo prima. La porta del pannello (`2096`) si può togliere dalle ultime righe di
+  `/etc/pf.conf`; poi `service pf reload`.
+- `/home/panel/<sito>/` e `/home/panel/configurations_files/` restano: sono i siti e la loro configurazione.
+
+Per togliere tutto, compresi siti e database, salva quello che ti serve e riparti da un server nuovo: è più veloce e più
+sicuro che disfare una cosa alla volta.
+
+---
+
 ## Installazione
 
-Gli esempi usano `panel.example.com` e `203.0.113.10`: al loro posto metti il tuo nome e il tuo indirizzo.
+Gli esempi usano `web1.example.net` e `203.0.113.10`: al loro posto metti il tuo nome e il tuo indirizzo.
 
 ### Prima di cominciare: il nome del pannello, Cloudflare e il firewall del fornitore
 
-Il pannello è fatto per essere raggiunto solo attraverso Cloudflare, e meglio ancora solo dai tuoi indirizzi.
+Il pannello è fatto per essere raggiunto solo attraverso Cloudflare, e meglio ancora solo dai tuoi indirizzi. Tieni un
+dominio solo per i pannelli, separato da quelli dei siti e della posta:
 
-1. **Un nome per il pannello**, in un dominio su Cloudflare. Meglio: un dominio tenuto solo per i pannelli dei tuoi
-   server, per esempio `web1.example.net` in un dominio `example.net`, ogni server col suo nome e il suo indirizzo.
-   Almeno, un nome che usa solo il pannello, mai un sito. Su Cloudflare, un record **A** per quel nome con l'IPv4 del
-   server, **Proxy** (nuvola arancione): Cloudflare fa da proxy HTTPS sulla 2096, la porta del pannello.
+| Dominio (esempio) | A che cosa serve | Su Cloudflare | Chi può aprirlo |
+|---|---|---|---|
+| `example.net` | **solo i pannelli**: `web1.example.net` per questo server, e `mail1.example.net` se usi anche [DaemoxCP Mail](https://github.com/DaemoxCP/DaemoxCP-mail) su un altro | **Proxy** (nuvola arancione) | **solo i tuoi indirizzi** |
+| `example.org`, e tutti gli altri | i siti | **Proxy** (nuvola arancione) | tutti |
+
+**Perché un dominio solo per i pannelli.** Così una sola regola di Cloudflare chiude tutto il dominio a chiunque non sia
+tu, senza eccezioni da azzeccare: un sito o una webmail aggiunti dopo non possono restare chiusi per sbaglio, e un
+pannello non può restare aperto per sbaglio. A quel dominio non serve altro: né siti, né posta. Ne basta uno per tutti i
+tuoi server.
+
+```
+tu, da un indirizzo del tuo elenco       ──► Cloudflare ──► firewall del fornitore ──► il pannello (2096)
+chiunque altro, col nome del pannello    ──► Cloudflare: bloccato, non vede nemmeno la pagina di accesso
+chiunque, con l'indirizzo del server     ──► firewall del fornitore: nessuna risposta
+```
+
+1. **Il nome del pannello.** Nel dominio dei pannelli, su Cloudflare, un record **A** per `web1` con l'IPv4 del server
+   (un record **AAAA** col suo IPv6, su un server che ha solo IPv6), **Proxy** (nuvola arancione): Cloudflare fa da
+   proxy HTTPS sulla 2096, la porta del pannello. Ogni server ha il suo nome. Se non hai un dominio da tenere per i
+   pannelli, usa almeno un nome che usa solo il pannello, mai quello di un sito: il punto 4 dice come cambia la regola.
 2. **Modalità di cifratura SSL/TLS: Full (strict)**, e un **certificato d'origine** per il nome del pannello
    (*SSL/TLS* › *Origin Server* › *Create Certificate*). Cloudflare mostra certificato e chiave una volta sola:
    salvali, il passo 2 li mette sul server.
@@ -464,11 +550,25 @@ Il pannello è fatto per essere raggiunto solo attraverso Cloudflare, e meglio a
    nessun altro ha bisogno di vedere nemmeno la sua pagina di accesso. Una regola personalizzata di Cloudflare blocca
    ogni richiesta al pannello che non viene dai tuoi indirizzi, prima che arrivi al server. Il piano Free lo permette:
    5 regole personalizzate e un elenco.
+
+   Quando il pannello gira, *Impostazioni* › *Chi può aprire questo pannello* scrive questa regola per te: conosce
+   l'indirizzo da cui sei, aggiungi gli altri, copi la regola e la incolli su Cloudflare. «Controlla da fuori», nello
+   stesso riquadro, dice che cosa trovano tutti gli altri. A mano, o prima di installare il pannello:
+
    1. **L'elenco dei tuoi indirizzi.** Nell'account, *Configurations* › *Lists* › *Create new list* (ci porta anche
       il link *Gestisci elenchi* accanto al valore di una regola; i nomi cambiano con la lingua della dashboard):
       tipo di contenuto **IP**, un nome come `panel_admins` (solo lettere minuscole, cifre e `_`), e i tuoi
       indirizzi: il tuo IPv4 e, se ce l'hai, la tua rete IPv6 come `/64`, perché l'indirizzo IPv6 di casa di solito
       cambia dentro il suo `/64`.
+
+      Il piano Free dà un elenco solo per tutto l'account. Se Cloudflare dice che hai raggiunto il limite dei tuoi
+      elenchi e quello che hai non è un elenco di indirizzi tuoi, l'elenco non serve: scrivi gli indirizzi dentro la
+      regola, separati da uno spazio (la regola del punto 2, con *Modifica espressione*):
+
+      ```
+      (not ip.src in {198.51.100.7 2001:db8:1:2::/64})
+      ```
+
    2. **La regola.** Nella zona del pannello, *Regole di sicurezza* › *Crea regola* › *Regole personalizzate*:
       campo **Indirizzo IP di origine**, operatore **non è nell'elenco**, valore `panel_admins`, azione **Blocca**.
       L'espressione che ne viene fuori:
@@ -481,15 +581,32 @@ Il pannello è fatto per essere raggiunto solo attraverso Cloudflare, e meglio a
       dei siti, limitala al nome del pannello (*Modifica espressione*), così i siti restano aperti a tutti:
 
       ```
-      (http.host eq "panel.example.com" and not ip.src in $panel_admins)
+      (http.host in {"panel.example.com" "panel.example.com:2096"} and not ip.src in $panel_admins)
       ```
 
-   3. **Controlla.** Dal tuo indirizzo il pannello si apre; da un altro, per esempio un telefono sulla rete
-      mobile, Cloudflare mostra la sua pagina di blocco.
+   3. **Controlla, quando il pannello è partito.** Dal tuo indirizzo il pannello si apre; da un altro, per esempio un
+      telefono sulla rete mobile, Cloudflare mostra la sua pagina di blocco. Con l'indirizzo del server non risponde a
+      nessuno, nemmeno a te:
 
-   Quando il tuo indirizzo cambia, aggiungi quello nuovo all'elenco dalla dashboard di Cloudflare, che raggiungi da
-   ovunque: fino ad allora il pannello resta chiuso a tutti, anche a te. La regola tiene solo insieme alla regola del
-   firewall qui sopra, dove la 2096 accetta solo gli indirizzi di Cloudflare.
+      ```bash
+      curl -sk -m 8 -o /dev/null https://203.0.113.10:2096/ && echo "APERTO: guarda il firewall del fornitore" || echo "chiuso, come deve essere"
+      ```
+
+   Se qualcosa non va:
+
+   | Che cosa vedi | Perché, e che cosa fare |
+   |---|---|
+   | La pagina di blocco di Cloudflare, dal tuo indirizzo | La pagina mostra l'indirizzo da cui arrivi: non è nell'elenco. Spesso è quello IPv6, perché il browser usa IPv6 quando può: aggiungi il suo `/64` |
+   | Funzionava, e adesso sei bloccato | Il tuo indirizzo è cambiato: aggiungi quello nuovo all'elenco dalla dashboard di Cloudflare, che raggiungi da ovunque |
+   | Non sai quale di queste cose sia | *Impostazioni* › *Chi può aprire questo pannello* › *Controlla da fuori* lo dice, e che cosa fare |
+   | Il pannello si apre anche dal telefono | La regola è in un altro dominio, o non è attiva, oppure il record del pannello è **Solo DNS**: mettilo **Proxy** |
+   | Errore 521 o 522 | Cloudflare non raggiunge il server: il pannello è fermo, oppure il firewall del fornitore non fa entrare gli indirizzi di Cloudflare sulla 2096 |
+   | «Misdirected request: this server does not answer to this name» | Il pannello risponde solo al suo nome. Dagli il nome che hai aperto nel passo 2 del menu, oppure correggi il record DNS: porta a un altro server |
+   | Errore 525 o 526 | Il certificato che hai dato al pannello (passo 2 del menu) non è per il nome del pannello, o è scaduto: fanne uno d'origine per `web1.example.net` |
+   | Il pannello risponde con l'indirizzo del server | Il firewall del fornitore fa entrare tutti sulla 2096: devono entrare solo gli indirizzi di Cloudflare |
+
+   La regola tiene solo insieme alla regola del firewall qui sopra, dove la 2096 accetta solo gli indirizzi di
+   Cloudflare.
 
 ### 1. Il sistema base e Java
 
@@ -578,7 +695,7 @@ install -d -m 755 /home/panel
 scp target/daemoxcp-web.jar root@203.0.113.10:/home/panel/
 ```
 
-Il certificato TLS del pannello (per esempio un certificato d'origine Cloudflare per `panel.example.com`): copia il
+Il certificato TLS del pannello (per esempio un certificato d'origine Cloudflare per `web1.example.net`): copia il
 certificato e la sua chiave in una cartella leggibile solo da root. L'opzione 2 del menu li legge da lì, oppure li
 incolli; senza, all'avvio il pannello ne crea uno autofirmato e il browser avvisa.
 
@@ -596,8 +713,8 @@ chmod 600 /root/certs/*
 
 ### 3. Il menu nel terminale
 
-Aprilo in un terminale di almeno 160 × 70 caratteri (dal tuo computer: `ssh -t root@203.0.113.10`): il modulo dei
-dati del pannello, nell'opzione 2, è alto così.
+Aprilo dal tuo computer (`ssh -t root@203.0.113.10`). Basta una finestra normale di 80 × 24 caratteri; solo il modulo
+intero dell'opzione 2, *Tutto in una pagina*, ne vuole 110 × 36.
 
 ```bash
 cd /home/panel && java -jar daemoxcp-web.jar
@@ -612,18 +729,27 @@ cd /home/panel && java -jar daemoxcp-web.jar
   6) Cambia la password di root di MySQL
   7) Codice d'accesso d'emergenza
   8) Avvia il server web del pannello
+  9) Controlla l'installazione
 ```
 
-<img src="docs/screenshots/it/terminal-menu.png" width="640" alt="Il menu nel terminale: le opzioni da 1 a 8, dal fuso orario all'avvio del server web del pannello, ed Esci">
+<img src="docs/screenshots/it/terminal-menu.png" width="640" alt="Il menu nel terminale: le opzioni da 1 a 9, dal fuso orario al controllo dell'installazione, ed Esci">
 
 Il menu parla la lingua del terminale (`LANG=it_IT.UTF-8` è italiano), o quella che indichi con `--lang it` o
 `--lang en`; altrimenti la lingua scelta dagli amministratori nel pannello, altrimenti l'inglese. Ogni domanda ha
 Annulla o No per primo: Invio dice no.
 
+**Segui la riga in alto**: dice sempre il prossimo passo ancora da fare, nell'ordine qui sotto. E prima che
+un'installazione parta, il menu guarda che cosa la fermerebbe a metà (niente rete, disco pieno, niente ZFS, un FreeBSD
+sbagliato): in quel caso lo dice, con che cosa fare, e non tocca niente.
+
 1. **1)** — il fuso orario (propone quello attuale: confermalo o scrivine un altro, come `Europe/London` o `UTC`),
    l'orologio (NTP) e il risolutore DNS del sistema (Cloudflare).
-2. **2)** — nome (`panel.example.com`), porta (`2096`) e certificato TLS del pannello: i percorsi
-   `/root/certs/panel-cert.pem` e `/root/certs/panel-key.pem`, controllati prima di salvare.
+2. **2)** — *Una domanda alla volta*: il nome del pannello (`web1.example.net`), il suo certificato, la chiave, e tu.
+   Ogni risposta è controllata prima della domanda dopo. Il nome viene cercato nel DNS: se non c'è, o non è su *Proxy*,
+   ti dice quale record creare, con l'indirizzo di questo server, e riprova quando sei pronto. Per il certificato e la
+   chiave incolla ciò che mostra Cloudflare, oppure scrivi i percorsi `/root/certs/panel-cert.pem` e
+   `/root/certs/panel-key.pem`: un certificato per un altro nome, o una chiave che non è la sua, è rifiutato subito.
+   *Tutto in una pagina* ha anche la porta (`2096`).
 3. **3)** — nginx, e PHP 8.4 in una jail tutta sua: si scaricano la base di FreeBSD e i pacchetti di PHP, qualche
    minuto; sul server vero e proprio PHP non si installa. Poi **4)** — MySQL 8.4 (i server con la 8.0 passano alla 8.4
    dalla pagina *Aggiornamenti*).
@@ -631,9 +757,37 @@ Annulla o No per primo: Invio dice no.
 5. **7)** — il primo amministratore, e un **codice di 12 cifre** valido 15 minuti.
 6. **8)** — avvia il pannello in questo terminale (INVIO lo ferma).
 
+**Se qualcosa non funziona, adesso o più avanti: 9), Controlla l'installazione.** Ripassa tutto dall'inizio, non cambia
+niente, e per ogni cosa che non è come dovrebbe dice perché e che cosa fare. Chiede il pannello col suo nome, passando da
+Cloudflare, come farebbe un estraneo: così ti dice anche se altri vedono la tua pagina di accesso. Lo stesso senza il
+menu, col pannello acceso o spento:
+
+```bash
+cd /home/panel && java -jar daemoxcp-web.jar --check
+```
+
+```
+ [OK      ] Sistema: FreeBSD 15.1-RELEASE-p2 (aarch64).
+ [OK      ] Il nome del pannello: web1.example.net
+ [GUARDA  ] Il certificato del pannello: È quello che il pannello si è fatto da
+            solo: il browser avvisa, e Cloudflare in modalità Full (strict) lo
+            rifiuta (errore 526).
+            -> Su Cloudflare, SSL/TLS, Origin Server, Create Certificate per
+               web1.example.net; poi menu del terminale, opzione 2.
+ [OK      ] Il pannello su questo server: Risponde sulla porta 2096.
+ [SISTEMA ] Che cosa vede un estraneo: Cloudflare rifiuta il certificato del
+            pannello (errore 526): non è per web1.example.net, è scaduto, oppure
+            è quello che il pannello si è fatto da solo.
+```
+
+Un'installazione fermata a metà (la connessione caduta, il server riavviato) si rifà partire dalla stessa opzione: quella
+di nginx e PHP, **3)**, tiene i siti; quella di MySQL, **4)**, riparte da un MySQL vuoto. Su un
+server che ha già dei database lo dice prima di cominciare, e non cancella niente: restano da parte interi, con i loro
+utenti, le impostazioni e i certificati, e `java -jar daemoxcp-web.jar --mysql-back` li elenca e li rimette al loro posto.
+
 ### 4. Il primo accesso
 
-1. Apri `https://panel.example.com:2096`, scegli **Codice dalla console del server** e scrivi il codice.
+1. Apri `https://web1.example.net:2096`, scegli **Codice dalla console del server** e scrivi il codice.
 2. In **Account** registra una passkey (meglio due, su due dispositivi) e l'email di accesso.
 3. Nella pagina **Server**, riquadro **Avvio automatico del pannello**: **Installa** mostra cosa scrive, **Installa e
    abilita** scrive `/usr/local/etc/rc.d/daemoxcp_web` (prima ti chiede di confermare chi sei). Poi ferma il pannello
@@ -909,7 +1063,9 @@ resta fermo per circa mezzo secondo, e le sue richieste aspettano invece di fall
 | `java -jar daemoxcp-web.jar` | il menu nel terminale |
 | `java -jar daemoxcp-web.jar --web` | solo il server web, senza menu (quello che esegue il servizio) |
 | `java -jar daemoxcp-web.jar --access-code` | un codice di accesso monouso di 12 cifre |
+| `java -jar daemoxcp-web.jar --check` | tutta l'installazione guardata, con che cosa fare per ciò che non va (da root; non cambia niente) |
 | `java -jar daemoxcp-web.jar --panel-port everyone\|cloudflare` | la porta del pannello aperta a ogni indirizzo, o solo a quelli di Cloudflare quando il suo nome passa da Cloudflare (da root; il pf si riscrive subito) |
+| `java -jar daemoxcp-web.jar --mysql-back [nome]` | i MySQL messi da parte dall'opzione 4 del menu, con i loro database; con un nome, quello rimesso al suo posto (da root) |
 | `java -jar daemoxcp-web.jar --ip-family both\|ipv4\|ipv6` | la famiglia che accettano i siti e il pannello (da root; il pf si riscrive subito, SSH non ne fa mai parte) |
 | `service daemoxcp_web start\|stop\|restart\|status` | il pannello come servizio |
 
@@ -926,6 +1082,7 @@ stampa anche la sua riga di registro, in inglese, con la copia del `pf.conf` di 
 
 | Cosa è successo | Cosa fare |
 |---|---|
+| **Non sai che cosa non va** | `cd /home/panel && java -jar daemoxcp-web.jar --check` guarda tutto, dal server a ciò che vede un estraneo passando da Cloudflare, e dice che cosa fare |
 | **Il pannello non si apre, e il suo nome passa da Cloudflare**: il nome è cambiato, il proxy di Cloudflare è stato spento, o Cloudflare non funziona, quindi il pf, che fa entrare la porta del pannello solo da Cloudflare, ti tiene fuori | `cd /home/panel && java -jar daemoxcp-web.jar --panel-port everyone` fa entrare subito ogni indirizzo. Sistema quello che serve dal pannello, poi riaccendila: `java -jar daemoxcp-web.jar --panel-port cloudflare` (o l'interruttore della pagina *Impostazioni*) |
 | **Il pannello non risponde più dopo un cambio di famiglia** (*Impostazioni* › *Indirizzi del server*): adesso accetta solo la famiglia da cui non arrivi, o Cloudflare lo raggiunge da quella chiusa | `cd /home/panel && java -jar daemoxcp-web.jar --ip-family both` fa entrare subito di nuovo tutte e due le famiglie |
 | **Cloudflare mostra la sua pagina di blocco**: il tuo indirizzo è cambiato e non è più nel tuo elenco su Cloudflare | non sul server: aggiungi l'indirizzo nuovo all'elenco nella dashboard di Cloudflare (*Configurations* › *Lists*), che raggiungi da ovunque |
@@ -933,6 +1090,7 @@ stampa anche la sua riga di registro, in inglese, con la copia del `pf.conf` di 
 | **Non riesci a entrare**: la passkey è persa, il codice per email non arriva | `cd /home/panel && java -jar daemoxcp-web.jar --access-code` (o `--access-code <nome>` per un amministratore preciso): un codice monouso per la pagina di accesso, *Codice dalla console del server*. Lo stesso comando dà il codice quando un'azione pericolosa chiede di confermare chi sei |
 | **Il pannello non risponde proprio** | `service daemoxcp_web status`, poi `service daemoxcp_web restart`. Cosa ha fatto è nel suo registro: `tail -n 50 /var/db/daemoxcp-web/panel.log`; quello della parte web è `/var/db/daemoxcp-web/panel-web.log` |
 | **Il pannello deve tornare a un processo solo**, come prima della separazione (per escluderla mentre cerchi un guasto) | `sysrc daemoxcp_web_opts="-Ddaemoxcp.web.separation=off"`, poi `service daemoxcp_web restart`. Per tornare a due processi: `sysrc -x daemoxcp_web_opts` e riavvio. Quando la separazione non può partire (un utente `daemoxcp_web` che non è del pannello, una porta sotto la 1024), il pannello non parte piuttosto che servire la sua porta da root: nel registro dice perché, e il menu del terminale funziona come sempre |
+| **Hai reinstallato MySQL e i database non ci sono più** | ci sono ancora: l'opzione 4 del menu li ha messi da parte. `cd /home/panel && java -jar daemoxcp-web.jar --mysql-back` dice quali sono e che cosa scrivere per rimetterli al loro posto, con i loro utenti, le impostazioni e i certificati |
 | **Un aggiornamento del pannello è andato male** | `sh /root/panel-upgrade/daemoxcp-web-update.sh rollback --full`, poi `shutdown -r now` (solo il pannello, senza riavvio: `rollback`): vedi [tools/upgrade/README.it.md](tools/upgrade/README.it.md) |
 | **Il pf sembra bloccare qualcosa che non dovrebbe** | `pfctl -sr` mostra le regole in uso; il pannello tiene una copia di ogni `/etc/pf.conf` che ha sostituito in `/var/db/daemoxcp-web/config-backups/`. `pfctl -d` spegne il pf per il momento e `pfctl -e` lo riaccende: riaccendilo tu, perché il pannello lascia com'è un pf che qualcuno ha spento |
 | **Ti serve il menu del terminale** (cambiare nome, porta o certificato del pannello) | `service daemoxcp_web stop`, poi `cd /home/panel && java -jar daemoxcp-web.jar`; quando hai finito, `service daemoxcp_web start` |
@@ -951,7 +1109,7 @@ stampa anche la sua riga di registro, in inglese, con la copia del `pf.conf` di 
 | `/home/panel/websites_backups/` | le copie dei siti; solo root (0700, file 0600) |
 | `/home/panel/sql_exports/`, `sql_imports/` | i dump SQL e i file SQL da importare; solo della parte di lavoro (0700, file 0600). Un file copiato lì come root le viene dato al prossimo avvio, o quando lo si importa |
 | `/home/panel/work/`, `work-config/` | i dati della parte di lavoro (il suo database `work.db`), solo suoi (0700); il suo file di segreti, scritto da root |
-| `/var/db/daemoxcp-web/` | lo stato del pannello e il suo registro, `panel.log`; il registro della parte web, `panel-web.log`; quello della parte di lavoro, `panel-work.log` (ognuno, oltre i 10 MB, copiato in `.1` e svuotato) |
+| `/var/db/daemoxcp-web/` | lo stato del pannello e il suo registro, `panel.log`; il registro della parte web, `panel-web.log`; quello della parte di lavoro, `panel-work.log` (ognuno, oltre i 10 MB, copiato in `.1` e svuotato); quello del menu nel terminale, `menu.log` |
 | `/var/run/daemoxcp-web/` | il socket fra la parte root e la parte web, e i pid della parte web |
 | `/var/run/daemoxcp-web-work/` | il socket e i pid della parte di lavoro |
 | `/var/run/daemoxcp-web-ops/` | il socket delle operazioni di root che la parte di lavoro può chiedere |
@@ -987,6 +1145,7 @@ Accetto donazioni, da questi link:
 
 - [Offrimi un caffè](https://buymeacoffee.com/pietrogdamico)
 - [PayPal](https://www.paypal.com/paypalme/pietrogdamico28)
+- [Patreon](https://www.patreon.com/cw/pietrogdamico)
 
 **Bug e richieste** vanno nelle [Issues](../../issues) di questo repository.
 

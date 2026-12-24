@@ -220,7 +220,7 @@ public final class MysqlTlsActions {
                             KafkaApi.LOGGER.info("Added !includedir to " + mycnfPath);
                         }
                         if (!cleaned.equals(mycnfContent)) {
-                            java.nio.file.Files.writeString(mycnf.toPath(), cleaned, StandardCharsets.UTF_8);
+                            MysqlConfigApi.writeMyCnf(mycnf.toPath(), cleaned);
                             KafkaApi.LOGGER.info("Cleaned conflicting SSL/transport entries from " + mycnfPath);
                         }
                     } catch (Exception e) { KafkaApi.LOGGER.warning("Could not clean SSL from " + mycnfPath + ": " + e.getMessage()); }

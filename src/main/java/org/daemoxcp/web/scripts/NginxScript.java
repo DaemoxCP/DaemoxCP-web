@@ -92,8 +92,19 @@ check_command "NGINX enabled at boot"
 # Create main NGINX configuration
 log_info "Creating NGINX main configuration..."
 
+# A configuration of before that is not the package's: a copy of it stays beside the new one, unless they are the same.
+NGINX_KEPT=""
+if [ -f /usr/local/etc/nginx/nginx.conf ] && ! cmp -s /usr/local/etc/nginx/nginx.conf /usr/local/etc/nginx/nginx.conf-dist; then
+    NGINX_KEPT="/usr/local/etc/nginx/nginx.conf.before-install-$(date -u +%Y%m%dT%H%M%SZ)"
+    cp -p /usr/local/etc/nginx/nginx.conf "$NGINX_KEPT"
+    check_command "Copy of the nginx.conf of before: $NGINX_KEPT"
+fi
 cat > /usr/local/etc/nginx/nginx.conf << 'NGINXEOF'
 @NGINX_CONF@NGINXEOF
+if [ -n "$NGINX_KEPT" ] && cmp -s /usr/local/etc/nginx/nginx.conf "$NGINX_KEPT"; then
+    rm -f "$NGINX_KEPT"
+    log_info "It is the same as the one of before: no copy is needed"
+fi
 mkdir -p /usr/local/etc/nginx/daemoxcp-http.d
 check_command "NGINX main configuration created"
 

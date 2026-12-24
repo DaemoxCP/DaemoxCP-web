@@ -126,7 +126,6 @@ public final class CertbotChallenge {
     /** certbot and what it started (the hook waiting for "go"): stopping certbot alone left the hook running. */
     public static void stop(Process certbot) {
         if (certbot == null) return;
-        certbot.descendants().forEach(ProcessHandle::destroyForcibly);
-        certbot.destroyForcibly();
+        org.daemoxcp.web.util.ProcessStop.forceTree(certbot);
     }
 }

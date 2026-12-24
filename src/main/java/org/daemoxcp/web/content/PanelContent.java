@@ -135,7 +135,7 @@ public final class PanelContent {
         // On a phone five columns of words do not fit: the icons stay, screen readers read
         // the text, and below there is the legend.
         return "<div class=\"table-responsive\"><table class=\"table table-sm align-middle mb-0\" id=\"roleMatrix\">"
-             + "<caption class=\"visually-hidden\">{{t:adminsPage.roles}}</caption><thead><tr><th scope=\"col\">{{t:adminsPage.area}}</th>" + head + "</tr></thead><tbody>" + rows + "</tbody></table></div>"
+             + "<caption class=\"visually-hidden\">{{t:adminsPage.roles}}</caption><thead class=\"table-light\"><tr><th scope=\"col\">{{t:adminsPage.area}}</th>" + head + "</tr></thead><tbody>" + rows + "</tbody></table></div>"
              + "<p class=\"small text-muted mt-2 mb-0 d-sm-none\" aria-hidden=\"true\">"
              + "<i class=\"fas fa-pen text-success\" aria-hidden=\"true\"></i> {{t:adminsPage.can.manage}} &middot; "
              + "<i class=\"fas fa-eye text-primary\" aria-hidden=\"true\"></i> {{t:adminsPage.can.view}} &middot; "

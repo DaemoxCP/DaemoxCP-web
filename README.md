@@ -17,6 +17,7 @@ nginx · PHP-FPM · MySQL · Apache Kafka® + Debezium · fail2ban · Cloudflare
 
 <a href="https://buymeacoffee.com/pietrogdamico"><img alt="Buy me a coffee" src="https://img.shields.io/badge/Buy%20me%20a%20coffee-FFDD00" /></a>
 <a href="https://www.paypal.com/paypalme/pietrogdamico28"><img alt="Donate with PayPal" src="https://img.shields.io/badge/PayPal-donate-00457C" /></a>
+<a href="https://www.patreon.com/cw/pietrogdamico"><img alt="Donate with Patreon" src="https://img.shields.io/badge/Patreon-donate-000000" /></a>
 
 **English** · [Italiano](README.it.md)
 
@@ -43,6 +44,7 @@ nginx · PHP-FPM · MySQL · Apache Kafka® + Debezium · fail2ban · Cloudflare
 - [Requirements](#requirements)
 - [The stack](#the-stack)
 - [Security model](#security-model)
+- [What it changes on your server, and how to remove it](#what-it-changes-on-your-server-and-how-to-remove-it)
 - [Installation](#installation)
 - [Keeping it up to date](#keeping-it-up-to-date)
 - [Kafka and Debezium](#kafka-and-debezium)
@@ -99,9 +101,15 @@ it. It is **careful**:
 - **One system user per site**: each site's PHP runs in its own PHP-FPM pool, in the jail of its PHP version, as that
   user, with its own socket, temporary files, sessions and logs. A site cannot read another site's files, nor its own TLS key. Its cron jobs
   run as the same user.
-- **File manager**, limited to the site's own files. It works as the site's user, not as root, so it can do only what
-  the site itself could do. It shows symbolic links but never opens or goes through them: deleting a folder deletes
-  the links in it, never what they point to.
+- **File manager**, limited to the site's own files: find them by name, edit, upload (up to 4 GB each, also by dropping
+  them on the page), download, move, copy, rename and delete them, one or several at once; open a `.zip` archive; go back
+  to one of the last 10 versions of a file saved or replaced from the panel. It works as the site's user, not as root, so
+  it can do only what the site itself could do. It shows symbolic links but never opens or goes through them: deleting a
+  folder deletes the links in it, never what they point to.
+- **Permissions of the files**, in words (normal, private, read-only, locked) or one by one, for one item or for
+  everything in a folder. The panel refuses those that would let the web server write or another site read, says which
+  items are more open than that, and closes them with a button. A file that is replaced keeps the permissions it had.
+  Every night the panel looks at them all by itself and closes what is too open; what you closed further stays closed.
 - **Site backups**. The site's user archives its folders and root adds only `ssl/`; links are stored as links. The
   archives, like the SQL dumps and the SQL files to import, are readable by root only.
 - **Cron**: the site's jobs, with a log of each run. Root's crontab, and that of any other account with uid 0 (such
@@ -110,7 +118,7 @@ it. It is **careful**:
 - **PHP**: the PHP-FPM configuration, as text. PHP-FPM's master runs as root, so the lines that would make it load or
   open something are refused, with their line number: an extension with a path or not installed, `extension_dir`, a
   preload, `include`, logs outside `/var/log`, a pool user other than `www`.
-- **PHP versions, each in a jail of its own** (`PHP-JAILS.md`): on FreeBSD two PHP versions cannot be
+- **PHP versions, each in a jail of its own** ([PHP-JAILS.md](docs/design/PHP-JAILS.md)): on FreeBSD two PHP versions cannot be
   installed side by side, so each version the sites may choose gets a thick jail, a whole FreeBSD with that PHP inside,
   in a ZFS dataset of its own. The PHP page installs and removes them: FreeBSD's base from the release, checked
   against its `MANIFEST`, patched to the host's level, the version's packages with the extensions the host's PHP has,
@@ -197,18 +205,19 @@ it. It is **careful**:
 </tr>
 <tr>
 <td><img src="docs/screenshots/en/site.png" alt="A site's page: its PHP version, how PHP shows its errors, and the caching of static files"><br><sub>A site's page: its PHP version, how PHP shows errors, the caching of static files.</sub></td>
+<td><img src="docs/screenshots/en/files.png" alt="File manager: the folders of a site as a tree, its files in a table with who can open each one, and what can be done with those chosen"><br><sub>Files: the folders as a tree, who can open each file, and what to do with those chosen.</sub></td>
+</tr>
+<tr>
 <td><img src="docs/screenshots/en/php.png" alt="PHP page: each version in a jail of its own, with the sites it serves"><br><sub>PHP: each version in a jail of its own, and the sites it serves.</sub></td>
-</tr>
-<tr>
 <td><img src="docs/screenshots/en/databases.png" alt="Databases page: MySQL databases and users"><br><sub>Databases: MySQL databases and users.</sub></td>
+</tr>
+<tr>
 <td><img src="docs/screenshots/en/updates.png" alt="Updates page: Update the server, FreeBSD, the packages and the PHP jails"><br><sub>Updates: the whole server in one job, with protection and a way back.</sub></td>
+<td><img src="docs/screenshots/en/server.png" alt="Server page: the check of the installation, the scheduled reboot, the limits of each site, the login guard (fail2ban) and the panel autostart"><br><sub>Server: the check of the installation, the scheduled reboot, each site's limits, fail2ban and the panel autostart.</sub></td>
 </tr>
 <tr>
-<td><img src="docs/screenshots/en/server.png" alt="Server page: the scheduled reboot, the limits of each site, the login guard (fail2ban) and the panel autostart"><br><sub>Server: the scheduled reboot, each site's limits, fail2ban and the panel autostart.</sub></td>
 <td><img src="docs/screenshots/en/home-dark.png" alt="The dashboard in the dark theme"><br><sub>Dark theme.</sub></td>
-</tr>
-<tr>
-<td align="center" colspan="2"><img src="docs/screenshots/en/mobile-home.png" alt="The dashboard on a phone" width="260"><br><sub>On a phone.</sub></td>
+<td align="center"><img src="docs/screenshots/en/mobile-home.png" alt="The dashboard on a phone" width="260"><br><sub>On a phone.</sub></td>
 </tr>
 </table>
 
@@ -414,18 +423,93 @@ documentation (`203.0.113.0/24`, `2001:db8::/32`).</sub>
 
 ---
 
+## What it changes on your server, and how to remove it
+
+### What it changes
+
+The panel uses FreeBSD's own packages and writes their configuration. This is everything it touches, and when. On a
+server that already does something else, read it before installing.
+
+| When | What changes |
+|---|---|
+| **The terminal menu or the panel starts**, from the first time | the firewall `pf`, only when the server has no `/etc/pf.conf`: SSH stays open as it was, then 443, the panel's port and what the network itself needs. A `pf.conf` of yours is never touched. A few lines in `/etc/sysctl.conf`: no user sees another's processes or makes a hard link to another's file. `/var/cron/allow`, who may use crontab: root, the people and the sites' users. `/boot/loader.conf.d/daemoxcp-web.conf`: the accounting of resources, for the limits of each site, from the next restart. Two users without a password or a shell, `daemoxcp_web` and `daemoxcp_work`. The update program `/usr/local/sbin/daemoxcp-web-update` and the folder `/var/db/daemoxcp-web/` |
+| **Menu, 1)** | the time zone, the clock's synchronisation, the DNS resolvers (`/etc/resolv.conf`, `/etc/dhclient.conf`) |
+| **Menu, 3)** | the packages nginx, sqlite3, python3, zip, fail2ban and dotnet-host (the small launcher for a site's .NET program). `nginx.conf` is written again: of one changed by hand a copy stays beside it. PHP goes into a jail of its own, in a ZFS dataset, with its `/etc/jail.conf.d/daemoxcp_php84.conf` |
+| **Menu, 4)** | the packages mysql84-server, mysql84-client and pv, `my.cnf` and MySQL's own certificates in `/home/panel/configurations_files/mysql/`. The databases of a MySQL already there are set aside, never deleted |
+| **Menu, 5)** | the package kafka with its configuration, the Debezium connector, and the server's name in `/etc/hosts` if it is not there |
+| ***Panel autostart*** | the service `/usr/local/etc/rc.d/daemoxcp_web` |
+| **Each site** | a user without a password or a shell, its folder in `/home/panel/`, its nginx file, its PHP pool in the jail, its logs' rotation, its limits of processes and processor in `/etc/rctl.conf`; its crontab, if you give it one |
+| **A Let's Encrypt certificate** | the package acme.sh, run by its own user `acme` |
+
+In `/etc/rc.conf` it adds only the lines that start these services with the server, and Kafka's memory.
+
+**It never touches** SSH (its port, its keys, who gets in), the other users and their folders, a `pf.conf` that is not
+its own, and the packages and services that are not in this table.
+
+### Removing the panel, keeping the sites
+
+The sites do not run inside the panel: nginx, PHP's jails and MySQL go on without it, also after a restart. What stops
+is what the panel did: it no longer renews the Let's Encrypt certificates, makes the backups or sends the reports. A
+certificate of Cloudflare's (*Origin*) lasts years and does not need it.
+
+As root:
+
+```bash
+cp -p /home/panel/config/panel-secrets.properties /root/   # it holds MySQL's root password (mysql_root_password)
+service daemoxcp_web stop
+service fail2ban stop
+sysrc -x daemoxcp_web_enable fail2ban_enable
+rm /usr/local/etc/rc.d/daemoxcp_web /usr/local/sbin/daemoxcp-web-update
+pw userdel daemoxcp_web
+pw userdel daemoxcp_work
+mkdir -p /etc/pf-tables
+grep -o '"/var/db/daemoxcp-web/[^"]*"' /etc/pf.conf | tr -d '"' | xargs -I % cp -p % /etc/pf-tables/
+sed -i '' 's#/var/db/daemoxcp-web/#/etc/pf-tables/#' /etc/pf.conf
+pfctl -nf /etc/pf.conf && rm -r /var/db/daemoxcp-web
+cd /home/panel && rm -r daemoxcp-web.jar config database work work-config install_scripts
+```
+
+- fail2ban is stopped because its only rule is about the panel's sign-in. If you gave it others, take only the section
+  `[daemoxcp-web-auth]` out of `/usr/local/etc/fail2ban/jail.local` and leave it running.
+- `/etc/pf.conf` stays, and goes on protecting the server: it is yours from now on. The lines with `pf-tables` move the
+  lists of addresses it reads: without them `pf` would start with no rules after a restart. If `pfctl -nf` writes an
+  error the folder is not deleted: put it right first. The panel's port (`2096`) can come out of the last lines of
+  `/etc/pf.conf`; then `service pf reload`.
+- `/home/panel/<site>/` and `/home/panel/configurations_files/` stay: they are the sites and their configuration.
+
+To take everything away, sites and databases included, save what you need and start again from a new server: it is quicker
+and surer than undoing one thing at a time.
+
+---
+
 ## Installation
 
-The examples use `panel.example.com` and `203.0.113.10`: put your own name and address in their place.
+The examples use `web1.example.net` and `203.0.113.10`: put your own name and address in their place.
 
 ### Before you start: the panel's name, Cloudflare and your provider's firewall
 
-The panel is meant to be reached only through Cloudflare, and best only from your own addresses.
+The panel is meant to be reached only through Cloudflare, and best only from your own addresses. Keep a domain only for
+your panels, apart from the ones of your sites and of your mail:
 
-1. **A name for the panel**, in a domain on Cloudflare. Best: a domain kept only for the panels of your servers, for
-   example `web1.example.net` in a domain `example.net`, each server with its own name and address. At least, a name
-   that only the panel uses, never a site. At Cloudflare, an **A** record for that name with the server's IPv4,
-   **Proxied** (orange cloud): Cloudflare proxies HTTPS on 2096, the panel's port.
+| Domain (example) | What it is for | At Cloudflare | Who can open it |
+|---|---|---|---|
+| `example.net` | **only the panels**: `web1.example.net` for this server, and `mail1.example.net` if you also run [DaemoxCP Mail](https://github.com/DaemoxCP/DaemoxCP-mail) on another one | **Proxied** (orange cloud) | **only your addresses** |
+| `example.org`, and all the others | the sites | **Proxied** (orange cloud) | everyone |
+
+**Why a domain only for the panels.** One rule at Cloudflare then closes the whole domain to everyone but you, with no
+exception to get right: a site or a webmail added later can never be closed by mistake, and a panel can never be left
+open by mistake. The domain needs nothing else: no site, no mail. One is enough for all your servers.
+
+```
+you, from an address in your list ──► Cloudflare ──► your provider's firewall ──► the panel (2096)
+anyone else, by the panel's name  ──► Cloudflare: blocked, not even the sign-in page
+anyone, by the server's address   ──► your provider's firewall: no answer
+```
+
+1. **The panel's name.** In the panels' domain, on Cloudflare, an **A** record for `web1` with the server's IPv4 (an
+   **AAAA** record with its IPv6, on a server with IPv6 only), **Proxied** (orange cloud): Cloudflare proxies HTTPS on
+   2096, the panel's port. Each server has its own name. If you have no domain to keep for the panels, use at least a
+   name that only the panel uses, never a site's: step 4 says how the rule changes.
 2. **SSL/TLS encryption mode: Full (strict)**, and an **origin certificate** for the panel's name (*SSL/TLS* ›
    *Origin Server* › *Create Certificate*). Cloudflare shows the certificate and its key once: save them, step 2
    puts them on the server.
@@ -444,10 +528,24 @@ The panel is meant to be reached only through Cloudflare, and best only from you
 4. **Only your addresses reach the panel (recommended).** The panel asks for a passkey at every sign-in, but nobody
    else needs to see even its sign-in page. A custom rule at Cloudflare blocks every request to the panel that does
    not come from your addresses, before it reaches the server. The Free plan allows it: 5 custom rules and one list.
+
+   Once the panel runs, *Settings* › *Who can open this panel* writes this rule for you: it knows the address you are
+   at, you add the others, you copy the rule and paste it at Cloudflare. "Check from outside" in the same box says what
+   everyone else gets. By hand, or before the panel is installed:
+
    1. **The list of your addresses.** In the account, *Configurations* › *Lists* › *Create new list* (the *Manage
       lists* link next to a rule's value leads there too): content type **IP**, a name such as `panel_admins` (only
       lowercase letters, digits and `_`), and your addresses: your IPv4 and, if you have one, your IPv6 network as a
       `/64`, because a home IPv6 address usually changes inside its `/64`.
+
+      The Free plan gives one list for the whole account. If Cloudflare says that you reached the limit of your lists
+      and the one you have is not a list of your own addresses, you need no list: write the addresses in the rule
+      itself, separated by a space (the rule of point 2, with *Edit expression*):
+
+      ```
+      (not ip.src in {198.51.100.7 2001:db8:1:2::/64})
+      ```
+
    2. **The rule.** In the panel's zone, *Security rules* › *Create rule* › *Custom rules*: field **IP Source
       Address**, operator **is not in list**, value `panel_admins`, action **Block**. The expression it makes:
 
@@ -459,15 +557,30 @@ The panel is meant to be reached only through Cloudflare, and best only from you
       sites, limit it to the panel's name (*Edit expression*), so that the sites stay open to everyone:
 
       ```
-      (http.host eq "panel.example.com" and not ip.src in $panel_admins)
+      (http.host in {"panel.example.com" "panel.example.com:2096"} and not ip.src in $panel_admins)
       ```
 
-   3. **Check it.** From your address the panel opens; from another one, a phone on mobile data for example,
-      Cloudflare shows its block page.
+   3. **Check it, once the panel runs.** From your address the panel opens; from another one, a phone on mobile data
+      for example, Cloudflare shows its block page. By the server's address nobody gets an answer, you included:
 
-   When your address changes, add the new one to the list from Cloudflare's dashboard, which you reach from
-   anywhere: until then the panel stays closed to everyone else, you included. The rule holds only together with the
-   firewall rule above, where 2096 accepts only Cloudflare's addresses.
+      ```bash
+      curl -sk -m 8 -o /dev/null https://203.0.113.10:2096/ && echo "OPEN: look at your provider's firewall" || echo "closed, as it should be"
+      ```
+
+   If something is not as it should be:
+
+   | What you see | Why, and what to do |
+   |---|---|
+   | Cloudflare's block page, from your own address | The page shows the address you come from: it is not in the list. Often it is the IPv6 one, because a browser uses IPv6 when it can: add its `/64` |
+   | It worked, and now you are blocked | Your address changed: add the new one to the list from Cloudflare's dashboard, which you reach from anywhere |
+   | You do not know which of these it is | *Settings* › *Who can open this panel* › *Check from outside* says it, and what to do |
+   | The panel opens from the phone too | The rule is in another domain, or not deployed, or the panel's record is **DNS only**: make it **Proxied** |
+   | Error 521 or 522 | Cloudflare does not reach the server: the panel is not running, or your provider's firewall does not let Cloudflare's addresses in on 2096 |
+   | "Misdirected request: this server does not answer to this name" | The panel answers only to its own name. Give it the name you opened in step 2 of the menu, or correct the DNS record: it leads to another server |
+   | Error 525 or 526 | The certificate you gave the panel (step 2 of the menu) is not for the panel's name, or has ended: make an origin certificate for `web1.example.net` |
+   | The panel answers by the server's address | Your provider's firewall lets everyone in on 2096: only Cloudflare's addresses must |
+
+   The rule holds only together with the firewall rule above, where 2096 accepts only Cloudflare's addresses.
 
 ### 1. The base system and Java
 
@@ -556,7 +669,7 @@ install -d -m 755 /home/panel
 scp target/daemoxcp-web.jar root@203.0.113.10:/home/panel/
 ```
 
-The panel's TLS certificate (for example a Cloudflare origin certificate for `panel.example.com`): copy the
+The panel's TLS certificate (for example a Cloudflare origin certificate for `web1.example.net`): copy the
 certificate and its key into a folder only root can read. Option 2 of the menu reads them from there, or you paste
 them; without one, the panel makes a self-signed certificate at start and the browser warns.
 
@@ -574,8 +687,8 @@ chmod 600 /root/certs/*
 
 ### 3. The terminal menu
 
-Open it in a terminal of at least 160 × 70 characters (from your computer: `ssh -t root@203.0.113.10`): the
-panel's data form in option 2 is that tall.
+Open it from your computer (`ssh -t root@203.0.113.10`). An ordinary window of 80 × 24 characters is enough; only the
+whole form of option 2, *Everything on one page*, wants 110 × 36.
 
 ```bash
 cd /home/panel && java -jar daemoxcp-web.jar
@@ -590,27 +703,64 @@ cd /home/panel && java -jar daemoxcp-web.jar
   6) Change the MySQL root password
   7) Emergency access code
   8) Start the panel web server
+  9) Check the installation
 ```
 
-<img src="docs/screenshots/en/terminal-menu.png" width="640" alt="The terminal menu: options 1 to 8, from the time zone to starting the panel's web server, and Exit">
+<img src="docs/screenshots/en/terminal-menu.png" width="640" alt="The terminal menu: options 1 to 9, from the time zone to the check of the installation, and Exit">
 
 The menu speaks the terminal's language (`LANG=it_IT.UTF-8` is Italian), or the one you give with `--lang en` or
 `--lang it`; otherwise the language the administrators chose in the panel, otherwise English. Every question has
 Cancel or No first: Enter says no.
 
+**Follow the line at the top**: it always says the next step still to do, in the order below. And before an installation
+starts, the menu looks at what would stop it halfway (no network, a full disk, no ZFS, the wrong FreeBSD): then it says
+so, with what to do, and touches nothing.
+
 1. **1)** — the time zone (it proposes the current one: confirm it or write another, like `Europe/London` or `UTC`),
    the clock (NTP) and the system's DNS resolver (Cloudflare).
-2. **2)** — the panel's name (`panel.example.com`), port (`2096`) and TLS certificate: the paths
-   `/root/certs/panel-cert.pem` and `/root/certs/panel-key.pem`, checked before saving.
+2. **2)** — *One question at a time*: the panel's name (`web1.example.net`), its certificate, the key, and you. Each
+   answer is checked before the next question. The name is looked up in the DNS: if it is not there, or is not
+   *Proxied*, it says which record to make, with this server's address, and tries again when you are ready. For the
+   certificate and the key, paste what Cloudflare shows, or write the paths `/root/certs/panel-cert.pem` and
+   `/root/certs/panel-key.pem`: a certificate for another name, or a key that is not its own, is refused there and then.
+   *Everything on one page* has the port (`2096`) too.
 3. **3)** — nginx, and PHP 8.4 in a jail of its own: FreeBSD's base and PHP's packages are downloaded, a few minutes;
    no PHP is installed on the server itself. Then **4)** — MySQL 8.4 (8.0 servers move to 8.4 from the *Updates* page).
 4. **5)** — only if you need Kafka and Debezium.
 5. **7)** — the first administrator, and a **12-digit code** valid for 15 minutes.
 6. **8)** — start the panel in this terminal (ENTER stops it).
 
+**If something does not work, now or later: 9), Check the installation.** It goes through everything from the beginning,
+changes nothing, and for each thing that is not as it should be says why and what to do. It asks for the panel by its
+name, through Cloudflare, as a stranger would: so it also tells you whether other people see your sign-in page. The same
+without the menu, with the panel running or not:
+
+```bash
+cd /home/panel && java -jar daemoxcp-web.jar --check
+```
+
+```
+ [OK  ] System: FreeBSD 15.1-RELEASE-p2 (aarch64).
+ [OK  ] The panel's name: web1.example.net
+ [LOOK] The panel's certificate: It is the one the panel made by itself: the
+        browser warns, and Cloudflare in Full (strict) mode refuses it (error
+        526).
+        -> On Cloudflare, SSL/TLS, Origin Server, Create Certificate for
+           web1.example.net; then terminal menu, option 2.
+ [OK  ] The panel on this server: It answers on port 2096.
+ [FIX ] What a stranger sees: Cloudflare refuses the panel's certificate (error
+        526): it is not for web1.example.net, it has expired, or it is the one
+        the panel made by itself.
+```
+
+An installation that stopped halfway (the connection dropped, the server restarted) is started again from the same
+option: nginx's and PHP's, **3)**, keeps the sites; MySQL's, **4)**, starts from an empty MySQL. On a server that already has
+databases it says so before starting, and deletes nothing: they are set aside whole, with their users, settings and
+certificates, and `java -jar daemoxcp-web.jar --mysql-back` lists them and puts them back.
+
 ### 4. The first sign-in
 
-1. Open `https://panel.example.com:2096`, choose **Code from the server console** and type the code.
+1. Open `https://web1.example.net:2096`, choose **Code from the server console** and type the code.
 2. In **Account** register a passkey (better two, on two devices) and the sign-in email.
 3. On the **Server** page, card **Panel autostart**: **Install** shows what it writes, **Install and enable** writes
    `/usr/local/etc/rc.d/daemoxcp_web` (it asks you to confirm who you are first). Then stop the panel in the terminal
@@ -877,7 +1027,9 @@ failing. The second start writes nothing.
 | `java -jar daemoxcp-web.jar` | the terminal menu |
 | `java -jar daemoxcp-web.jar --web` | only the web server, no menu (what the service runs) |
 | `java -jar daemoxcp-web.jar --access-code` | a one-time 12-digit sign-in code |
+| `java -jar daemoxcp-web.jar --check` | the whole installation looked at, with what to do about what is wrong (as root; it changes nothing) |
 | `java -jar daemoxcp-web.jar --panel-port everyone\|cloudflare` | the panel's port open to every address, or only to Cloudflare's when its name goes through Cloudflare (as root; pf is written again at once) |
+| `java -jar daemoxcp-web.jar --mysql-back [name]` | the MySQL set aside by the menu's option 4, with their databases; with a name, that one put back in its place (as root) |
 | `java -jar daemoxcp-web.jar --ip-family both\|ipv4\|ipv6` | the family the sites and the panel accept (as root; pf is written again at once, SSH is never part of it) |
 | `service daemoxcp_web start\|stop\|restart\|status` | the panel as a service |
 
@@ -894,6 +1046,7 @@ prints its log line, in English, with the copy of the previous `pf.conf`.
 
 | What happened | What to do |
 |---|---|
+| **You do not know what is wrong** | `cd /home/panel && java -jar daemoxcp-web.jar --check` looks at everything, from the server to what a stranger sees through Cloudflare, and says what to do |
 | **The panel does not open, and its name goes through Cloudflare**: the name changed, Cloudflare's proxy was turned off, or Cloudflare is down, so pf, which lets the panel's port in only from Cloudflare, keeps you out | `cd /home/panel && java -jar daemoxcp-web.jar --panel-port everyone` lets every address in at once. Set things right from the panel, then turn it on again: `java -jar daemoxcp-web.jar --panel-port cloudflare` (or the switch on the *Settings* page) |
 | **The panel stopped answering after a change of family** (*Settings* › *Server addresses*): it now accepts only the family you are not on, or Cloudflare reaches it over the closed one | `cd /home/panel && java -jar daemoxcp-web.jar --ip-family both` lets both families in again at once |
 | **Cloudflare shows its block page**: your address changed and is no longer in your list at Cloudflare | not on the server: add the new address to the list in Cloudflare's dashboard (*Configurations* › *Lists*), which you reach from anywhere |
@@ -901,6 +1054,7 @@ prints its log line, in English, with the copy of the previous `pf.conf`.
 | **You cannot sign in**: the passkey is lost, the email code does not arrive | `cd /home/panel && java -jar daemoxcp-web.jar --access-code` (or `--access-code <name>` for a given administrator): a one-time code for the sign-in page, *Code from the server console*. The same command gives the code when a dangerous action asks to confirm who you are |
 | **The panel does not answer at all** | `service daemoxcp_web status`, then `service daemoxcp_web restart`. What it did is in its log: `tail -n 50 /var/db/daemoxcp-web/panel.log`; the web part's is `/var/db/daemoxcp-web/panel-web.log` |
 | **The panel should run as one process again**, as before the separation (to rule it out while looking for a fault) | `sysrc daemoxcp_web_opts="-Ddaemoxcp.web.separation=off"`, then `service daemoxcp_web restart`. Back to two processes: `sysrc -x daemoxcp_web_opts` and restart. When the separation cannot start (a `daemoxcp_web` user that is not the panel's, a port below 1024), the panel does not start rather than serve its port as root: its log says why, and the terminal menu works as always |
+| **You installed MySQL again and the databases are gone** | they are not: the menu's option 4 set them aside. `cd /home/panel && java -jar daemoxcp-web.jar --mysql-back` says which ones there are and what to write to put them back, with their users, settings and certificates |
 | **An upgrade of the panel went wrong** | `sh /root/panel-upgrade/daemoxcp-web-update.sh rollback --full`, then `shutdown -r now` (the panel only, with no restart: `rollback`): see [tools/upgrade/README.md](tools/upgrade/README.md) |
 | **pf seems to block something it should not** | `pfctl -sr` shows the rules in use; the panel keeps a copy of every `/etc/pf.conf` it replaced in `/var/db/daemoxcp-web/config-backups/`. `pfctl -d` turns pf off for the moment and `pfctl -e` on again: turn it on yourself, because the panel keeps a pf that someone turned off as it is |
 | **You need the terminal menu** (change the panel's name, port or certificate) | `service daemoxcp_web stop`, then `cd /home/panel && java -jar daemoxcp-web.jar`; when you are done, `service daemoxcp_web start` |
@@ -919,7 +1073,7 @@ prints its log line, in English, with the copy of the previous `pf.conf`.
 | `/home/panel/websites_backups/` | the site backups; root only (0700, files 0600) |
 | `/home/panel/sql_exports/`, `sql_imports/` | the SQL dumps and the SQL files to import; the work part's only (0700, files 0600). A file copied in as root is given to it at the next start, or when it is imported |
 | `/home/panel/work/`, `work-config/` | the work part's data (its database `work.db`), only its own (0700); its secrets file, written by root |
-| `/var/db/daemoxcp-web/` | the panel's state and its log, `panel.log`; the web part's log, `panel-web.log`; the work part's, `panel-work.log` (each, past 10 MB, copied to `.1` and emptied) |
+| `/var/db/daemoxcp-web/` | the panel's state and its log, `panel.log`; the web part's log, `panel-web.log`; the work part's, `panel-work.log` (each, past 10 MB, copied to `.1` and emptied); the terminal menu's, `menu.log` |
 | `/var/run/daemoxcp-web/` | the socket between the root and the web part, and the web part's pids |
 | `/var/run/daemoxcp-web-work/` | the work part's socket and pids |
 | `/var/run/daemoxcp-web-ops/` | the socket of the root operations the work part may ask for |
@@ -955,6 +1109,7 @@ I accept donations, through these links:
 
 - [Buy me a coffee](https://buymeacoffee.com/pietrogdamico)
 - [PayPal](https://www.paypal.com/paypalme/pietrogdamico28)
+- [Patreon](https://www.patreon.com/cw/pietrogdamico)
 
 **Bugs and requests** go in this repository's [Issues](../../issues).
 

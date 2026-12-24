@@ -43,7 +43,7 @@ public class SentenceCaseTest {
 
     /** Names of the software the panel drives and English day names: written with a capital in every language. */
     static final Set<String> NAMES = Set.of("Kafka", "Web", "Connect", "Cloudflare", "Debezium", "Encrypt", "Let's",
-            "Apache", "Python", "Nginx", "Passkey", "Connector", "Topic", "Admin", "Col", "Monday", "Friday");
+            "Apache", "Python", "Java", "Nginx", "Passkey", "Connector", "Topic", "Admin", "Col", "Monday", "Friday");
 
     static final Pattern NOT_SHORT = Pattern.compile("[.!?;\\n]|:\\s");
     static final Pattern OPENS = Pattern.compile("^[(«\"'“]+");

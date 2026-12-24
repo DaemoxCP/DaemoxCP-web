@@ -2,20 +2,20 @@
 <html lang="{{lang}}">
 <head>
 {{HEAD:kafka}}
-    <title>{{t:kafka.title}}</title>
+    <title>{{t:nav.kafka}} - {{t:brand.name}}</title>
     <meta name="csrf-token" content="{{CSRF_TOKEN}}">
 </head>
 <body>
 {{LAYOUT:kafka}}
 <main id="main" tabindex="-1" class="content container mt-4">
     <div class="content-container">
-        <div class="kafka-banner">
-            <h1 class="h2"><i class="fas fa-broadcast-tower me-2" aria-hidden="true"></i>Apache Kafka® (KRaft) + Debezium</h1>
-            <p class="mb-0">{{t:kafka.subtitle}}</p>
+        <div class="page-head">
+            {{TITLE}}
         </div>
+        <p class="page-lead">{{t:kafka.subtitle}}</p>
 
         <div class="card mb-4">
-            <div class="card-header bg-dark text-white"><h2 class="card-heading"><i class="fas fa-cogs me-2" aria-hidden="true"></i>{{t:kafka.config}}</h2></div>
+            <div class="card-header"><h2 class="card-heading"><i class="fas fa-cogs me-2" aria-hidden="true"></i>{{t:kafka.config}}</h2></div>
             <div class="card-body">
                 <div class="row">
                     <div class="col-md-4"><strong>Controller KRaft:</strong> <span class="port-info">localhost:9093</span></div>
@@ -25,10 +25,10 @@
             </div>
         </div>
 
-        <h2 class="h3"><i class="fas fa-server me-2" aria-hidden="true"></i>{{t:home.services}}</h2>
+        <h2 class="section-title"><i class="fas fa-server me-2" aria-hidden="true"></i>{{t:home.services}}</h2>
         <div class="row mb-4">
             <div class="col-md-4 mb-3">
-                <div class="card service-card h-100">
+                <div class="card stat-card h-100">
                     <div class="card-body">
                         <h3 class="h5 card-title"><i class="fas fa-project-diagram me-2" aria-hidden="true"></i>Controller KRaft</h3>
                         <p>{{t:mysqlConf.statusLabel}} <span id="controller-status" class="badge bg-secondary">-</span></p>
@@ -37,7 +37,7 @@
                 </div>
             </div>
             <div class="col-md-4 mb-3">
-                <div class="card service-card h-100">
+                <div class="card stat-card h-100">
                     <div class="card-body">
                         <h3 class="h5 card-title"><i class="fas fa-broadcast-tower me-2" aria-hidden="true"></i>Kafka</h3>
                         <p>{{t:mysqlConf.statusLabel}} <span id="kafka-status" class="badge bg-secondary">-</span></p>
@@ -46,7 +46,7 @@
                 </div>
             </div>
             <div class="col-md-4 mb-3">
-                <div class="card service-card h-100">
+                <div class="card stat-card h-100">
                     <div class="card-body">
                         <h3 class="h5 card-title"><i class="fas fa-plug me-2" aria-hidden="true"></i>Debezium</h3>
                         <p>{{t:mysqlConf.statusLabel}} <span id="connect-status" class="badge bg-secondary">-</span></p>
@@ -57,21 +57,21 @@
         </div>
 
         <div class="card mb-4">
-            <div class="card-header bg-dark text-white"><h2 class="card-heading"><i class="fas fa-bolt me-2" aria-hidden="true"></i>{{t:kafka.quickActions}}</h2></div>
+            <div class="card-header"><h2 class="card-heading"><i class="fas fa-bolt me-2" aria-hidden="true"></i>{{t:kafka.quickActions}}</h2></div>
             <div class="card-body">
                 <button class="btn btn-success me-2" data-action="startAll"><i class="fas fa-play-circle me-1" aria-hidden="true"></i>{{t:kafka.startAll}}</button>
                 <button class="btn btn-danger me-2" data-action="stopAll"><i class="fas fa-stop-circle me-1" aria-hidden="true"></i>{{t:kafka.stopAll}}</button>
-                <button class="btn btn-primary me-2" data-action="refreshStatus"><i class="fas fa-sync-alt me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
-                <button class="btn btn-warning me-2" data-action="showDiagnostics"><i class="fas fa-file-medical-alt me-1" aria-hidden="true"></i>{{t:kafka.diagnostics}}</button>
+                <button class="btn btn-outline-secondary me-2" data-action="refreshStatus"><i class="fas fa-sync-alt me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
+                <button class="btn btn-outline-primary me-2" data-action="showDiagnostics"><i class="fas fa-file-medical-alt me-1" aria-hidden="true"></i>{{t:kafka.diagnostics}}</button>
                 <button class="btn btn-outline-secondary" data-action="clearLogs"><i class="fas fa-trash me-1" aria-hidden="true"></i>{{t:kafka.clearLogs}}</button>
             </div>
         </div>
 
-        <div class="card mb-4 border-info">
-            <div class="card-header bg-info text-dark d-flex justify-content-between align-items-center">
+        <div class="card mb-4">
+            <div class="card-header d-flex justify-content-between align-items-center">
                 <h2 class="card-heading"><i class="fas fa-heartbeat me-2" aria-hidden="true"></i>{{t:kafka.health.title}}</h2>
                 <div>
-                    <button class="btn btn-sm btn-dark me-1" data-action="runHealthCheck"><i class="fas fa-stethoscope me-1" aria-hidden="true"></i>{{t:kafka.health.run}}</button>
+                    <button class="btn btn-sm btn-outline-secondary me-1" data-action="runHealthCheck"><i class="fas fa-stethoscope me-1" aria-hidden="true"></i>{{t:kafka.health.run}}</button>
                     <button class="btn btn-sm btn-warning" data-action="runRepair"><i class="fas fa-wrench me-1" aria-hidden="true"></i>{{t:kafka.health.repair}}</button>
                 </div>
             </div>
@@ -83,8 +83,8 @@
             </div>
         </div>
 
-        <div class="card mb-4 border-warning">
-            <div class="card-header bg-warning text-dark">
+        <div class="card mb-4">
+            <div class="card-header">
                 <h2 class="card-heading"><i class="fas fa-route me-2" aria-hidden="true"></i>{{t:kafka.mig.title}}</h2>
             </div>
             <div class="card-body">
@@ -177,15 +177,15 @@
         </div>
 
         <div class="card mb-4">
-            <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
+            <div class="card-header d-flex justify-content-between align-items-center">
                 <h2 class="card-heading"><i class="fas fa-chart-line me-2" aria-hidden="true"></i>{{t:kafka.snap.title}}</h2>
                 <div>
                     <div class="form-check form-switch d-inline-block me-2 align-middle">
                         <input class="form-check-input" type="checkbox" id="snapAuto" data-on-change="snapToggleAuto">
-                        <label class="form-check-label small text-white" for="snapAuto">{{t:kafka.snap.auto}}</label>
+                        <label class="form-check-label small" for="snapAuto">{{t:kafka.snap.auto}}</label>
                     </div>
                     <button class="btn btn-sm btn-outline-warning me-1" data-action="orphanScan" title="{{t:kafka.snap.orphansTitle}}"><i class="fas fa-broom me-1" aria-hidden="true"></i>{{t:kafka.snap.orphans}}</button>
-                    <button class="btn btn-sm btn-outline-light" data-action="snapProgress"><i class="fas fa-sync-alt me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
+                    <button class="btn btn-sm btn-outline-secondary" data-action="snapProgress"><i class="fas fa-sync-alt me-1" aria-hidden="true"></i>{{t:common.refresh}}</button>
                 </div>
             </div>
             <div class="card-body">
@@ -200,11 +200,11 @@
         <div class="row mb-4">
             <div class="col-md-6 mb-3">
                 <div class="card h-100">
-                    <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
+                    <div class="card-header d-flex justify-content-between align-items-center">
                         <h2 class="card-heading"><i class="fas fa-list me-2" aria-hidden="true"></i>Kafka Topics</h2>
                         <div>
-                            <button class="btn btn-sm btn-outline-light me-1" data-bs-toggle="modal" data-bs-target="#topicInfoModal" title="{{t:kafka.topics.whatTitle}}" aria-label="{{t:kafka.topics.whatTitle}}"><i class="fas fa-question-circle" aria-hidden="true"></i></button>
-                            <button class="btn btn-sm btn-outline-light" data-action="loadTopics" title="{{t:common.refresh}}" aria-label="{{t:common.refresh}}"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
+                            <button class="btn btn-sm btn-outline-secondary me-1" data-bs-toggle="modal" data-bs-target="#topicInfoModal" title="{{t:kafka.topics.whatTitle}}" aria-label="{{t:kafka.topics.whatTitle}}"><i class="fas fa-question-circle" aria-hidden="true"></i></button>
+                            <button class="btn btn-sm btn-outline-secondary" data-action="loadTopics" title="{{t:common.refresh}}" aria-label="{{t:common.refresh}}"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
                         </div>
                     </div>
                     <div class="card-body">
@@ -223,9 +223,9 @@
             </div>
             <div class="col-md-6 mb-3">
                 <div class="card h-100">
-                    <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
+                    <div class="card-header d-flex justify-content-between align-items-center">
                         <h2 class="card-heading"><i class="fas fa-plug me-2" aria-hidden="true"></i>Debezium Connectors</h2>
-                        <button class="btn btn-sm btn-outline-light" data-action="loadConnectors" title="{{t:common.refresh}}" aria-label="{{t:common.refresh}}"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
+                        <button class="btn btn-sm btn-outline-secondary" data-action="loadConnectors" title="{{t:common.refresh}}" aria-label="{{t:common.refresh}}"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
                     </div>
                     <div class="card-body">
                         <div id="connectors-list"><p class="text-muted">{{t:common.loading}}</p></div>
@@ -255,14 +255,14 @@
         <div class="row mb-4">
             <div class="col-12">
                 <div class="card">
-                    <div class="card-header bg-info text-white d-flex justify-content-between align-items-center">
+                    <div class="card-header d-flex justify-content-between align-items-center">
                         <h2 class="card-heading"><i class="fas fa-bookmark me-2" aria-hidden="true"></i>{{t:kafka.preset.title}}</h2>
                         <div class="d-flex gap-2">
-                            <button class="btn btn-sm btn-light" data-action="openPresetModal" title="{{t:kafka.preset.newTitle}}"><i class="fas fa-plus me-1" aria-hidden="true"></i>{{t:kafka.preset.new}}</button>
-                            <button class="btn btn-sm btn-outline-light" data-action="exportPresets" title="{{t:kafka.preset.exportTitle}}"><i class="fas fa-download me-1" aria-hidden="true"></i>{{t:kafka.preset.export}}</button>
-                            <button class="btn btn-sm btn-outline-light" data-action="triggerImportPresets" title="{{t:kafka.preset.importTitle}}"><i class="fas fa-upload me-1" aria-hidden="true"></i>{{t:kafka.preset.import}}</button>
+                            <button class="btn btn-sm btn-outline-secondary" data-action="openPresetModal" title="{{t:kafka.preset.newTitle}}"><i class="fas fa-plus me-1" aria-hidden="true"></i>{{t:kafka.preset.new}}</button>
+                            <button class="btn btn-sm btn-outline-secondary" data-action="exportPresets" title="{{t:kafka.preset.exportTitle}}"><i class="fas fa-download me-1" aria-hidden="true"></i>{{t:kafka.preset.export}}</button>
+                            <button class="btn btn-sm btn-outline-secondary" data-action="triggerImportPresets" title="{{t:kafka.preset.importTitle}}"><i class="fas fa-upload me-1" aria-hidden="true"></i>{{t:kafka.preset.import}}</button>
                             <input type="file" id="presetImportFile" accept="application/json,.json" hidden data-on-change="handlePresetImport" aria-label="{{t:kafka.preset.importTitle}}">
-                            <button class="btn btn-sm btn-outline-light" data-action="loadPresets" title="{{t:common.refresh}}" aria-label="{{t:common.refresh}}"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
+                            <button class="btn btn-sm btn-outline-secondary" data-action="loadPresets" title="{{t:common.refresh}}" aria-label="{{t:common.refresh}}"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
                         </div>
                     </div>
                     <div class="card-body">
@@ -280,9 +280,9 @@
         <div class="row mb-4">
             <div class="col-12">
                 <div class="card">
-                    <div class="card-header bg-secondary text-white d-flex justify-content-between align-items-center">
+                    <div class="card-header d-flex justify-content-between align-items-center">
                         <h2 class="card-heading"><i class="fas fa-server me-2" aria-hidden="true"></i>{{t:kafka.broker.title}}</h2>
-                        <button class="btn btn-sm btn-outline-light" data-action="loadBrokerConfig" title="{{t:kafka.reload}}" aria-label="{{t:kafka.reload}}"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
+                        <button class="btn btn-sm btn-outline-secondary" data-action="loadBrokerConfig" title="{{t:kafka.reload}}" aria-label="{{t:kafka.reload}}"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
                     </div>
                     <div class="card-body">
                         <p class="small text-muted mb-3">
@@ -301,7 +301,7 @@
                                     <small class="text-muted" id="brokerReplicaFetchHelp">{{t:kafka.broker.replicaFetchHelp}}</small>
                                 </div>
                                 <div class="col-md-4 mb-3 d-flex align-items-end">
-                                    <button type="button" class="btn btn-warning w-100" data-action="saveBrokerConfig">
+                                    <button type="button" class="btn btn-primary w-100" data-action="saveBrokerConfig">
                                         <i class="fas fa-save me-1" aria-hidden="true"></i>{{t:kafka.broker.save}}
                                     </button>
                                 </div>
@@ -317,9 +317,9 @@
         <div class="row mb-4">
             <div class="col-12">
                 <div class="card">
-                    <div class="card-header bg-warning text-dark d-flex justify-content-between align-items-center">
+                    <div class="card-header d-flex justify-content-between align-items-center">
                         <h2 class="card-heading"><i class="fas fa-memory me-2" aria-hidden="true"></i>{{t:kafka.memory.title}}</h2>
-                        <button class="btn btn-sm btn-outline-dark" data-action="loadMemoryConfig" title="{{t:kafka.reload}}" aria-label="{{t:kafka.reload}}"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
+                        <button class="btn btn-sm btn-outline-secondary" data-action="loadMemoryConfig" title="{{t:kafka.reload}}" aria-label="{{t:kafka.reload}}"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
                     </div>
                     <div class="card-body">
                         <p class="small text-muted mb-3">
@@ -344,7 +344,7 @@
                                     <div id="memoryTotalDisplay" class="text-info" aria-live="polite"></div>
                                 </div>
                                 <div class="col-md-6 mb-3 d-flex align-items-end">
-                                    <button type="button" class="btn btn-warning w-100" data-action="saveMemoryConfig">
+                                    <button type="button" class="btn btn-primary w-100" data-action="saveMemoryConfig">
                                         <i class="fas fa-save me-1" aria-hidden="true"></i>{{t:kafka.memory.save}}
                                     </button>
                                 </div>
@@ -529,12 +529,12 @@
                     <div class="modal-footer">
                         <div class="me-auto d-flex gap-2 align-items-center">
                             <input type="text" class="form-control form-control-sm" id="presetSaveName" placeholder="{{t:kafka.preset.namePlaceholder}}" aria-label="{{t:kafka.preset.namePlaceholder}}">
-                            <button type="button" class="btn btn-outline-info btn-sm" data-action="savePresetFromForm" title="{{t:kafka.preset.saveAsTitle}}">
+                            <button type="button" class="btn btn-outline-primary btn-sm" data-action="savePresetFromForm" title="{{t:kafka.preset.saveAsTitle}}">
                                 <i class="fas fa-bookmark me-1" aria-hidden="true"></i>{{t:kafka.preset.saveAs}}
                             </button>
                         </div>
                         <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</button>
-                        <button type="button" class="btn btn-success" data-action="createConnector">
+                        <button type="button" class="btn btn-primary" data-action="createConnector">
                             <i class="fas fa-check me-1" aria-hidden="true"></i>{{t:kafka.conn.create}}
                         </button>
                     </div>
@@ -626,7 +626,7 @@
                     </div>
                     <div class="modal-footer">
                         <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</button>
-                        <button type="button" class="btn btn-info" data-action="savePreset"><i class="fas fa-save me-1" aria-hidden="true"></i>{{t:kafka.preset.save}}</button>
+                        <button type="button" class="btn btn-primary" data-action="savePreset"><i class="fas fa-save me-1" aria-hidden="true"></i>{{t:kafka.preset.save}}</button>
                     </div>
                 </div>
             </div>
@@ -712,7 +712,7 @@
         </div>
 
         <div class="card mb-3">
-            <div class="card-header bg-dark text-white"><h2 class="card-heading"><i class="fas fa-lock me-2" aria-hidden="true"></i>SSL — Debezium / MySQL</h2></div>
+            <div class="card-header"><h2 class="card-heading"><i class="fas fa-lock me-2" aria-hidden="true"></i>SSL — Debezium / MySQL</h2></div>
             <div class="card-body">
                 <p class="text-muted small mb-2">{{t:kafka.ssl.intro.html}}</p>
                 <button class="btn btn-outline-primary btn-sm" data-action="loadKafkaSslDiag"><i class="fas fa-stethoscope me-1" aria-hidden="true"></i>{{t:kafka.ssl.diag}}</button>
@@ -721,7 +721,7 @@
         </div>
 
         <div class="card">
-            <div class="card-header bg-dark text-white"><h2 class="card-heading"><i class="fas fa-terminal me-2" aria-hidden="true"></i>{{t:kafka.activityLog}}</h2></div>
+            <div class="card-header"><h2 class="card-heading"><i class="fas fa-terminal me-2" aria-hidden="true"></i>{{t:kafka.activityLog}}</h2></div>
             <div class="card-body"><pre id="activity-log">{{t:kafka.ready}}</pre></div>
         </div>
     </div>

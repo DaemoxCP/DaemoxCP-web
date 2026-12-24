@@ -82,7 +82,7 @@ public class Login implements HttpHandler {
 
         try {
             if (!HostCheck.check_host(exchange)) {
-                exchange.close();
+                HostCheck.refuse(exchange);
                 return;
             }
             // A valid session goes to the panel (SessionView: in the web part, as the root part says).

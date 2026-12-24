@@ -16,7 +16,8 @@ const SYS_SLOW = ['packages_status', 'packages_lock', 'updates_status',
 // review 01/12/2026, F58). The page queues its own instead: a click on "Check now" while the jails' rows are still being
 // read waits for them and is answered, never refused. The list is SlowReads.ACTIONS (SlowReadsTest compares them).
 const SYS_SLOW_READS = ['updates_status', 'package_preflight',
-                        'jails_updates_status', 'panel_release_check', 'os_preflight', 'mysql84_preflight'];
+                        'jails_updates_status', 'panel_release_check', 'os_preflight', 'mysql84_preflight',
+                        'install_check', 'panel_door_check'];
 let sysSlowReadQueue = Promise.resolve();
 
 function sysLock(on) {

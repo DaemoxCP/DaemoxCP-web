@@ -263,7 +263,7 @@ async function serve(route) {
         const a = document.getElementById('restartAlert');
         return a.previousElementSibling.classList.contains('welcome-banner') && a.nextElementSibling.id === 'connectorsAlert'
             && a.nextElementSibling.nextElementSibling.id === 'signInAlert'
-            && a.nextElementSibling.nextElementSibling.nextElementSibling.tagName === 'H2';
+            && a.nextElementSibling.nextElementSibling.nextElementSibling.getAttribute('aria-labelledby') === 'panelInfoTitle';
     }));
     check('its title and why it is urgent', (await page.textContent('#restartAlert h2')).trim() === EN['home.restartAlert.title']
         && (await page.textContent('#restartAlert p')).trim() === EN['home.restartAlert.text']);
@@ -341,10 +341,10 @@ async function serve(route) {
     await load();
     let s = await signIn();
     check('everything works (an email, an SMTP server, a passkey for this address): no notice', !s.shown && s.items.length === 0);
-    check('the notice under the red one (a restart is more urgent) and the connectors\' one, before the overview\'s heading', await page.evaluate(() => {
+    check('the notice under the red one (a restart is more urgent) and the connectors\' one, before the panel\'s card and the overview', await page.evaluate(() => {
         const n = document.getElementById('signInAlert');
         return n.previousElementSibling.id === 'connectorsAlert' && n.previousElementSibling.previousElementSibling.id === 'restartAlert'
-            && n.nextElementSibling.tagName === 'H2'
+            && n.nextElementSibling.getAttribute('aria-labelledby') === 'panelInfoTitle'
             && n.querySelector('h2') !== null && n.querySelector('h2').className.includes('h5');
     }));
     accountReply = account({ email: '' });

@@ -8,32 +8,94 @@
 {{LAYOUT:settings}}
     <main id="main" tabindex="-1" class="content container mt-4">
         <div class="content-container">
-            <h1 class="h2 mb-2"><i class="fas fa-gear me-2" aria-hidden="true"></i>{{t:nav.settings}}</h1>
-            <p class="text-muted">{{t:settingsPage.intro}}</p>
-            <h2 class="h3 mt-4"><i class="fas fa-envelope-open-text me-2" aria-hidden="true"></i>{{t:serverPage.report.title}}</h2>
+            <div class="page-head">
+                {{TITLE}}
+            </div>
+            <p class="page-lead">{{t:settingsPage.intro}}</p>
             <div class="card mb-4">
-                <div class="card-header d-flex justify-content-between align-items-center">
-                    <span class="small">{{t:serverPage.report.intro.html}}</span>
-                    <div class="text-nowrap">
-                        <button class="btn btn-sm btn-outline-primary" data-action="reportLoad"><i class="fas fa-rotate me-1" aria-hidden="true"></i>{{t:serverPage.report.read}}</button>
+                <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <h2 class="card-heading"><i class="fas fa-envelope-open-text me-2" aria-hidden="true"></i>{{t:serverPage.report.title}}</h2>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button class="btn btn-sm btn-outline-secondary" data-action="reportLoad"><i class="fas fa-rotate me-1" aria-hidden="true"></i>{{t:serverPage.report.read}}</button>
                     </div>
                 </div>
                 <div class="card-body">
+                    <p class="small text-muted">{{t:serverPage.report.intro.html}}</p>
                     <div id="report-result"><span class="text-muted">{{t:serverPage.report.hint}}</span></div>
                     <pre id="report-log" class="bg-dark text-light p-2 mt-2 small start-hidden mh-420 overflow-auto pre-wrap"></pre>
                 </div>
             </div>
 
-            <h2 class="h3 mt-4"><i class="fas fa-user-shield me-2" aria-hidden="true"></i>{{t:serverPage.proxy.title}}</h2>
+            <div class="card mb-4" aria-labelledby="door-title">
+                <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <h2 class="card-heading" id="door-title"><i class="fas fa-door-open me-2" aria-hidden="true"></i>{{t:door.title}}</h2>
+                    <button class="btn btn-sm btn-outline-primary" data-action="doorCheck"><i class="fas fa-magnifying-glass me-1" aria-hidden="true"></i>{{t:door.check}}</button>
+                </div>
+                <div class="card-body">
+                    <p class="small text-muted">{{t:door.intro}}</p>
+                    <div id="door-result" role="status" aria-live="polite"></div>
+                    <p id="door-no-name" class="alert alert-warning" hidden>{{t:door.noName}}</p>
+                    <div id="door-body" hidden>
+                        <section class="mb-4" aria-labelledby="door-step1">
+                            <h3 class="h6" id="door-step1"><i class="fas fa-location-dot me-2" aria-hidden="true"></i>{{t:door.step1}}</h3>
+                            <p class="small text-muted mb-2">{{t:door.step1.hint}}</p>
+                            <ul id="door-list" class="list-unstyled mb-2" aria-labelledby="door-step1"></ul>
+                            <p id="door-without-you" class="alert alert-warning py-2" role="alert" hidden>{{t:door.withoutYou}}</p>
+                            <label class="form-label" for="door-address">{{t:door.add.label}}</label>
+                            <div class="d-flex flex-wrap gap-2">
+                                <input type="text" class="form-control w-auto flex-grow-1 door-address" id="door-address" maxlength="50" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="door-address-hint door-address-error">
+                                <button type="button" class="btn btn-outline-primary" data-action="doorAdd"><i class="fas fa-plus me-1" aria-hidden="true"></i>{{t:door.add}}</button>
+                            </div>
+                            <small class="d-block text-muted" id="door-address-hint">{{t:door.add.hint}}</small>
+                            <div class="text-danger" id="door-address-error" role="alert"></div>
+                        </section>
+                        <fieldset class="mb-4">
+                            <legend class="h6"><i class="fas fa-globe me-2" aria-hidden="true"></i>{{t:door.step2}}</legend>
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="door-scope" id="door-scope-domain" value="domain">
+                                <label class="form-check-label" for="door-scope-domain">{{t:door.scope.domain}}</label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="door-scope" id="door-scope-name" value="name">
+                                <label class="form-check-label" for="door-scope-name" id="door-scope-name-label"></label>
+                            </div>
+                            <p id="door-shared" class="small mt-2 mb-0" hidden>{{t:door.shared}}</p>
+                        </fieldset>
+                        <section class="mb-4" aria-labelledby="door-step3">
+                            <h3 class="h6" id="door-step3"><i class="fas fa-clipboard-list me-2" aria-hidden="true"></i>{{t:door.step3}}</h3>
+                            <pre class="border rounded p-2 mb-2 pre-wrap text-break"><code id="door-rule"></code></pre>
+                            <button type="button" class="btn btn-sm btn-primary" id="door-copy" data-action="doorCopy"><i class="fas fa-copy me-1" aria-hidden="true"></i>{{t:door.copy}}</button>
+                            <span id="door-copied" class="small ms-2" role="status" aria-live="polite"></span>
+                            <ol class="mt-3 mb-0">
+                                <li>{{t:door.where1.html}}</li>
+                                <li>{{t:door.where2.html}}</li>
+                                <li>{{t:door.where3.html}}</li>
+                            </ol>
+                            <p class="small text-muted mt-2 mb-0">{{t:door.where.note}}</p>
+                        </section>
+                        <section aria-labelledby="door-step4">
+                            <h3 class="h6" id="door-step4"><i class="fas fa-magnifying-glass me-2" aria-hidden="true"></i>{{t:door.step4}}</h3>
+                            <ol class="mb-2">
+                                <li>{{t:door.last1}}</li>
+                                <li>{{t:door.last2}}</li>
+                                <li id="door-direct">{{t:door.last3}}<pre class="border rounded p-2 my-2 pre-wrap text-break"><code id="door-direct-command"></code></pre></li>
+                            </ol>
+                            <p class="small text-muted mb-0">{{t:door.lockedOut}}</p>
+                        </section>
+                    </div>
+                </div>
+            </div>
+
             <div class="card mb-4">
-                <div class="card-header d-flex justify-content-between align-items-center">
-                    <span class="small">{{t:serverPage.proxy.intro.html}}</span>
-                    <div class="text-nowrap">
-                        <button class="btn btn-sm btn-outline-primary me-1" data-action="proxyStatus"><i class="fas fa-list me-1" aria-hidden="true"></i>{{t:serverPage.proxy.list}}</button>
+                <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <h2 class="card-heading"><i class="fas fa-user-shield me-2" aria-hidden="true"></i>{{t:serverPage.proxy.title}}</h2>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button class="btn btn-sm btn-outline-primary" data-action="proxyStatus"><i class="fas fa-list me-1" aria-hidden="true"></i>{{t:serverPage.proxy.list}}</button>
                         <button class="btn btn-sm btn-outline-secondary" data-action="proxyCheck"><i class="fas fa-cloud-arrow-down me-1" aria-hidden="true"></i>{{t:serverPage.proxy.compare}}</button>
                     </div>
                 </div>
                 <div class="card-body">
+                    <p class="small text-muted">{{t:serverPage.proxy.intro.html}}</p>
                     <section class="mb-3" aria-labelledby="panel-port-title">
                         <h3 class="h6" id="panel-port-title"><i class="fas fa-plug me-2" aria-hidden="true"></i>{{t:sysPage.panelPort.title}}</h3>
                         <p class="small mb-2" id="panel-port-state" role="status" aria-live="polite"></p>
@@ -58,13 +120,13 @@
                 </div>
             </div>
 
-            <h2 class="h3 mt-4" id="addr-title"><i class="fas fa-network-wired me-2" aria-hidden="true"></i>{{t:addr.title}}</h2>
             <div class="card mb-4" aria-labelledby="addr-title">
-                <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
-                    <span class="small">{{t:addr.intro.html}}</span>
+                <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <h2 class="card-heading" id="addr-title"><i class="fas fa-network-wired me-2" aria-hidden="true"></i>{{t:addr.title}}</h2>
                     <button class="btn btn-sm btn-outline-primary" data-action="addrLoad"><i class="fas fa-rotate me-1" aria-hidden="true"></i>{{t:addr.check}}</button>
                 </div>
                 <div class="card-body">
+                    <p class="small text-muted">{{t:addr.intro.html}}</p>
                     <div id="addr-state" role="status" aria-live="polite"><span class="text-muted">{{t:addr.loading}}</span></div>
                     <fieldset class="mb-3">
                         <legend class="h6">{{t:addr.goal.legend}}</legend>
@@ -87,6 +149,6 @@
     </main>
 {{FOOTER}}
     <input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
-{{SCRIPTS:settings:system-api.js,system.js}}
+{{SCRIPTS:settings:system-api.js,system.js,install-check.js,panel-door.js}}
 </body>
 </html>

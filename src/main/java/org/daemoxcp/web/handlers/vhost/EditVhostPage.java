@@ -27,7 +27,7 @@ public class EditVhostPage implements HttpHandler {
         Responses.addSecurityHeaders(exchange);
         try {
             if (!HostCheck.check_host(exchange)) {
-                exchange.close();
+                HostCheck.refuse(exchange);
                 return;
             }
             // Check for session cookie

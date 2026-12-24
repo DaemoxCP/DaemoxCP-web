@@ -1,18 +1,33 @@
 package org.daemoxcp.web.system;
 
+import org.daemoxcp.web.util.Shell;
+import org.json.JSONObject;
+
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.management.ManagementFactory;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.util.HexFormat;
 import java.util.Properties;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * The running jar: version, build number, commit and when it was built, as Maven wrote them
  * (src/main/build-info/build-info.properties, tools/build-jar.sh). The same as in the mail panel (PanelInfo, finding 183
  * of that project): whoever reports a problem can say what it is running, and the release check knows whether there is
  * a newer one.
+ *
+ * <p>And, for the Home's card (23/12/2026, the same as DaemoxCP Mail's): since when the panel has been running
+ * ({@link #uptime}, whoever sees the Home) and what it runs with ({@link #details}, with system.view). The instants are
+ * in UTC, ISO 8601: the page converts them where it shows them.
  */
 public final class PanelInfo {
 
@@ -75,5 +90,111 @@ public final class PanelInfo {
         }
         build = b;
         return b;
+    }
+
+    /**
+     * When this process started, counted back from now: how long the JVM has been up does not move with the clock, so an
+     * ntpd that sets the clock right after the boot does not leave a start that never was.
+     */
+    static Instant startedAt(Instant now) {
+        return now.minusMillis(ManagementFactory.getRuntimeMXBean().getUptime());
+    }
+
+    /**
+     * Since when the panel has been running. The server's time goes with the answer: the page counts from there, and a
+     * browser clock ahead or behind does not change it.
+     *
+     * @param details true if whoever asks can see the details too (the page shows the button)
+     */
+    public static JSONObject uptime(Instant now, boolean details) {
+        Instant start = startedAt(now);
+        return new JSONObject()
+                .put("success", true)
+                .put("startedAt", start.toString())
+                .put("now", now.toString())
+                .put("uptimeSeconds", Math.max(0, Duration.between(start, now).toSeconds()))
+                .put("details", details);
+    }
+
+    /**
+     * What the panel runs with. What cannot be read stays empty (the page says "not available"), never invented: a
+     * command that does not answer does not stop the others.
+     *
+     * @param port the port the panel answers on
+     */
+    public static JSONObject details(String port) {
+        Build b = build();
+        String jar = PanelSeparation.jarPath();
+        Runtime.Version v = Runtime.version();
+        Runtime rt = Runtime.getRuntime();
+        Instant boot = bootTime(read("/sbin/sysctl", "-n", "kern.boottime"));
+        return new JSONObject().put("success", true)
+                .put("version", b.version())
+                .put("build", b.number())
+                .put("commit", b.commit())
+                .put("modified", b.modified())
+                .put("builtAt", b.builtAt())
+                .put("jarPath", jar == null ? "" : jar)
+                .put("jarSha256", jarSha256())
+                .put("java", new JSONObject()
+                        .put("version", v.toString())
+                        .put("vendor", System.getProperty("java.vendor", ""))
+                        .put("vm", System.getProperty("java.vm.name", ""))
+                        .put("home", System.getProperty("java.home", "")))
+                .put("os", new JSONObject()
+                        .put("userland", read("/bin/freebsd-version", "-u"))
+                        .put("kernel", read("/usr/bin/uname", "-r"))
+                        .put("arch", read("/usr/bin/uname", "-m")))
+                .put("hostname", read("/bin/hostname"))
+                .put("bootedAt", boot == null ? "" : boot.toString())
+                .put("pid", ProcessHandle.current().pid())
+                .put("user", System.getProperty("user.name", ""))
+                .put("heapUsed", rt.totalMemory() - rt.freeMemory())
+                .put("heapMax", rt.maxMemory())
+                .put("processors", rt.availableProcessors())
+                .put("port", port == null ? "" : port);
+    }
+
+    private static volatile String jarSha;
+
+    /**
+     * The sha256 of the jar this process started from, "" if it did not start from one (the tests). Taken once, at the
+     * start (RootPartStart): an update puts another jar in its place while the old one is still running.
+     */
+    public static String jarSha256() {
+        String s = jarSha;
+        if (s != null) return s;
+        s = "";
+        String jar = PanelSeparation.jarPath();
+        if (jar != null && jar.endsWith(".jar")) {
+            try (InputStream in = Files.newInputStream(Path.of(jar))) {
+                MessageDigest md = MessageDigest.getInstance("SHA-256");
+                byte[] block = new byte[1 << 16];
+                for (int n; (n = in.read(block)) > 0; ) md.update(block, 0, n);
+                s = HexFormat.of().formatHex(md.digest());
+            } catch (IOException | java.security.NoSuchAlgorithmException e) {
+                LOGGER.log(Level.WARNING, "Cannot take the fingerprint of the panel's jar", e);
+            }
+        }
+        jarSha = s;
+        return s;
+    }
+
+    /** A short command's output on one line, "" if it is missing or does not answer. */
+    private static String read(String... command) {
+        Shell.Result r = Shell.run(Duration.ofSeconds(5), command);
+        return r.success() ? r.outputTrim() : "";
+    }
+
+    private static final Pattern BOOT_SECONDS = Pattern.compile("\\{\\s*sec\\s*=\\s*(\\d{1,12})\\s*,");
+
+    /**
+     * The machine's start, from "sysctl -n kern.boottime" ("{ sec = 1794062163, usec = 48178 } Sat Nov  7 ..."): the
+     * seconds, not the date after them, which is in the server's local time. Null if the line is not that one.
+     */
+    static Instant bootTime(String sysctl) {
+        if (sysctl == null) return null;
+        Matcher m = BOOT_SECONDS.matcher(sysctl);
+        return m.find() ? Instant.ofEpochSecond(Long.parseLong(m.group(1))) : null;
     }
 }

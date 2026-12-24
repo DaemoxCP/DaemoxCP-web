@@ -74,6 +74,11 @@ public final class AtomicReplace {
         replace(target, newPermissions, null, true, tmp -> Files.writeString(tmp, text, java.nio.charset.StandardCharsets.UTF_8), null);
     }
 
+    /** As {@link #textKeepingRights}, these bytes as they are. */
+    public static void bytesKeepingRights(Path target, byte[] bytes, String newPermissions) throws IOException {
+        replace(target, newPermissions, null, true, tmp -> Files.write(tmp, bytes), null);
+    }
+
     /** What a new file must pass before it goes over the target: null if it may go, otherwise why not. */
     public interface Check { String refusal(Path newFile) throws IOException; }
 

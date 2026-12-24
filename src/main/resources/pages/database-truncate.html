@@ -2,20 +2,24 @@
 <html lang="{{lang}}">
 <head>
 {{HEAD:database-truncate}}
-    <title>{{t:truncate.title}}</title>
+    <title>{{t:nav.truncateDb}} - {{t:brand.name}}</title>
 </head>
 <body>
     <input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
 
 {{LAYOUT:truncate_db}}
-    <main id="main" tabindex="-1" class="content container-fluid mt-4">
-        <h1 class="h2 mb-4"><i class="fas fa-eraser me-2" aria-hidden="true"></i>{{t:nav.truncateDb}}</h1>
+    <main id="main" tabindex="-1" class="content container mt-4">
+        <div class="content-container">
+        <div class="page-head">
+            {{TITLE}}
+        </div>
+        <p class="page-lead">{{t:truncate.lead}}</p>
         <div class="row justify-content-center">
             <div class="col-lg-8">
                 <!-- Warning Card -->
-                <div class="card mb-4">
-                    <div class="card-header bg-danger text-white">
-                        <h2 class="h5 mb-0"><i class="fas fa-exclamation-triangle me-2" aria-hidden="true"></i>{{t:truncate.heading}}</h2>
+                <div class="card mb-4 border-danger">
+                    <div class="card-header text-danger">
+                        <h2 class="card-heading"><i class="fas fa-exclamation-triangle me-2" aria-hidden="true"></i>{{t:truncate.heading}}</h2>
                     </div>
                     <div class="card-body">
                         <div class="alert alert-danger">
@@ -67,7 +71,7 @@
                 <!-- Console Output -->
                 <div class="card">
                     <div class="card-header d-flex justify-content-between align-items-center">
-                        <h2 class="h5 mb-0"><i class="fas fa-terminal me-2" aria-hidden="true"></i>{{t:sqlImport.console}}</h2>
+                        <h2 class="card-heading"><i class="fas fa-terminal me-2" aria-hidden="true"></i>{{t:sqlImport.console}}</h2>
                         <button class="btn btn-sm btn-outline-secondary" data-action="clearConsole">
                             <i class="fas fa-eraser me-1" aria-hidden="true"></i>{{t:sqlImport.clear}}
                         </button>
@@ -82,6 +86,7 @@
                 </div>
             </div>
         </div>
+    </div>
     </main>
 
 {{FOOTER}}

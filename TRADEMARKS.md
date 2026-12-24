@@ -30,7 +30,7 @@ from any of these owners, and none of the notices below claims one: each follows
 - **Font Awesome** is a trademark of Fonticons, Inc.
 
 All other product and company names (among them PHP, OPcache, fail2ban, acme.sh, SQLite, ZFS, Hetzner, Mozilla,
-PayPal, Buy Me a Coffee) are trademarks or registered trademarks of their respective holders. Their use here does not
+PayPal, Buy Me a Coffee, Patreon) are trademarks or registered trademarks of their respective holders. Their use here does not
 imply any affiliation with or endorsement by them.
 
 The 😈 in the panel is a plain emoji. The official BSD Daemon artwork is © Marshall Kirk McKusick and is not included.

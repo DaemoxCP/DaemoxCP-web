@@ -37,7 +37,7 @@ final class SlowReads {
 
     /** The reads that run commands that may take minutes, or go to the network. */
     static final Set<String> ACTIONS = Set.of("updates_status", "package_preflight",
-            "jails_updates_status", "panel_release_check", "os_preflight", "mysql84_preflight");
+            "jails_updates_status", "panel_release_check", "os_preflight", "mysql84_preflight", "install_check", "panel_door_check");
 
     /** How many slow reads may run at the same time, for the whole panel. */
     static final int AT_ONCE = 2;

@@ -38,6 +38,8 @@
    a row under the pointer. */
 .text-warning { color: #664d03 !important; }
 .text-success { color: #146c43 !important; }
+/* Bootstrap's red #dc3545 is 4.5:1 on white only, 4.3:1 on a card's header (measured 23/12/2026); #b02a37 is 6.1:1 */
+.text-danger { color: #b02a37 !important; }
 [data-theme="dark"] .text-primary { color: #8bb9fe !important; }
 [data-theme="dark"] .text-success { color: #8fd1b0 !important; }
 [data-theme="dark"] .text-danger { color: #f1aeb5 !important; }

@@ -42,8 +42,16 @@ public final class PageRenderer {
         }
         exchange.getResponseHeaders().set("Content-Language", lang);
         String page = html.replace("{{CSRF_TOKEN}}", I18n.escapeHtml(csrfToken == null ? "" : csrfToken));
+        page = page.replace("{{SERVER_LINE}}", I18n.escapeHtml(serverLine()));
         page = Layout.expand(page, lang, installedServices(), viewer(session));
         return I18n.render(page, lang);
+    }
+
+    /** The Home's second line: the panel's host name, when it has one, and the system it runs on. No command is run. */
+    static String serverLine() {
+        String host = WebConfig.panelHost();
+        String system = System.getProperty("os.name", "") + " " + System.getProperty("os.version", "");
+        return host == null || host.isBlank() ? system.trim() : host.trim() + " \u00b7 " + system.trim();
     }
 
     /**
@@ -134,7 +142,7 @@ public final class PageRenderer {
         public void handle(HttpExchange exchange) throws IOException {
             Responses.addSecurityHeaders(exchange);
             try {
-                if (!HostCheck.check_host(exchange)) { exchange.close(); return; }
+                if (!HostCheck.check_host(exchange)) { HostCheck.refuse(exchange); return; }
                 if (!ExchangeHelpers.only(exchange, "POST")) return;
                 String token = exchange.getRequestHeaders().getFirst("X-CSRF-Token");
                 String sessionId = validSession(exchange);

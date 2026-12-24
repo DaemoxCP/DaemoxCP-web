@@ -67,7 +67,8 @@ public final class WebConfig {
                  .put("panel_port", nonNull(r.getString("panel_port")))
                  .put("origin_certificate", nonNull(r.getString("panel_ssl_origin_cert")))
                  .put("certificate", nonNull(r.getString("panel_ssl_cert")))
-                 .put("legacy_username", nonNull(r.getString("panel_username")));
+                 .put("legacy_username", nonNull(r.getString("panel_username")))
+                 .put("passkey_names", new org.json.JSONArray(org.daemoxcp.web.security.AuthStore.passkeyNames()));
                 org.json.JSONArray installed = new org.json.JSONArray();
                 for (String s : SERVICES) {
                     try {
@@ -117,12 +118,16 @@ public final class WebConfig {
         return values().has("panel_host");
     }
 
-    /** What the Host check needs, from one read. */
-    public record Panel(boolean configured, String host, String port) {}
+    /** What the Host check needs, from one read. passkeyNames: the names the administrators' passkeys were made for. */
+    public record Panel(boolean configured, String host, String port, java.util.Set<String> passkeyNames) {}
 
     public static Panel panel() {
         JSONObject o = values();
-        return new Panel(o.has("panel_host"), o.optString("panel_host", ""), o.optString("panel_port", ""));
+        java.util.Set<String> names = new java.util.HashSet<>();
+        org.json.JSONArray a = o.optJSONArray("passkey_names");
+        if (a != null) for (int i = 0; i < a.length(); i++) names.add(a.optString(i, ""));
+        names.remove("");
+        return new Panel(o.has("panel_host"), o.optString("panel_host", ""), o.optString("panel_port", ""), names);
     }
 
     /** The session cookie's name. */

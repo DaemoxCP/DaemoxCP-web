@@ -340,7 +340,7 @@ public final class PanelSecrets {
      *
      * <p>The <strong>first</strong> password is not configured: it is generated. Before, the panel
      * required it already written — the MySQL installation stopped with "MySQL password must
-     * not be empty. Configure it first", and the "Modify Data" form could not even be
+     * not be empty. Configure it first", and the panel data form (menu option 2) could not even be
      * saved without having made one up. Asking the administrator to make up a secret
      * gives a password chosen by a person where a random secret was needed, and an
      * installation that does not start until they write it.

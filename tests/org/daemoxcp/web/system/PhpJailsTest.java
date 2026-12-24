@@ -40,6 +40,39 @@ public class PhpJailsTest {
         }
     }
 
+    /** Another program that holds the mark of the jail it is making, taken as the panel takes it. */
+    static Process holding(Path file) throws Exception { return another(Holder.class, file); }
+
+    static Process another(Class<?> program, Path file) throws Exception {
+        Process p = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp", System.getProperty("java.class.path"),
+                program.getName(), file.toString()).redirectErrorStream(true).start();
+        String said = p.inputReader().readLine();
+        if (!"held".equals(said)) throw new IllegalStateException("the other program does not hold the file: " + said);
+        return p;
+    }
+
+    public static class Holder {
+        public static void main(String[] args) throws Exception {
+            try (PhpJails.Mark m = PhpJails.Mark.take(Path.of(args[0]))) {
+                System.out.println(m == null ? "not taken" : "held");
+                Thread.sleep(120_000);
+            }
+        }
+    }
+
+    /** Another panel that makes jails without a pause: takes the mark, finishes, removes it. */
+    public static class Finisher {
+        public static void main(String[] args) throws Exception {
+            Path mark = Path.of(args[0]);
+            System.out.println("held");
+            for (long until = System.nanoTime() + 120_000_000_000L; System.nanoTime() < until; ) {
+                try (PhpJails.Mark m = PhpJails.Mark.take(mark)) {
+                    if (m != null) Files.deleteIfExists(mark);
+                }
+            }
+        }
+    }
+
     /** The fake system: what it was asked, and how it answers. */
     static final List<String> asked = new ArrayList<>();
     static String hostVersion = "15.1-RELEASE-p7", jailVersion = "15.1-RELEASE-p7";
@@ -47,7 +80,7 @@ public class PhpJailsTest {
     static String manifestHash;
     static String failOn = null;          // a command that fails, by its start
     static List<String> mounted = new ArrayList<>();
-    static boolean running = false;
+    static boolean running = false, unmounted = false;
     static int stalls = 0;
     static boolean hostPhp = true, php84Running = false;
     static final Map<String, String> settings = new java.util.HashMap<>();
@@ -70,6 +103,7 @@ public class PhpJailsTest {
                 String ds = cmd[cmd.length - 1];
                 return datasets.contains(ds) ? ok(ds) : no("dataset does not exist");
             }
+            if (c.startsWith("/sbin/zfs get -H -o value mounted ")) return ok(unmounted ? "no" : "yes");
             if (c.startsWith("/sbin/zfs create")) {
                 String ds = cmd[cmd.length - 1];
                 datasets.add(ds);
@@ -139,6 +173,7 @@ public class PhpJailsTest {
                 Path p = Path.of(PhpJails.jailsRoot, "php85");
                 Files.writeString(p.resolve("usr/local/etc/php-fpm.d/www.conf"), "listen = 127.0.0.1:9000\n");
                 Files.writeString(p.resolve("usr/local/etc/php.ini-production"), "; production\n");
+                Files.writeString(Files.createDirectories(p.resolve("usr/local/sbin")).resolve("php-fpm"), "");
                 return ok("installed");
             }
             if (c.startsWith("/usr/sbin/pkg -j") && c.endsWith(" update")) return ok("");
@@ -161,7 +196,7 @@ public class PhpJailsTest {
         failOn = null;
         mounted.clear();
         datasets.clear();
-        running = false;
+        running = unmounted = false;
         dying = 0;
         hostPhp = true;
         php84Running = false;
@@ -386,6 +421,137 @@ public class PhpJailsTest {
             r = PhpJails.make("8.5", log::add);
             check("a failure with a site's folder mounted in the jail: the dataset NOT destroyed, and said (" + r + ")",
                     r != null && r.contains("not destroyed") && !askedStart("/sbin/zfs destroy"));
+
+            System.out.println("\n== 7b. The making interrupted halfway (23/12/2026) ==");
+            List<String> removed;
+            Path mark = root.resolve("conf/daemoxcp_php85.making");
+            reset();
+            check("a making that ends well leaves no mark", PhpJails.make("8.5", log::add) == null && !Files.exists(mark) && PhpJails.present().equals(List.of("8.5")));
+            // Stopped while the base was downloaded: the dataset and its folder, nothing else.
+            reset();
+            datasets.add("zroot/daemoxcp_php");
+            datasets.add("zroot/daemoxcp_php/php85");
+            Files.createDirectories(root.resolve("jails/php85"));
+            Files.writeString(Files.createDirectories(mark.getParent()).resolve(mark.getFileName()), "");
+            r = PhpJails.make("8.5", log::add);
+            check("stopped while the base was downloaded: what it left removed, then made (" + r + ")", r == null && index("/sbin/zfs destroy -r zroot/daemoxcp_php/php85") >= 0
+                    && index("/sbin/zfs destroy -r zroot/daemoxcp_php/php85") < index("/sbin/zfs create -o setuid=off zroot/daemoxcp_php/php85") && !Files.exists(mark));
+            // The same left by a panel of before the mark.
+            reset();
+            datasets.add("zroot/daemoxcp_php");
+            datasets.add("zroot/daemoxcp_php/php85");
+            Files.createDirectories(root.resolve("jails/php85"));
+            r = PhpJails.make("8.5", log::add);
+            check("the same without a mark (a panel before 1.0.4): made (" + r + ")", r == null && askedStart("/sbin/zfs destroy -r zroot/daemoxcp_php/php85"));
+            reset();
+            datasets.add("zroot/daemoxcp_php");
+            datasets.add("zroot/daemoxcp_php/php85");
+            Files.createDirectories(root.resolve("jails/php85/usr/local/etc/php-fpm.d"));
+            Files.writeString(root.resolve("jails/php85/usr/local/etc/php-fpm.d/site1_example_net.conf"), "[site1]\n");
+            r = PhpJails.make("8.5", log::add);
+            check("without a mark and with a site's PHP in it: left alone, said (" + r + ")", r != null && r.contains("left alone")
+                    && !askedStart("/sbin/zfs destroy") && !askedStart("/sbin/zfs create") && !Files.exists(mark));
+            // A mark beside a jail that serves a site (a program killed right after it wrote the mark): never removed.
+            Files.createDirectories(root.resolve("conf"));
+            Files.writeString(root.resolve("conf/daemoxcp_php85.conf"), PhpJails.jailConf("8.5"));
+            Files.writeString(Files.createDirectories(mark.getParent()).resolve(mark.getFileName()), "");
+            check("a mark on a jail with a site's PHP in it: the jail not touched, at the start (" + PhpJails.removeInterrupted(log::add) + ")",
+                    !askedStart("/sbin/zfs destroy") && !Files.exists(mark) && PhpJails.present().equals(List.of("8.5")));
+            Files.writeString(Files.createDirectories(mark.getParent()).resolve(mark.getFileName()), "");
+            Files.delete(root.resolve("conf/daemoxcp_php85.conf"));
+            r = PhpJails.make("8.5", log::add);
+            check("  nor by a new making (" + r + ")", r != null && r.contains("left alone") && !askedStart("/sbin/zfs destroy") && !Files.exists(mark));
+            // Stopped after its configuration was written, PHP not installed yet: until 23/12/2026 it counted as ready.
+            reset();
+            datasets.add("zroot/daemoxcp_php");
+            datasets.add("zroot/daemoxcp_php/php85");
+            Files.createDirectories(root.resolve("jails/php85"));
+            Files.createDirectories(root.resolve("conf"));
+            Files.writeString(root.resolve("conf/daemoxcp_php85.conf"), PhpJails.jailConf("8.5"));
+            running = true;
+            Files.writeString(Files.createDirectories(mark.getParent()).resolve(mark.getFileName()), "");
+            check("stopped before PHP was in it: not one a site may use", PhpJails.present().isEmpty());
+            r = PhpJails.make("8.5", log::add);
+            check("  made again from the start (" + r + "), the jail of before stopped first", r == null && PhpJails.present().equals(List.of("8.5"))
+                    && index("/usr/sbin/service jail stop daemoxcp_php85") >= 0 && index("/usr/sbin/service jail stop daemoxcp_php85") < index("/sbin/zfs destroy"));
+            // The same left by a panel of before the mark: its configuration and FreeBSD's base, no PHP.
+            reset();
+            datasets.add("zroot/daemoxcp_php");
+            datasets.add("zroot/daemoxcp_php/php85");
+            Files.createDirectories(root.resolve("jails/php85/etc"));
+            Files.createDirectories(root.resolve("conf"));
+            Files.writeString(root.resolve("conf/daemoxcp_php85.conf"), PhpJails.jailConf("8.5"));
+            running = true;
+            check("stopped there by a panel before 1.0.4 (no mark): known as one without PHP", PhpJails.withoutPhp("8.5"));
+            r = PhpJails.make("8.5", log::add);
+            check("  made again (" + r + "), and then it has PHP", r == null && askedStart("/sbin/zfs destroy -r zroot/daemoxcp_php/php85")
+                    && !PhpJails.withoutPhp("8.5") && !Files.exists(mark));
+            // A dataset that is not mounted: its folder is empty, and nobody knows what it holds.
+            for (boolean marked : new boolean[]{false, true}) {
+                reset();
+                datasets.add("zroot/daemoxcp_php");
+                datasets.add("zroot/daemoxcp_php/php85");
+                Files.createDirectories(root.resolve("jails/php85"));
+                unmounted = true;
+                if (marked) Files.writeString(Files.createDirectories(mark.getParent()).resolve(mark.getFileName()), "");
+                r = PhpJails.make("8.5", log::add);
+                removed = PhpJails.removeInterrupted(log::add);
+                check("not mounted" + (marked ? ", with the mark" : "") + ": left alone, said what to do (" + r + "; at the start " + removed + ")", r != null
+                        && r.contains("zfs mount") && !askedStart("/sbin/zfs destroy") && Files.exists(mark) == marked);
+            }
+            // At the panel's start, instead of at the next try.
+            reset();
+            datasets.add("zroot/daemoxcp_php/php85");
+            Files.createDirectories(root.resolve("jails/php85"));
+            Files.createDirectories(root.resolve("conf"));
+            Files.writeString(root.resolve("conf/daemoxcp_php85.conf"), PhpJails.jailConf("8.5"));
+            Files.writeString(Files.createDirectories(mark.getParent()).resolve(mark.getFileName()), "");
+            removed = PhpJails.removeInterrupted(log::add);
+            check("at the panel's start: removed (" + removed + "), nothing left", removed.equals(List.of("PHP 8.5: removed")) && !Files.exists(mark)
+                    && !datasets.contains("zroot/daemoxcp_php/php85") && !Files.exists(root.resolve("conf/daemoxcp_php85.conf")));
+            check("  no mark: nothing looked at", PhpJails.removeInterrupted(log::add).isEmpty());
+            // One that cannot be removed now stays marked: never taken for a ready one.
+            reset();
+            datasets.add("zroot/daemoxcp_php/php85");
+            Files.createDirectories(root.resolve("conf"));
+            Files.writeString(root.resolve("conf/daemoxcp_php85.conf"), PhpJails.jailConf("8.5"));
+            Files.writeString(Files.createDirectories(mark.getParent()).resolve(mark.getFileName()), "");
+            failOn = "/sbin/zfs destroy";
+            removed = PhpJails.removeInterrupted(log::add);
+            check("not removable now: said (" + removed + "), still marked, still not one a site may use", removed.size() == 1 && removed.get(0).contains("NOT removed")
+                    && Files.exists(mark) && PhpJails.present().isEmpty());
+            failOn = null;
+            // Being made by another program right now (the panel, while the terminal menu starts): left to it.
+            Process other = holding(mark);
+            try {
+                asked.clear();
+                removed = PhpJails.removeInterrupted(log::add);
+                r = PhpJails.make("8.5", log::add);
+                check("being made by another program: left to it (" + removed + "), and said to who asks for it (" + r + ")", removed.isEmpty()
+                        && r != null && r.contains("being made right now") && !askedStart("/sbin/zfs") && Files.exists(mark));
+            } finally {
+                other.destroyForcibly().waitFor();
+            }
+            removed = PhpJails.removeInterrupted(log::add);
+            check("  that program killed: its mark is nobody's, removed (" + removed + ")", removed.equals(List.of("PHP 8.5: removed")) && !Files.exists(mark));
+
+            check("no mark to take: none is made", PhpJails.Mark.takeExisting(mark) == null && !Files.exists(mark));
+            // Another program finishes jails one after the other: the mark of one just finished is never taken for an interrupted one.
+            Process finishes = another(Finisher.class, mark);
+            int taken = 0, gone = 0;
+            try {
+                for (long until = System.nanoTime() + 4_000_000_000L; System.nanoTime() < until; ) {
+                    try (PhpJails.Mark m = PhpJails.Mark.takeExisting(mark)) {
+                        if (m == null) continue;
+                        taken++;
+                        if (!Files.exists(mark)) gone++;
+                    }
+                }
+            } finally {
+                finishes.destroyForcibly().waitFor();
+                Files.deleteIfExists(mark);
+            }
+            check("another program that finishes a jail meanwhile: of " + taken + " marks taken none was one it had removed (" + gone + ")", gone == 0);
 
             System.out.println("\n== 8. Removed ==");
             reset();

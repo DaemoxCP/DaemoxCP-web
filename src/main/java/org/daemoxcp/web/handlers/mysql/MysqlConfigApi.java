@@ -54,14 +54,13 @@ public class MysqlConfigApi implements HttpHandler {
 
     /** writeMyCnf with the bytes as they are (a backup's). */
     static void writeMyCnf(Path file, byte[] content) throws IOException {
-        boolean existed = Files.exists(file, java.nio.file.LinkOption.NOFOLLOW_LINKS);
-        Files.write(file, content);
-        if (!existed) Files.setPosixFilePermissions(file,
-                java.nio.file.attribute.PosixFilePermissions.fromString(org.daemoxcp.web.system.MysqlTlsConf.RIGHTS));
+        // Whole, or as it was: with the disk full an empty my.cnf would stop MySQL. A link stays, what it leads to is written.
+        Path real = Files.isSymbolicLink(file) && Files.exists(file) ? file.toRealPath() : file;
+        org.daemoxcp.web.system.AtomicReplace.bytesKeepingRights(real, content, org.daemoxcp.web.system.MysqlTlsConf.RIGHTS);
     }
 
     /**
-     * my.cnf given a backup's bytes in place (writeMyCnf: one that was there keeps its rights), then made readable by
+     * my.cnf given a backup's bytes (writeMyCnf: one that was there keeps its rights), then made readable by
      * mysqld if it was not (MysqlTlsConf.readable). What that did, or null. Until 05/12/2026 the restore was a Files.copy
      * with REPLACE_EXISTING: a new my.cnf with the backup's rights less the panel's umask, root's alone (the backups are
      * made under the 077 too), which mysqld, reading its option files as mysql, could not read at its restart.
@@ -997,7 +996,7 @@ public class MysqlConfigApi implements HttpHandler {
             // Create backup of current config first
             String backup = createBackup();
 
-            // Restore: in place, readable by mysqld (restoreMyCnf)
+            // Restore: whole, readable by mysqld (restoreMyCnf)
             String repaired = restoreMyCnf(backupPath, Paths.get(myCnfPath));
             if (repaired != null) LOGGER.info("[MysqlConfigApi] DONE: " + repaired);
 

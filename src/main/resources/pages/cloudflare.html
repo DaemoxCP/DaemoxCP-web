@@ -2,19 +2,19 @@
 <html lang="{{lang}}">
 <head>
 {{HEAD:cloudflare}}
-    <title>{{t:cf.title}}</title>
+    <title>{{t:nav.cloudflare}} - {{t:brand.name}}</title>
 </head>
 <body>
 {{LAYOUT:cloudflare}}
 <main id="main" tabindex="-1" class="content container mt-4">
     <div class="content-container">
-        <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-            <h1 class="h2 mb-0"><i class="fas fa-cloud me-2 cloudflare-icon" aria-hidden="true"></i>Cloudflare</h1>
-            <button class="btn btn-outline-secondary btn-sm" data-action="cfLoad"><i class="fas fa-sync" aria-hidden="true"></i> {{t:cf.reload}}</button>
+        <div class="page-head">
+            {{TITLE}}
+            <div class="page-actions">
+                <button class="btn btn-outline-secondary btn-sm" data-action="cfLoad"><i class="fas fa-sync" aria-hidden="true"></i> {{t:cf.reload}}</button>
+            </div>
         </div>
-        <p class="text-muted">
-            {{t:cf.intro.html}}
-        </p>
+        <p class="page-lead">{{t:cf.intro.html}}</p>
 
         <input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
 
@@ -47,7 +47,7 @@
                                    autocomplete="off" autocapitalize="off" spellcheck="false" autocorrect="off" placeholder="{{t:cf.tokenPlaceholder}}"
                                    aria-describedby="cfTokenHelp cfTokenHint">
                             <button class="btn btn-outline-secondary" type="button" data-action="cfToggleToken" aria-label="{{t:cf.showToken}}" aria-pressed="false"><i class="fas fa-eye" aria-hidden="true" id="cfEye"></i></button>
-                            <button class="btn btn-outline-info" type="button" data-action="cfTest"><i class="fas fa-vial me-1" aria-hidden="true"></i>{{t:cf.testToken}}</button>
+                            <button class="btn btn-outline-primary" type="button" data-action="cfTest"><i class="fas fa-vial me-1" aria-hidden="true"></i>{{t:cf.testToken}}</button>
                         </div>
                         <small class="text-muted d-block" id="cfTokenHelp">{{t:cf.tokenHelp}}</small>
                         <small class="text-muted" id="cfTokenHint" hidden>{{t:cf.tokenHint}}</small>

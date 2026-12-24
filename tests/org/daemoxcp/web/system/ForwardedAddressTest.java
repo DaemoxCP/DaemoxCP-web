@@ -76,12 +76,22 @@ public class ForwardedAddressTest {
 
     static void hostCheck() {
         System.out.println("\n== 2. The Host check ==");
-        Supplier<JSONObject> before = WebConfig.useSource(() -> new JSONObject().put("panel_host", "panel.example.net").put("panel_port", "2096"));
+        Supplier<JSONObject> before = WebConfig.useSource(() -> new JSONObject().put("panel_host", "panel.example.net").put("panel_port", "2096")
+                .put("passkey_names", new org.json.JSONArray().put("old-name.example.net").put("")));
         try {
             check("from loopback, another name with CF-RAY and CF-Connecting-IP: refused",
                     !HostCheck.check_host(from("127.0.0.1", "Host", "other.example.org", "CF-RAY", "8a1b2c3d4e5f6a7b-MXP", "CF-Connecting-IP", "198.51.100.77")));
-            check("from Cloudflare, another name with CF-RAY: passes (Cloudflare's own names)",
-                    HostCheck.check_host(from("162.158.1.2", "Host", "other.example.org", "CF-RAY", "8a1b2c3d4e5f6a7b-MXP", "CF-Connecting-IP", "203.0.113.50")));
+            // Everyone can point a domain of theirs at Cloudflare to this server: its requests come from Cloudflare's
+            // addresses too, past the owner's rule that lets in only their own addresses (found on 23/12/2026).
+            check("from Cloudflare, a stranger's name with CF-RAY: REFUSED",
+                    !HostCheck.check_host(from("162.158.1.2", "Host", "other.example.org", "CF-RAY", "8a1b2c3d4e5f6a7b-MXP", "CF-Connecting-IP", "203.0.113.50")));
+            check("  a stranger's name that contains the panel's: REFUSED",
+                    !HostCheck.check_host(from("162.158.1.2", "Host", "panel.example.net.other.example.org:2096", "CF-RAY", "8a1b2c3d4e5f6a7b-MXP")));
+            check("from Cloudflare, the panel's name: passes",
+                    HostCheck.check_host(from("162.158.1.2", "Host", "panel.example.net:2096", "CF-RAY", "8a1b2c3d4e5f6a7b-MXP", "CF-Connecting-IP", "203.0.113.50")));
+            check("from Cloudflare, the name the administrators' passkeys were made for: passes (a server renamed in the DNS only)",
+                    HostCheck.check_host(from("162.158.1.2", "Host", "Old-Name.example.net:2096", "CF-RAY", "8a1b2c3d4e5f6a7b-MXP", "CF-Connecting-IP", "203.0.113.50")));
+            check("  and no Host at all: refused", !HostCheck.check_host(from("162.158.1.2", "CF-RAY", "8a1b2c3d4e5f6a7b-MXP")));
             check("from loopback, the panel's name: passes",
                     HostCheck.check_host(from("127.0.0.1", "Host", "panel.example.net:2096")));
         } finally {

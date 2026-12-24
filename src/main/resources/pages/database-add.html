@@ -2,13 +2,16 @@
 <html lang="{{lang}}">
 <head>
 {{HEAD:database-add}}
-    <title>{{t:dbAdd.title}}</title>
+    <title>{{t:dbAdd.heading}} - {{t:brand.name}}</title>
 </head>
 <body>
 {{LAYOUT:mysql}}
 <main id="main" tabindex="-1" class="content container mt-4">
     <div class="content-container">
-        <h1 class="h2 mb-4"><i class="fas fa-plus-circle me-2" aria-hidden="true"></i>{{t:dbAdd.heading}}</h1>
+        <div class="page-head">
+            {{TITLE:dbAdd.heading|fas fa-plus}}
+        </div>
+        <p class="page-lead">{{t:dbAdd.lead}}</p>
         <form id="createMySQLForm">
             <input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
             <div class="mb-3">
@@ -56,7 +59,7 @@
             </fieldset>
             <div class="mt-4">
                 <button type="submit" class="btn btn-primary"><i class="fas fa-plus me-1" aria-hidden="true"></i>{{t:dbAdd.submit}}</button>
-                <a href="/list_mysql_user_db" class="btn btn-danger ms-2"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</a>
+                <a href="/list_mysql_user_db" class="btn btn-outline-secondary ms-2"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</a>
             </div>
         </form>
     </div>

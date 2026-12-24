@@ -1,6 +1,5 @@
 /* MySQL's configuration: my.cnf in the editor, the variables, the status, the slow queries. */
 .CodeMirror { height: 500px; border: 1px solid var(--border-color); border-radius: 5px; font-size: 13px; }
-.mysql-info-card { border-left: 4px solid #00758f; }
 .param-card { transition: all 0.2s; }
 .param-card:hover { box-shadow: 0 4px 8px rgba(0,0,0,0.1); }
 /* A Kafka setting MySQL has as Debezium needs (a card, a row of the variables), and one it does not */
@@ -23,7 +22,6 @@
 .variable-value { font-family: monospace; }
 .process-row { cursor: pointer; }
 .process-row:hover { background: var(--table-stripe); }
-.nav-pills .nav-link.active { background-color: #00758f; }
 .editor-toolbar { background: var(--table-stripe); padding: 10px; border-radius: 5px 5px 0 0; border: 1px solid var(--border-color); border-bottom: none; }
 .protected-line { background-color: rgba(40, 167, 69, 0.2) !important; }
 .toggle-switch { position: relative; display: inline-block; width: 60px; height: 34px; }
@@ -35,8 +33,6 @@
 input:checked + .toggle-slider { background-color: #28a745; }
 input:checked + .toggle-slider:before { transform: translateX(26px); }
 .filter-input { max-width: 300px; }
-.mysql-icon { color: #00758f; }
-.card.card-noted { border-left: 4px solid #6c757d; }
 #variablesCategory, #slowLogLines { width: auto; }
 .card-body.scroll-600 { max-height: 600px; overflow-y: auto; }
 .card-body.scroll-500 { max-height: 500px; overflow-y: auto; }
