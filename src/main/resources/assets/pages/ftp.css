@@ -1,0 +1,8 @@
+/* The FTP users: one card for each user, its facts, then its buttons; side by side where there is room. */
+.ftp-user-form { border: 1px solid var(--border-color); border-radius: 0.5rem; padding: 1rem; }
+.ftp-user { border-left: 3px solid #198754; }
+.ftp-user.ftp-user-off { border-left-color: #6c757d; }
+.ftp-user-row { display: flex; flex-wrap: wrap; gap: 0.75rem; justify-content: space-between; align-items: center; }
+.ftp-user-facts { flex: 1 1 18rem; min-width: 0; overflow-wrap: anywhere; }
+.ftp-user-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.ftp-user-actions .btn { min-height: 44px; min-width: 44px; }

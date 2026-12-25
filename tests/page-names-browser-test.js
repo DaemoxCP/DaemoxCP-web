@@ -13,7 +13,7 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 
 const BASE = process.env.BASE;
-const PAGES = ['/home', '/virtualhosts', '/add_vhost', '/cloudflare', '/files', '/website_backups', '/list_mysql_user_db',
+const PAGES = ['/home', '/virtualhosts', '/add_vhost', '/cloudflare', '/files', '/website_backups', '/ftp', '/list_mysql_user_db',
     '/add_mysql_user_db', '/change-mysql-password', '/primary_keys', '/sql_import', '/sql_export', '/truncate_db',
     '/php_config', '/mysql_config', '/mysql_ssl', '/kafka', '/updates', '/server', '/cron', '/admins', '/settings', '/account'];
 const KEYWORDS = new Set(('if for while switch catch function return typeof new await async do else try finally throw '

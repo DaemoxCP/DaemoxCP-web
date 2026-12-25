@@ -166,6 +166,12 @@ way: a MySQL certificate of another CA breaks the revocations and the sites' che
   every site kept MySQL but for the 10 seconds of MySQL's one restart at the first start (MysqlListen: MySQL listens on
   this machine only, mysqlx off), which the README says. After it: each site's `mysql_tls/` root:&lt;the site's
   group&gt; 0750, client/ gone, every account bound to its own certificate, the panel running as daemoxcp_web.
+- **Accounts no site names (24/12), after 1.0.4.** The check looked only at sites that used the shared certificate. A
+  rehearsal from a copy whose accounts required nothing (`REQUIRE NONE`, sites on MySQL's socket without encryption) was
+  told "ready", and after the update six of its seven sites had lost their database for good: every account of the panel's
+  asks for encryption from the first start. The same since 1.0.0. Now each account must be named by one site, whatever that
+  site used before, or by the owner with `--account-after USER` (at most 256): any other stops the check and the update
+  before anything changes.
 - **A program outside the sites, let through by its owner (20/12), done.** A server can hold a program in the panel's
   folder, outside the sites, that names the shared certificate, and its owner may choose to give it a certificate of its
   own after the update, by hand. The update takes `--own-cert-after NAME` (`check` and `upgrade`, only from FreeBSD Web

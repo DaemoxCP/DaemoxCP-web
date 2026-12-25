@@ -77,7 +77,7 @@ final class PackageUpgrade {
      * database, with the same protections removed that the real upgrade will remove. None of
      * this touches the system.
      */
-    private static JSONObject packagePreflight(String name) {
+    static JSONObject packagePreflight(String name) {
         JSONObject r = new JSONObject();
         if (!SystemApi.validPkg(name)) return r.put("success", false).put("error", I18n.tr("server.w.packagePreflight.1"));
         JSONArray checks = new JSONArray();
@@ -117,6 +117,14 @@ final class PackageUpgrade {
             SystemApi.addCheck(checks, "advisory", I18n.tr("server.w.packagePreflight.4"), mustWait ? "block" : ad.optString("level"),
                     ad.optString("text"));
             if (mustWait) block = true;
+        }
+        // The Java the panel runs on: its own step, with the panel stopped (JavaStep).
+        boolean runsThePanel = SystemPackages.isPanelJdk(name);
+        if (runsThePanel) {
+            String notNow = org.daemoxcp.web.system.JavaUpdate.notNow();
+            SystemApi.addCheck(checks, "java", I18n.tr("server.java.check"), notNow == null ? "check" : "block",
+                    notNow == null ? I18n.tr("server.java.stops") : notNow);
+            if (notNow != null) block = true;
         }
         if (java.nio.file.Files.exists(java.nio.file.Paths.get(SystemApi.MAINT_STATE))) {
             SystemApi.addCheck(checks, "state", I18n.tr("server.w.packagePreflight.5"), "block",
@@ -197,7 +205,8 @@ final class PackageUpgrade {
                         ? I18n.tr("server.w.pf.changes.one", java.util.Map.of("list", String.valueOf(String.join("; ", lines))))
                         : I18n.tr("server.w.pf.changes.other", java.util.Map.of("n", String.valueOf(changes.length()), "list", String.valueOf(String.join("; ", lines)))));
             }
-            services = org.daemoxcp.web.system.PackageServices.servicesFor(plan);
+            services = runsThePanel ? org.daemoxcp.web.system.JavaUpdate.servicesWithIt()
+                    : org.daemoxcp.web.system.PackageServices.servicesFor(plan);
             SystemApi.addCheck(checks, "services", I18n.tr("server.w.packagePreflight.17"), "check", services.isEmpty()
                     ? I18n.tr("server.w.packagePreflight.18")
                     : I18n.tr("server.w.pf.restart", java.util.Map.of("list", String.valueOf(String.join(", ", services)))));
@@ -206,6 +215,8 @@ final class PackageUpgrade {
         String u = p.optString("output", "");
         if (u.length() > 6000) p.put("output", "...\n" + u.substring(u.length() - 6000));
         r.put("plan", p).put("signature", plan.optString("signature", "")).put("services", new JSONArray(services));
+        // What its plan updates besides it: the page puts this step after theirs, and at its turn nothing is left of them.
+        if (runsThePanel) r.put("others", new JSONArray(org.daemoxcp.web.system.JavaUpdate.others(plan, name)));
 
         java.util.List<String> toUnlock = SystemPackages.toList(plan.optJSONArray("unlockedPackages"));
         SystemApi.addCheck(checks, "lock", I18n.tr("server.w.packagePreflight.19"), "ok",
@@ -255,6 +266,13 @@ final class PackageUpgrade {
                 return;
             }
             JSONObject plan = pf.getJSONObject("plan");
+            String panelJava = SystemPackages.changesPanelJava(plan);
+            if (panelJava != null) {
+                job.write("  " + panelJava);
+                job.status = "error";
+                job.errorMessage = panelJava;
+                return;
+            }
             String refused = org.daemoxcp.web.system.SignedPlans.approvedPlanMismatch(job, plan, approvedSignature);
             if (refused != null) {
                 job.status = "error";
@@ -360,6 +378,8 @@ final class PackageUpgrade {
         } finally {
             // Locked again ALWAYS, whatever went wrong above.
             java.util.List<String> notRelocked = org.daemoxcp.web.system.PackageJobs.relock(job, toProtectAgain);
+            // The sites' FTP server runs from copies of the packages' files: made again from the new ones.
+            org.daemoxcp.web.system.FtpServer.afterUpdate(line -> job.write("  " + line));
             if (!notRelocked.isEmpty()) {
                 job.status = "error";
                 job.errorMessage = I18n.tr("server.w.runGuidedUpgrade.16");

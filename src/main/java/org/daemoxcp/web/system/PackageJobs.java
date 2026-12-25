@@ -92,7 +92,7 @@ public final class PackageJobs {
             return;
         }
         j.write("");
-        j.beforeEnd(() -> PackageWayBack.after(j::write, wb));
+        j.beforeEnd(() -> { if (!j.handedOver) PackageWayBack.after(j::write, wb); });
         work.run();
     }
 

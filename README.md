@@ -65,7 +65,8 @@ certificates and backups. For the sites that need it, it adds a change-data-capt
 It is **native**: every service is the FreeBSD package, under FreeBSD's `rc.d`, configured where FreeBSD expects
 it. It is **careful**:
 
-- every configuration it writes is tested before it is used (`nginx -t`, `php-fpm -t`);
+- the configurations of nginx, PHP-FPM, MySQL and the firewall are checked, before they are used, by the program that
+  reads them (`nginx -t`, `php-fpm -t`, `mysqld --validate-config`, `pfctl -nf`);
 - a site that would not start is put back as it was;
 - deleting a site never deletes its files.
 
@@ -83,8 +84,8 @@ it. It is **careful**:
 - **HTTPS of today on every site**: HTTP/2; Mozilla's intermediate TLS profile (TLS 1.2 and 1.3, forward secrecy only,
   and the post-quantum key exchange X25519MLKEM768 where nginx's OpenSSL has it); the certificate's chain actually
   sent; OCSP stapling when the certificate names a responder; HSTS for two years with the subdomains (the preload list
-  chosen per site) and the usual security headers, each of which the site's page can turn off; the visitor's real
-  address behind Cloudflare.
+  chosen per site) and the usual security headers (the site's page can turn off `X-Content-Type-Options`,
+  `Referrer-Policy` and `X-Frame-Options`, for a site that sets its own); the visitor's real address behind Cloudflare.
 - **Certificates from Let's Encrypt through Cloudflare's DNS**, with no port 80: acme.sh runs as a user of its own,
   `acme`, which never holds Cloudflare's token nor a site's private key (the panel writes and removes the TXT records
   itself, and makes the key and the request as root). Renewed by the panel. The end of each certificate is on the Sites
@@ -110,6 +111,10 @@ it. It is **careful**:
   everything in a folder. The panel refuses those that would let the web server write or another site read, says which
   items are more open than that, and closes them with a button. A file that is replaced keeps the permissions it had.
   Every night the panel looks at them all by itself and closes what is too open; what you closed further stays closed.
+- **FTP users**, for whoever works on a site with an FTP program; off until you turn it on. Each one has a name of its own,
+  a password the panel makes and shows once, and sees only its site's public files, or one folder of them. Always
+  encrypted (FTP with explicit TLS), with a Let's Encrypt certificate for a name of its own or with the server's. You say
+  from which IPv4 and IPv6 addresses each user may enter; for every other address the ports do not answer.
 - **Site backups**. The site's user archives its folders and root adds only `ssl/`; links are stored as links. The
   archives, like the SQL dumps and the SQL files to import, are readable by root only.
 - **Cron**: the site's jobs, with a log of each run. Root's crontab, and that of any other account with uid 0 (such
@@ -208,16 +213,19 @@ it. It is **careful**:
 <td><img src="docs/screenshots/en/files.png" alt="File manager: the folders of a site as a tree, its files in a table with who can open each one, and what can be done with those chosen"><br><sub>Files: the folders as a tree, who can open each file, and what to do with those chosen.</sub></td>
 </tr>
 <tr>
+<td><img src="docs/screenshots/en/ftp.png" alt="FTP users page: the FTP server with how to connect to it, and each user with its site, its folder and the addresses it may enter from"><br><sub>FTP users: who may work on a site with an FTP program, from which addresses, always encrypted.</sub></td>
 <td><img src="docs/screenshots/en/php.png" alt="PHP page: each version in a jail of its own, with the sites it serves"><br><sub>PHP: each version in a jail of its own, and the sites it serves.</sub></td>
+</tr>
+<tr>
 <td><img src="docs/screenshots/en/databases.png" alt="Databases page: MySQL databases and users"><br><sub>Databases: MySQL databases and users.</sub></td>
-</tr>
-<tr>
 <td><img src="docs/screenshots/en/updates.png" alt="Updates page: Update the server, FreeBSD, the packages and the PHP jails"><br><sub>Updates: the whole server in one job, with protection and a way back.</sub></td>
-<td><img src="docs/screenshots/en/server.png" alt="Server page: the check of the installation, the scheduled reboot, the limits of each site, the login guard (fail2ban) and the panel autostart"><br><sub>Server: the check of the installation, the scheduled reboot, each site's limits, fail2ban and the panel autostart.</sub></td>
 </tr>
 <tr>
+<td><img src="docs/screenshots/en/server.png" alt="Server page: the check of the installation, the scheduled reboot, the limits of each site, the login guard (fail2ban) and the panel autostart"><br><sub>Server: the check of the installation, the scheduled reboot, each site's limits, fail2ban and the panel autostart.</sub></td>
 <td><img src="docs/screenshots/en/home-dark.png" alt="The dashboard in the dark theme"><br><sub>Dark theme.</sub></td>
-<td align="center"><img src="docs/screenshots/en/mobile-home.png" alt="The dashboard on a phone" width="260"><br><sub>On a phone.</sub></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><img src="docs/screenshots/en/mobile-home.png" alt="The dashboard on a phone" width="260"><br><sub>On a phone.</sub></td>
 </tr>
 </table>
 
@@ -230,14 +238,18 @@ documentation (`203.0.113.0/24`, `2001:db8::/32`).</sub>
 
 | What | Needed |
 |---|---|
-| Operating system | **FreeBSD 15.1-RELEASE or later**, amd64 or arm64. Nothing else. FreeBSD 15.0 reached its end of life on 30 September 2026 and no longer gets security fixes. |
+| Operating system | **FreeBSD 15.1-RELEASE or later**, amd64 or arm64. Nothing else. FreeBSD 15.0 reached its end of life on 30 September 2026 and no longer gets security fixes. In FreeBSD's installer choose **Distribution Sets**: on a base system installed as *Packages* (pkgbase) the panel works, but FreeBSD's own updates are yours to install. |
 | File system | **ZFS**: each PHP version's jail is a ZFS dataset, snapshotted before its updates; the panel's upgrades use boot environments. Without ZFS the jails are refused. |
 | Disk | besides the sites and MySQL, about 550 MB for each PHP version's jail (a whole FreeBSD userland and that PHP). |
-| Memory | what your sites and MySQL need; with Kafka add its heaps — the broker 1 GB and Kafka Connect 1–2 GB recommended (set on the *Kafka* page). |
-| Network | a public IPv4 address; the sites' domains on Cloudflare if you want the DNS managed by the panel. |
+| Memory | at least 2 GB, and what your sites and MySQL need; with Kafka add its heaps — the broker 1 GB and Kafka Connect 1–2 GB recommended (set on the *Kafka* page). |
+| Network | a public address. IPv4, or IPv4 and IPv6, is the simplest; with IPv6 only the sites work too, but GitHub has no IPv6 address: the panel's files are downloaded on another computer and copied over. |
+| Cloudflare | **recommended, not required** (the free plan is enough). With a site's domain on Cloudflare the panel writes its DNS records and gets and renews its Let's Encrypt certificate. [Without Cloudflare](#without-cloudflare) says what changes. |
 | Access | root over SSH with a key. |
 | Java | OpenJDK 25 (`pkg install openjdk25`). |
 | A name for the panel | passkeys need the panel to be reached by a domain name, not a bare IP address. |
+
+DaemoxCP is tested on virtual machines in [UTM](https://mac.getutm.app) (open source); its author runs it on servers at
+Hetzner, behind Cloudflare. You need none of the three: any server or virtual machine with what the table says is fine.
 
 ---
 
@@ -251,6 +263,7 @@ documentation (`203.0.113.0/24`, `2001:db8::/32`).</sub>
 | **Kafka 4 (KRaft)** | broker and controller in one process | 9092, 9093 |
 | **Kafka Connect + Debezium** | change data capture from MySQL | 8083 |
 | **fail2ban** | bans from the panel's sign-in log | — |
+| **pure-ftpd** | the sites' FTP users, closed in a jail; only when turned on | 21, 2100-2199 |
 | **DaemoxCP Web** | the panel | 2096 |
 
 ---
@@ -270,6 +283,8 @@ documentation (`203.0.113.0/24`, `2001:db8::/32`).</sub>
 | MySQL | `mysql` | |
 | Kafka, Kafka Connect | `kafka` | |
 | fail2ban | `root` | it controls pf and reads the logs |
+| pure-ftpd, when turned on | `root` of a jail without a shell, then the site's own user | the jail holds only its program and the `public_html` of the sites with an FTP user, nothing can be run from them; each connection becomes the site's user once it has signed in |
+| the program that says who enters by FTP | `daemoxcp_ftp` | outside the jail; it reads only the list of the FTP users, with their passwords as HMAC-SHA256 under a key of this server, never the passwords |
 
 **Sign-in and data**
 - **No passwords and no default credentials.** An administrator signs in with:
@@ -340,13 +355,20 @@ documentation (`203.0.113.0/24`, `2001:db8::/32`).</sub>
 
   With Cloudflare's SSL mode *Flexible* the redirect would loop: use *Full (strict)*. The certificates use the DNS
   challenge, so they never need port 80.
+- **FTP is closed by default.** Turned on, pf lets its ports (21, and 2100-2199 for the files) in only from the addresses
+  of its users; from everywhere only if you make a user that may enter from anywhere, and then fail2ban keeps out for an
+  hour who fails ten times. On 2100-2199 only the processes of a site with an FTP user are reached, and the sites'
+  programs do not reach port 21 from the server itself. A client that does not encrypt is refused before it sends its
+  password. Cloudflare's proxy does not carry FTP: a name for it shows the server's address, so the page also offers the
+  server's own certificate, without a name.
 - **MySQL listens only on 127.0.0.1**, without the X protocol (33060), until you choose otherwise on the MySQL
   page, in *Who reaches MySQL from outside this machine*:
   - *Only this machine*, the default: the sites and the panel.
-  - *Only the list*: MySQL listens on every IPv4 and IPv6 address (`bind-address = *`), and pf lets in only the
-    addresses, networks and names of the list below it. A name (`home.example.net`) is resolved when you add it and
-    again every 5 minutes, and its addresses get in. If it stops resolving, the addresses it had stay for up to a
-    day. Use a name only you control: whoever controls its DNS decides who gets in. No entry: nobody from outside.
+  - *Only the addresses, networks and names of the list below*: MySQL listens on every IPv4 and IPv6 address
+    (`bind-address = *`), and pf lets in only the addresses, networks and names of the list below it. A name
+    (`home.example.net`) is resolved when you add it and again every 5 minutes, and its addresses get in. If it stops
+    resolving, the addresses it had stay for up to a day. Use a name only you control: whoever controls its DNS decides
+    who gets in. No entry: nobody from outside.
   - *Everyone*: pf lets every address in. The list stays saved for when you choose it again.
 
   Encryption and the client certificate are yours to choose, on the *MySQL SSL* page: TLS required or optional,
@@ -402,13 +424,13 @@ documentation (`203.0.113.0/24`, `2001:db8::/32`).</sub>
   loses more than half of its ranges at once. Otherwise the list stays as it is, and the page and the periodic report
   say why. When the only reason is that more than half of a family would go (Cloudflare may really do it one day), the
   page shows what the new lists add and remove, and *Take the new lists* takes them after you confirm who you are.
-- **The panel's port only from Cloudflare.** When the panel's name goes through Cloudflare's proxy (it resolves only
-  to Cloudflare's addresses), pf lets 2096 in only from Cloudflare's addresses, a table the update above refreshes at
-  once without reloading the rest of pf. Then whoever knows the server's address cannot reach the panel straight,
-  even if the rule at your provider were missing. Where the name does not go through Cloudflare nothing changes, so
-  no panel is shut out of reach; if the name cannot be resolved for a moment (right after a reboot), pf keeps what it
-  has, and every hour the panel looks again. To let every address in again (a name that changed, Cloudflare's proxy turned off),
-  from the server's terminal, as root:
+- **The panel's port only from Cloudflare.** When the panel's name goes through Cloudflare's proxy (it resolves only to
+  Cloudflare's addresses), pf lets 2096 in only from Cloudflare's addresses, a table the update above refreshes at once
+  without reloading the rest of pf. Then whoever knows the server's address cannot reach the panel straight, even if the
+  rule at your provider were missing. Where the name does not go through Cloudflare nothing changes, so no panel is shut
+  out of reach; if the name cannot be resolved for a moment (right after a reboot), pf keeps what it has, and every hour
+  the panel looks again. To let every address in again (a name that changed, Cloudflare's proxy turned off), from the
+  server's terminal, as root:
 
   ```bash
   cd /home/panel && java -jar daemoxcp-web.jar --panel-port everyone
@@ -440,11 +462,13 @@ server that already does something else, read it before installing.
 | ***Panel autostart*** | the service `/usr/local/etc/rc.d/daemoxcp_web` |
 | **Each site** | a user without a password or a shell, its folder in `/home/panel/`, its nginx file, its PHP pool in the jail, its logs' rotation, its limits of processes and processor in `/etc/rctl.conf`; its crontab, if you give it one |
 | **A Let's Encrypt certificate** | the package acme.sh, run by its own user `acme` |
+| **The FTP server**, turned on from *FTP users* | the package pure-ftpd, the service `/usr/local/etc/rc.d/daemoxcp_ftp`, the folders `/usr/local/daemoxcp_ftp/`, `/usr/local/etc/daemoxcp-ftp/` and `/var/log/daemoxcp-ftp/`, the user `daemoxcp_ftp`, a fail2ban rule. Turned off, the service and its jail go; the users stay for the next time |
 
 In `/etc/rc.conf` it adds only the lines that start these services with the server, and Kafka's memory.
 
-**It never touches** SSH (its port, its keys, who gets in), the other users and their folders, a `pf.conf` that is not
-its own, and the packages and services that are not in this table.
+**It never changes** SSH's configuration (its port, its keys, who gets in), the other users and their folders, a
+`pf.conf` that is not its own, and the packages and services that are not in this table. One thing to know about SSH:
+an address that fails the panel's sign-in five times is banned on every port, SSH's too, for an hour.
 
 ### Removing the panel, keeping the sites
 
@@ -459,7 +483,7 @@ cp -p /home/panel/config/panel-secrets.properties /root/   # it holds MySQL's ro
 service daemoxcp_web stop
 service fail2ban stop
 sysrc -x daemoxcp_web_enable fail2ban_enable
-rm /usr/local/etc/rc.d/daemoxcp_web /usr/local/sbin/daemoxcp-web-update
+rm -f /usr/local/etc/rc.d/daemoxcp_web /usr/local/sbin/daemoxcp-web-update /usr/local/sbin/daemoxcp-web-java
 pw userdel daemoxcp_web
 pw userdel daemoxcp_work
 mkdir -p /etc/pf-tables
@@ -476,6 +500,7 @@ cd /home/panel && rm -r daemoxcp-web.jar config database work work-config instal
   error the folder is not deleted: put it right first. The panel's port (`2096`) can come out of the last lines of
   `/etc/pf.conf`; then `service pf reload`.
 - `/home/panel/<site>/` and `/home/panel/configurations_files/` stay: they are the sites and their configuration.
+- If the FTP server is on, turn it off first, from the panel: it asks a program of the panel who may enter.
 
 To take everything away, sites and databases included, save what you need and start again from a new server: it is quicker
 and surer than undoing one thing at a time.
@@ -484,11 +509,21 @@ and surer than undoing one thing at a time.
 
 ## Installation
 
-The examples use `web1.example.net` and `203.0.113.10`: put your own name and address in their place.
+From a FreeBSD server just created to a panel that comes back by itself after a restart. Take the steps in this order:
+each one rests on those before it. The examples use `web1.example.net` and `203.0.113.10`: put your own name and address
+in their place. On the server it takes about half an hour, most of it downloads.
+
+What you need before you start:
+
+- **A server** with FreeBSD 15.1 or later on **ZFS**, with a public address: see [Requirements](#requirements).
+- **Root access over SSH with a key.**
+- **A domain name** for the panel. This guide keeps it on Cloudflare (the free plan is enough), with a certificate made
+  there: it is the way we recommend, and the next part explains it. If you do not use Cloudflare, read
+  [Without Cloudflare](#without-cloudflare) instead.
 
 ### Before you start: the panel's name, Cloudflare and your provider's firewall
 
-The panel is meant to be reached only through Cloudflare, and best only from your own addresses. Keep a domain only for
+The safest way to reach the panel is only through Cloudflare, and only from your own addresses. Keep a domain only for
 your panels, apart from the ones of your sites and of your mail:
 
 | Domain (example) | What it is for | At Cloudflare | Who can open it |
@@ -513,7 +548,8 @@ anyone, by the server's address   ──► your provider's firewall: no answer
 2. **SSL/TLS encryption mode: Full (strict)**, and an **origin certificate** for the panel's name (*SSL/TLS* ›
    *Origin Server* › *Create Certificate*). Cloudflare shows the certificate and its key once: save them, step 2
    puts them on the server.
-3. **Your provider's firewall**, inbound (leave outbound as it is):
+3. **Your provider's firewall**, if it has one. Hetzner Cloud does (*Firewalls*), other providers do not. It stops the
+   requests before they reach the server. Inbound rules (leave outbound as it is):
 
    | Rule | Protocol | Ports | Sources |
    |---|---|---|---|
@@ -525,7 +561,12 @@ anyone, by the server's address   ──► your provider's firewall: no answer
    same on the server too, as a second wall: once its name goes through Cloudflare's proxy, its own pf lets 2096 in
    only from Cloudflare's addresses (see *Cloudflare's addresses, kept up to date* below). Cloudflare's list changes
    from time to time: the panel follows it by itself, while the rule at your provider is yours to update.
-4. **Only your addresses reach the panel (recommended).** The panel asks for a passkey at every sign-in, but nobody
+
+   **No firewall at your provider?** Go on: pf, FreeBSD's own firewall, does the work on the server, where the requests
+   arrive and are dropped, and the panel keeps its rules in order. With the panel's name behind Cloudflare, 2096 still
+   opens only to Cloudflare's addresses. Without Cloudflare it stays open to everyone: anyone can see the sign-in page,
+   and nobody gets in without your passkey or a code. Everyone also sees port 22: let SSH take only keys, no passwords.
+4. **Only your addresses reach the panel (recommended).** Nobody signs in without a passkey or a code, but nobody
    else needs to see even its sign-in page. A custom rule at Cloudflare blocks every request to the panel that does
    not come from your addresses, before it reaches the server. The Free plan allows it: 5 custom rules and one list.
 
@@ -578,9 +619,24 @@ anyone, by the server's address   ──► your provider's firewall: no answer
    | Error 521 or 522 | Cloudflare does not reach the server: the panel is not running, or your provider's firewall does not let Cloudflare's addresses in on 2096 |
    | "Misdirected request: this server does not answer to this name" | The panel answers only to its own name. Give it the name you opened in step 2 of the menu, or correct the DNS record: it leads to another server |
    | Error 525 or 526 | The certificate you gave the panel (step 2 of the menu) is not for the panel's name, or has ended: make an origin certificate for `web1.example.net` |
-   | The panel answers by the server's address | Your provider's firewall lets everyone in on 2096: only Cloudflare's addresses must |
+   | The panel answers by the server's address | Port 2096 is open to everyone. Your provider's firewall must let in only Cloudflare's addresses; on the server, turn on *Only from Cloudflare* on the *Settings* page |
 
    The rule holds only together with the firewall rule above, where 2096 accepts only Cloudflare's addresses.
+
+### Without Cloudflare
+
+The panel and the sites work without it. What changes:
+
+| With Cloudflare | Without |
+|---|---|
+| The panel's name goes through Cloudflare's proxy, and a rule there lets in only your addresses | The name's **A** record, wherever you keep the DNS, leads straight to the server. In your provider's firewall let **only your addresses** reach port 2096: it does the same work. If the provider has no firewall, everyone can see the sign-in page |
+| The panel's certificate is Cloudflare's *origin certificate*, valid for up to 15 years | A certificate for the panel's name from any authority your browser trusts, with its chain: you paste it into step 2 of the menu, and paste the new one there before it expires. Until you have one, the panel makes its own and the browser warns |
+| The panel writes the sites' DNS records | You write them, where you keep the DNS |
+| Let's Encrypt certificates for the sites, made and renewed by the panel: it proves the domain is yours through Cloudflare's DNS | You give each site a certificate of your own, on its page, and the new one before it expires. The panel does not ask Let's Encrypt for a site whose DNS is not on Cloudflare |
+| Cloudflare sends `http://` to `https://` | Turn on *Settings* › *Port 80 (http://)*, and let 80 in at your provider's firewall |
+
+In the menu, step 2 says that the name leads straight to the server, without Cloudflare: that is right, choose *Go on
+anyway*.
 
 ### 1. The base system and Java
 
@@ -588,11 +644,18 @@ anyone, by the server's address   ──► your provider's firewall: no answer
 freebsd-update fetch install
 ```
 
-If it installed a new kernel, reboot (`shutdown -r now`) and log in again before going on.
+`freebsd-update fetch` shows the list of the files it is going to change in a pager: press `q` to go on. It keeps the
+system as it was in a boot environment (`bectl list` shows it) and may restart `sshd`: the SSH session you are in stays
+open. If it installed a new kernel, reboot (`shutdown -r now`) and log in again before going on.
+
+If it answers that it does not work with a packaged base, FreeBSD was installed as *Packages*. On a new server, install
+it again and choose **Distribution Sets**: the panel brings FreeBSD's updates with this same command.
 
 ```bash
 pkg update && pkg upgrade
 ```
+
+The first time `pkg` runs it offers to install itself: answer yes. Then Java:
 
 ```bash
 pkg install openjdk25
@@ -613,6 +676,8 @@ mount | grep -q ' on /proc ' || mount /proc
 ```bash
 java -version
 ```
+
+It must say `25`.
 
 ### 2. The panel
 
@@ -669,21 +734,20 @@ install -d -m 755 /home/panel
 scp target/daemoxcp-web.jar root@203.0.113.10:/home/panel/
 ```
 
-The panel's TLS certificate (for example a Cloudflare origin certificate for `web1.example.net`): copy the
-certificate and its key into a folder only root can read. Option 2 of the menu reads them from there, or you paste
-them; without one, the panel makes a self-signed certificate at start and the browser warns.
+**The panel's certificate** (a Cloudflare origin certificate for `web1.example.net`, or yours). In step 3 you paste it into
+the menu, straight from Cloudflare's page: there is nothing to copy. If you prefer files, put them in a folder only root can
+open; the panel makes its own copy of them. From your computer:
 
 ```bash
-install -d -m 700 /root/certs
+ssh root@203.0.113.10 'install -d -m 700 /root/certs'
 ```
 
 ```bash
 scp panel-cert.pem panel-key.pem root@203.0.113.10:/root/certs/
 ```
 
-```bash
-chmod 600 /root/certs/*
-```
+Without a certificate the panel makes a self-signed one at start: the browser warns, and Cloudflare in *Full (strict)*
+mode refuses it.
 
 ### 3. The terminal menu
 
@@ -715,6 +779,10 @@ Cancel or No first: Enter says no.
 **Follow the line at the top**: it always says the next step still to do, in the order below. And before an installation
 starts, the menu looks at what would stop it halfway (no network, a full disk, no ZFS, the wrong FreeBSD): then it says
 so, with what to do, and touches nothing.
+
+How to move around: arrows to move, Enter to choose, Tab to go to the next field or button, Esc to go out without
+changing anything. In a window with one field, Enter confirms what you typed. When something is about to change,
+*Cancel* is the selected button: Tab to *OK*, then Enter.
 
 1. **1)** — the time zone (it proposes the current one: confirm it or write another, like `Europe/London` or `UTC`),
    the clock (NTP) and the system's DNS resolver (Cloudflare).
@@ -761,7 +829,9 @@ certificates, and `java -jar daemoxcp-web.jar --mysql-back` lists them and puts 
 ### 4. The first sign-in
 
 1. Open `https://web1.example.net:2096`, choose **Code from the server console** and type the code.
-2. In **Account** register a passkey (better two, on two devices) and the sign-in email.
+2. In **Account** register a passkey (fingerprint, face, the device's PIN or a hardware key), better two, on two
+   devices, and the sign-in email. The codes by email leave from the SMTP server you set in *Settings* › *Periodic email
+   report*; until then, sign in with a passkey or with a code from the console.
 3. On the **Server** page, card **Panel autostart**: **Install** shows what it writes, **Install and enable** writes
    `/usr/local/etc/rc.d/daemoxcp_web` (it asks you to confirm who you are first). Then stop the panel in the terminal
    (ENTER) and start the service:
@@ -770,7 +840,13 @@ certificates, and `java -jar daemoxcp-web.jar --mysql-back` lists them and puts 
    service daemoxcp_web start
    ```
 
-4. Add your Cloudflare account, then create the first virtual host.
+   Sign in again: the restart closed your session. From now on the panel starts by itself at every boot. Try it:
+   `shutdown -r now`, and after a minute or two the panel answers again.
+4. **Cloudflare**, if the panel is to manage the sites' DNS: on the *Cloudflare* page add your account with an API token.
+   The page says how to make it: *Edit zone DNS* template, permissions **Zone › DNS › Edit** and **Zone › Zone › Read**,
+   only for the domains you manage here. Never the Global API Key.
+5. **The first site**: *Virtual hosts*.
+6. **Check everything**: option **9)** of the menu, or `java -jar daemoxcp-web.jar --check` from `/home/panel`.
 
 ---
 
@@ -782,6 +858,13 @@ certificates, and `java -jar daemoxcp-web.jar --mysql-back` lists them and puts 
   goes on by itself with the changes you confirmed and nothing else, once, and says how it ended. An update of FreeBSD
   that somebody left halfway is finished first: until it is, `freebsd-update` refuses every new patch. Two moves are
   not resumed, because each has its own copy and its own way back: MySQL 8.0 to 8.4 and Kafka 3 to 4.
+- **The Java the panel runs on**: the last step of *Update everything*, by itself. Java cannot be replaced under a
+  running program, so the panel checks, downloads, and hands the step to a small program of its own
+  (`/usr/local/sbin/daemoxcp-web-java`), which stops the panel, and with it Kafka, Kafka Connect and the sites' FTP when
+  they are on, changes Java, tries it and starts everything again: about a minute. The sites, PHP and MySQL do not stop.
+  The *Updates* page waits, goes to the sign-in page when the panel is back, and says how it went. If the new Java does
+  not start, or one of those services does not answer on it, the Java from before is put back by itself. If the power
+  goes in the middle, the server's next start puts the Java from before back, before Kafka and the panel start.
 - **A new FreeBSD release** (15.2 after 15.1): the panel reads which releases there are, and until when each is
   supported, on [FreeBSD's own page](https://www.freebsd.org/security/), once a day and with *Check for updates*. The
   *Updates* page then offers the move, within the same major version, and guides you through it: the download of the new
@@ -924,8 +1007,8 @@ themselves while they run, with one restart of their task.
 
 ### Upgrades, the way back and the reset
 
-- **Kafka 3 to Kafka 4** (the *Kafka* page, *Maintenance*): a new major version needs a new cluster. Before emptying
-  `/var/db/kafka`, the panel saves to `/root/kafka-migration-backup/<date>/`, readable by root only:
+- **Kafka 3 to Kafka 4** (the *Kafka* page, *Kafka maintenance and upgrade*): a new major version needs a new cluster.
+  Before emptying `/var/db/kafka`, the panel saves to `/root/kafka-migration-backup/<date>/`, readable by root only:
   - each connector's configuration;
   - Kafka's configuration;
   - `meta.properties`;
@@ -1035,8 +1118,9 @@ failing. The second start writes nothing.
 
 ### In an emergency, from the server's terminal
 
-What to do when the panel cannot be reached or you cannot sign in. Everything here is done as root over SSH: the
-panel never closes SSH, in pf or anywhere else, so the terminal is always the way in. The commands that start with
+What to do when the panel cannot be reached or you cannot sign in. Everything here is done as root over SSH. If SSH does
+not answer either, your address may be banned, and a ban closes every port: come in from another address (a phone's
+connection) or from your provider's console, and lift it with `fail2ban-client unban <your address>`. The commands that start with
 `java` are run from the panel's folder, `/home/panel`, with the panel running or not.
 
 <img src="docs/screenshots/en/terminal-emergency.png" width="880" alt="A root shell in /home/panel: --panel-port everyone opens port 2096 to every address, --panel-port cloudflare lets only Cloudflare in again, each with the log line of the pf change and where the previous pf.conf was kept; --access-code prints a one-time code (here 1234 5678 9012)">
@@ -1056,6 +1140,7 @@ prints its log line, in English, with the copy of the previous `pf.conf`.
 | **The panel should run as one process again**, as before the separation (to rule it out while looking for a fault) | `sysrc daemoxcp_web_opts="-Ddaemoxcp.web.separation=off"`, then `service daemoxcp_web restart`. Back to two processes: `sysrc -x daemoxcp_web_opts` and restart. When the separation cannot start (a `daemoxcp_web` user that is not the panel's, a port below 1024), the panel does not start rather than serve its port as root: its log says why, and the terminal menu works as always |
 | **You installed MySQL again and the databases are gone** | they are not: the menu's option 4 set them aside. `cd /home/panel && java -jar daemoxcp-web.jar --mysql-back` says which ones there are and what to write to put them back, with their users, settings and certificates |
 | **An upgrade of the panel went wrong** | `sh /root/panel-upgrade/daemoxcp-web-update.sh rollback --full`, then `shutdown -r now` (the panel only, with no restart: `rollback`): see [tools/upgrade/README.md](tools/upgrade/README.md) |
+| **The panel did not come back after the update of its Java** | `daemoxcp-web-java status` says where the update is, or how it ended; `daemoxcp-web-java finish` puts in order one that was cut in the middle, and starts again what it had stopped |
 | **pf seems to block something it should not** | `pfctl -sr` shows the rules in use; the panel keeps a copy of every `/etc/pf.conf` it replaced in `/var/db/daemoxcp-web/config-backups/`. `pfctl -d` turns pf off for the moment and `pfctl -e` on again: turn it on yourself, because the panel keeps a pf that someone turned off as it is |
 | **You need the terminal menu** (change the panel's name, port or certificate) | `service daemoxcp_web stop`, then `cd /home/panel && java -jar daemoxcp-web.jar`; when you are done, `service daemoxcp_web start` |
 
@@ -1078,6 +1163,8 @@ prints its log line, in English, with the copy of the previous `pf.conf`.
 | `/var/run/daemoxcp-web-work/` | the work part's socket and pids |
 | `/var/run/daemoxcp-web-ops/` | the socket of the root operations the work part may ask for |
 | `/var/log/daemoxcp-web-auth.log` | sign-ins, for fail2ban |
+| `/usr/local/daemoxcp_ftp/`, `/usr/local/etc/daemoxcp-ftp/` | the FTP server's jail and its configuration, root only; `/usr/local/etc/rc.d/daemoxcp_ftp` its service |
+| `/var/log/daemoxcp-ftp/` | who signed in by FTP and who was refused, also for fail2ban; `jail/`, what the FTP server says |
 | `/usr/local/etc/rc.d/daemoxcp_web` | the service |
 | `/usr/local/daemoxcp_php/php84/`, `php85/` | each PHP version's jail, a ZFS dataset of its own (`<pool>/daemoxcp_php/phpXY`), with its snapshots before each update (`@before-update-<UTC>`) |
 | `/etc/jail.conf.d/daemoxcp_phpXY.conf`, `.fstab` | each jail's configuration, and the sites' folders it mounts |
@@ -1097,6 +1184,7 @@ prints its log line, in English, with the copy of the previous `pf.conf`.
 | 443 | the sites | everyone |
 | 80 | `http://` sent to `https://`, only when turned on in *Settings* | everyone |
 | 2096 | the panel | you (or Cloudflare) |
+| 21, 2100-2199 | FTP, only when turned on in *FTP users* | the addresses of its users |
 | 3306 | MySQL | the server itself, unless you choose otherwise on the MySQL page |
 | 9092, 9093 | Kafka broker and controller | the server itself |
 | 8083 | Kafka Connect REST | the server itself |

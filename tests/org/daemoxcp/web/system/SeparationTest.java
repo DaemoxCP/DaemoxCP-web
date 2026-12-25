@@ -114,6 +114,10 @@ public class SeparationTest {
         check("a link is not followed, a missing file is no error", java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(copied)).equals("rw-------"));
         Files.delete(toIt);
         Files.delete(copied);
+        String workPart = Files.readString(Path.of("src/main/java/org/daemoxcp/web/system/WorkPart.java"));
+        check("  the work part opens it too, before it asks whether its user reads it (started from the terminal menu, the web part prepares nothing)",
+                workPart.contains("PanelSeparation.openJar(Path.of(jar));")
+                && workPart.indexOf("PanelSeparation.openJar(Path.of(jar));") < workPart.indexOf("\"/bin/test\", \"-r\", jar"));
 
         System.out.println("\n== 2. The daemon(8) line and the wait ==");
         List<String> c = PanelSeparation.command("/usr/local/openjdk25/bin/java", "/home/panel/daemoxcp-web.jar");

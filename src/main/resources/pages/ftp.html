@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+{{HEAD:ftp}}
+    <title>{{t:nav.ftp}} - {{t:brand.name}}</title>
+</head>
+<body>
+{{LAYOUT:ftp}}
+<main id="main" tabindex="-1" class="content container mt-4">
+    <div class="content-container">
+        <div class="page-head">
+            {{TITLE}}
+        </div>
+        <p class="page-lead">{{t:ftpPage.lead}}</p>
+
+        <!-- The server: off until someone turns it on -->
+        <div class="card mb-4">
+            <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <h2 class="card-heading"><i class="fas fa-server me-2" aria-hidden="true"></i>{{t:ftpPage.server.title}}
+                    <span class="badge bg-secondary ms-2" id="ftpBadge" role="status" aria-live="polite">{{t:common.loading}}</span></h2>
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-primary" data-action="ftpSettings" id="ftpSettingsBtn" aria-expanded="false" aria-controls="ftpServerForm" hidden><i class="fas fa-sliders me-1" aria-hidden="true"></i>{{t:ftpPage.server.change}}</button>
+                    <button type="button" class="btn btn-sm btn-outline-danger" data-action="ftpOff" id="ftpOffBtn" hidden><i class="fas fa-power-off me-1" aria-hidden="true"></i>{{t:ftpPage.server.turnOff}}</button>
+                </div>
+            </div>
+            <div class="card-body">
+                <p class="small text-muted">{{t:ftpPage.server.intro}}</p>
+                <dl class="row mb-0 small" id="ftpFacts" hidden>
+                    <dt class="col-sm-3">{{t:ftpPage.server.connect}}</dt><dd class="col-sm-9 text-long" id="ftpConnect"></dd>
+                    <dt class="col-sm-3">{{t:ftpPage.server.certificate}}</dt><dd class="col-sm-9 text-long" id="ftpCertificate"></dd>
+                    <dt class="col-sm-3">{{t:ftpPage.server.whoCanTry}}</dt><dd class="col-sm-9" id="ftpWho"></dd>
+                    <dt class="col-sm-3">{{t:ftpPage.server.ports}}</dt><dd class="col-sm-9" id="ftpPorts"></dd>
+                </dl>
+                <form id="ftpServerForm" data-on-submit="ftpOn" novalidate hidden>
+                    <fieldset class="mb-3">
+                        <legend class="form-label fs-6">{{t:ftpPage.server.how}}</legend>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="ftpKind" id="ftpKindAcme" aria-describedby="ftpKindAcmeHelp" value="acme" data-on-change="ftpKind" checked>
+                            <label class="form-check-label" for="ftpKindAcme">{{t:ftpPage.server.acme}}</label>
+                            <div id="ftpKindAcmeHelp" class="form-text">{{t:ftpPage.server.acmeHelp}}</div>
+                        </div>
+                        <div class="form-check mt-2">
+                            <input class="form-check-input" type="radio" name="ftpKind" id="ftpKindOwn" aria-describedby="ftpKindOwnHelp" value="own" data-on-change="ftpKind">
+                            <label class="form-check-label" for="ftpKindOwn">{{t:ftpPage.server.own}}</label>
+                            <div id="ftpKindOwnHelp" class="form-text">{{t:ftpPage.server.ownHelp}}</div>
+                        </div>
+                    </fieldset>
+                    <div id="ftpNameBox" class="mb-3">
+                        <label for="ftpName" class="form-label">{{t:ftpPage.server.name}}</label>
+                        <input type="text" class="form-control" id="ftpName" maxlength="64" pattern="([a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}" placeholder="ftp.example.net"
+                               autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="url" aria-describedby="ftpNameHelp ftpServerError">
+                        <div id="ftpNameHelp" class="form-text">{{t:ftpPage.server.nameHelp}}</div>
+                        <div class="form-check mt-2">
+                            <input class="form-check-input" type="checkbox" id="ftpPublish" checked aria-describedby="ftpPublishHelp">
+                            <label class="form-check-label" for="ftpPublish">{{t:ftpPage.server.publish}}</label>
+                        </div>
+                        <div id="ftpPublishHelp" class="alert alert-warning py-2 small mt-2 mb-0"><i class="fas fa-triangle-exclamation me-1" aria-hidden="true"></i>{{t:ftpPage.server.publishHelp}}</div>
+                    </div>
+                    <div id="ftpPassiveBox" class="mb-3">
+                        <label for="ftpPassive" class="form-label">{{t:ftpPage.server.passive}}</label>
+                        <input type="text" class="form-control" id="ftpPassive" maxlength="15" pattern="[0-9.]{7,15}" placeholder="198.51.100.7"
+                               autocomplete="off" spellcheck="false" inputmode="decimal" aria-describedby="ftpPassiveHelp ftpServerError">
+                        <div id="ftpPassiveHelp" class="form-text">{{t:ftpPage.server.passiveHelp}}</div>
+                    </div>
+                    <div id="ftpServerError" class="text-danger small mb-2" role="alert" hidden></div>
+                    <button type="submit" class="btn btn-primary" id="ftpOnBtn"><i class="fas fa-power-off me-1" aria-hidden="true"></i><span id="ftpOnText">{{t:ftpPage.server.turnOn}}</span></button>
+                </form>
+                <div id="ftpLog" class="mt-3" aria-live="polite" hidden></div>
+            </div>
+        </div>
+
+        <!-- A password said once -->
+        <div class="card mb-4" id="ftpSecret" tabindex="-1" role="region" aria-labelledby="ftpSecretTitle" hidden>
+            <div class="card-header"><h2 class="card-heading" id="ftpSecretTitle"><i class="fas fa-key me-2" aria-hidden="true"></i>{{t:ftpPage.secret.title}}</h2></div>
+            <div class="card-body">
+                <p>{{t:ftpPage.secret.intro}}</p>
+                <dl class="row mb-3">
+                    <dt class="col-sm-3">{{t:ftpPage.secret.server}}</dt><dd class="col-sm-9 text-long"><code id="secretServer"></code></dd>
+                    <dt class="col-sm-3">{{t:ftpPage.secret.kind}}</dt><dd class="col-sm-9">{{t:ftpPage.secret.kindValue}}</dd>
+                    <dt class="col-sm-3">{{t:ftpPage.secret.name}}</dt><dd class="col-sm-9"><code id="secretName"></code></dd>
+                    <dt class="col-sm-3">{{t:ftpPage.secret.password}}</dt><dd class="col-sm-9 text-long"><code id="secretPassword"></code></dd>
+                </dl>
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-primary" data-action="ftpCopy"><i class="fas fa-copy me-1" aria-hidden="true"></i>{{t:ftpPage.secret.copy}}</button>
+                    <button type="button" class="btn btn-outline-secondary" data-action="ftpSecretDone"><i class="fas fa-check me-1" aria-hidden="true"></i>{{t:ftpPage.secret.done}}</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- The users of every site -->
+        <div class="card mb-4">
+            <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <h2 class="card-heading"><i class="fas fa-users me-2" aria-hidden="true"></i>{{t:ftpPage.users.title}}</h2>
+                <button type="button" class="btn btn-sm btn-primary" data-action="ftpNew" id="ftpNewBtn" aria-expanded="false" aria-controls="ftpUserForm" hidden><i class="fas fa-user-plus me-1" aria-hidden="true"></i>{{t:ftpPage.users.new}}</button>
+            </div>
+            <div class="card-body">
+                <form id="ftpUserForm" class="ftp-user-form mb-4" data-on-submit="ftpSave" novalidate hidden>
+                    <h3 class="h6" id="ftpUserFormTitle"><i class="fas fa-user-plus me-1" aria-hidden="true"></i>{{t:ftpPage.users.new}}</h3>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label for="ftpSite" class="form-label">{{t:ftpPage.users.site}}</label>
+                            <select class="form-select" id="ftpSite" required></select>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="ftpUser" class="form-label">{{t:ftpPage.users.name}}</label>
+                            <input type="text" class="form-control" id="ftpUser" required {{input:ftp_name}} aria-describedby="ftpUserHelp ftpUserError">
+                            <div id="ftpUserHelp" class="form-text">{{t:ftpPage.users.nameHelp}}</div>
+                        </div>
+                        <div class="col-12">
+                            <label for="ftpFolder" class="form-label">{{t:ftpPage.users.folder}}</label>
+                            <div class="input-group">
+                                <span class="input-group-text">public_html/</span>
+                                <input type="text" class="form-control" id="ftpFolder" {{input:ftp_folder}} aria-describedby="ftpFolderHelp ftpUserError">
+                            </div>
+                            <div id="ftpFolderHelp" class="form-text">{{t:ftpPage.users.folderHelp}}</div>
+                        </div>
+                        <fieldset class="col-12">
+                            <legend class="form-label fs-6">{{t:ftpPage.users.from}}</legend>
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="ftpFrom" id="ftpFromList" value="list" data-on-change="ftpFrom" checked>
+                                <label class="form-check-label" for="ftpFromList">{{t:ftpPage.users.fromList}}</label>
+                            </div>
+                            <div id="ftpAddressesBox" class="ms-4 my-2">
+                                <label for="ftpAddresses" class="form-label">{{t:ftpPage.users.addresses}}</label>
+                                <textarea class="form-control font-monospace" id="ftpAddresses" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="ftpAddressesHelp ftpUserError"></textarea>
+                                <div id="ftpAddressesHelp" class="form-text">{{t:ftpPage.users.addressesHelp}} <span id="ftpFamilies"></span></div>
+                                <button type="button" class="btn btn-sm btn-outline-secondary mt-2" data-action="ftpAddMine" id="ftpMineBtn" hidden><i class="fas fa-location-dot me-1" aria-hidden="true"></i><span id="ftpMineText"></span></button>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="ftpFrom" id="ftpFromAll" aria-describedby="ftpFromAllHelp" value="all" data-on-change="ftpFrom">
+                                <label class="form-check-label" for="ftpFromAll">{{t:ftpPage.users.fromAll}}</label>
+                                <div id="ftpFromAllHelp" class="form-text">{{t:ftpPage.users.fromAllHelp}}</div>
+                            </div>
+                        </fieldset>
+                    </div>
+                    <div id="ftpUserError" class="text-danger small mt-2" role="alert" hidden></div>
+                    <div class="d-flex flex-wrap gap-2 mt-3">
+                        <button type="submit" class="btn btn-primary" id="ftpSaveBtn"><i class="fas fa-check me-1" aria-hidden="true"></i>{{t:ftpPage.users.create}}</button>
+                        <button type="button" class="btn btn-outline-secondary" data-action="ftpCancel"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.cancel}}</button>
+                    </div>
+                </form>
+                <div id="ftpUsers"><span class="text-muted">{{t:common.loading}}</span></div>
+            </div>
+        </div>
+    </div>
+</main>
+
+{{FOOTER}}
+<input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
+{{SCRIPTS:ftp}}
+</body>
+</html>

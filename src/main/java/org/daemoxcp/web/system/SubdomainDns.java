@@ -113,6 +113,36 @@ public final class SubdomainDns {
         return new JSONObject().put("made", made).put("there", blocked).put("failed", failed);
     }
 
+    /**
+     * A name that must lead straight to this server (the sites' FTP server: Cloudflare's proxy does not carry FTP): one
+     * record for each address, never proxied. What it answers is {@link #create}'s; a record that is already the one wanted
+     * is said in none of its lists.
+     */
+    static JSONObject straight(CloudflareManager cf, String token, String zoneId, String fqdn, List<String> addresses) {
+        List<DnsRecord> wanted = new ArrayList<>();
+        for (String text : addresses) {
+            InetAddress a = publicAddress(text);
+            if (a == null) return new JSONObject().put("said", CloudflareDns.said("server.vhost.cf.badIp"));
+            wanted.add(new DnsRecord(null, a instanceof Inet6Address ? "AAAA" : "A", fqdn, text.toLowerCase(java.util.Locale.ROOT), false, 1));
+        }
+        CloudflareManager.RecordList existing = cf.listRecords(token, zoneId, fqdn);
+        if (!existing.ok) return new JSONObject().put("said", CloudflareDns.said("server.vhost.cf.error", Map.of("error", CloudflareDns.why(existing.reason))));
+        JSONArray made = new JSONArray(), blocked = new JSONArray(), failed = new JSONArray();
+        for (DnsRecord r : wanted) {
+            InetAddress address = publicAddress(r.content);
+            if (existing.records.stream().anyMatch(x -> x.type.equals(r.type) && !x.proxied && address.equals(publicAddress(x.content)))) continue;
+            DnsRecord block = CloudflareManager.blocking(existing.records, r.type);
+            if (block != null) {
+                blocked.put(new JSONObject().put("type", block.type).put("content", block.content));
+                continue;
+            }
+            CloudflareManager.RecordOp op = cf.createRecord(token, zoneId, r.type, fqdn, r.content, false, 1);
+            if (op.success) made.put(new JSONObject().put("type", r.type).put("content", r.content).put("proxied", false));
+            else failed.put(new JSONObject().put("type", r.type).put("why", CloudflareDns.why(op.reason)));
+        }
+        return new JSONObject().put("made", made).put("there", blocked).put("failed", failed);
+    }
+
     /** The keys the work part may say about a subdomain's records. */
     static final java.util.Set<String> SAID = java.util.Set.of("server.vhost.cf.error", "server.vhost.cf.noParentRecord",
             "server.vhost.cf.badIp", "server.vhost.cf.noAccount", "server.vhost.cf.noZone");

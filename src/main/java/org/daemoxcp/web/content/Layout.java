@@ -49,6 +49,7 @@ public final class Layout {
             new Item("vhosts", "/virtualhosts", "fas fa-globe", "nav.vhosts", "nginx", "sites.view", "sites.manage"),
             new Item("files", "/files", "fas fa-folder-open", "nav.files", null, "files.manage", "files.manage"),
             new Item("backups", "/website_backups", "fas fa-box-archive", "nav.backups", "nginx", "files.manage", "files.manage"),
+            new Item("ftp", "/ftp", "fas fa-right-left", "nav.ftp", "nginx", "files.manage", "files.manage"),
             new Item("cloudflare", "/cloudflare", "fas fa-cloud cloudflare-icon", "nav.cloudflare", null, "sites.view", "sites.manage"))),
         new Section("nav.section.databases", List.of(
             new Item("mysql", "/list_mysql_user_db", "fas fa-database", "nav.databases", "mysql", "databases.view", "databases.manage"),

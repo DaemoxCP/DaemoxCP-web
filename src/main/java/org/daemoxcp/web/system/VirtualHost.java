@@ -487,6 +487,7 @@ public final class VirtualHost {
                 .put("archive", archive.toString()).put("folder", folder.toString())
                 .put("folderExists", Files.isDirectory(folder))
                 .put("siteUser", SiteUser.siteUserOf(vhost).map(SiteUser.User::name).orElse(""))
+                .put("ftpUsers", new JSONArray(FtpServer.namesOf(vhost)))
                 .put("names", new JSONArray(names))
                 .put("cloudflareSync", cloudflareSync)
                 // Sync off: Cloudflare is not even called.
@@ -579,6 +580,8 @@ public final class VirtualHost {
         //     crontab, read before its jail's user goes.
         String poolNote = SiteUser.removePool(vhost, folder);
         String crontabNote = SiteUser.saveCrontab(vhost, folder, placedAt);
+        // Its FTP users, its folder out of the FTP jail and whoever is connected, while its user is still there (24/12/2026).
+        String ftpNote = FtpServer.forget(vhost, line -> LOGGER.info("The FTP of " + vhost + ": " + line));
         // In a PHP jail: its pool, its folder's mount and its user there go too (PHP-JAILS.md stage 2).
         SitePhp.forget(vhost);
         // Its settings (SiteConfig) too: a site made again with the same name starts from its own.
@@ -624,7 +627,7 @@ public final class VirtualHost {
                         .put("output", reload.ok() ? "" : shown(reload.output())))
                 .put("cloudflareSync", cloudflareSync)
                 .put("dns", outcomes).put("remaining", remaining).put("dnsNote", dnsNote).put("poolNote", poolNote)
-                .put("userNote", (crontabNote + " " + userNote).strip()).put("userRemoved", userRemoved));
+                .put("userNote", String.join(" ", crontabNote, ftpNote, userNote).replaceAll(" {2,}", " ").strip()).put("userRemoved", userRemoved));
     }
 
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'");

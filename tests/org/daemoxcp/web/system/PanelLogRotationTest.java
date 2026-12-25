@@ -173,6 +173,32 @@ public class PanelLogRotationTest {
         check("  the refused one is left as it is, the missing one is not created",
                 Files.isSymbolicLink(bad) && Files.size(target) == 5000 && !Files.exists(missing));
 
+        System.out.println("\n== 4b. The FTP server's two logs, set aside only in root's own folder");
+        Path ftpLogs = Files.createDirectories(dir.resolve("ftp-logs")), usual = FtpJail.logs;
+        Path jailLog = Files.createDirectories(ftpLogs.resolve("jail")).resolve("ftp.log"), signIn = ftpLogs.resolve("sign-in.log");
+        write(jailLog, (int) PanelLogRotation.LIMIT + 1);
+        write(signIn, (int) PanelLogRotation.LIMIT + 1);
+        PanelLogRotation.logs = List.of();
+        FtpJail.logs = ftpLogs;
+        try {
+            PanelLogRotation.tick();
+            check("both past the limit: emptied, a copy of each", Files.size(jailLog) == 0 && Files.size(signIn) == 0
+                    && Files.size(ftpLogs.resolve("ftp.log.1")) == PanelLogRotation.LIMIT + 1 && Files.size(ftpLogs.resolve("sign-in.log.1")) == PanelLogRotation.LIMIT + 1);
+            try (var in = Files.list(jailLog.getParent())) {
+                check("  nothing made in the folder that the jail writes in", in.toList().equals(List.of(jailLog)));
+            }
+            // What a program that took the jail could leave in place of its log.
+            Files.delete(jailLog);
+            Files.createSymbolicLink(jailLog, big);
+            write(big, (int) PanelLogRotation.LIMIT + 1);
+            Files.delete(ftpLogs.resolve("ftp.log.1"));
+            PanelLogRotation.tick();
+            check("a link left in place of its log: what it points to is neither copied nor emptied", Files.size(big) == PanelLogRotation.LIMIT + 1 && !Files.exists(ftpLogs.resolve("ftp.log.1")));
+        } finally {
+            PanelLogRotation.logs = real;
+            FtpJail.logs = usual;
+        }
+
         System.out.println("\n== 5. The sources");
         String start = Files.readString(Path.of("src/main/java/org/daemoxcp/web/RootPartStart.java"));
         String server = Files.readString(Path.of("src/main/java/org/daemoxcp/web/webserver/SSLWebServer.java"));

@@ -8,9 +8,9 @@
 # from the server's terminal it does the same. tools/upgrade/upgrade-panel.sh and rollback-panel.sh call it.
 #
 # Usage, as root:
-#   daemoxcp-web-update check --source DIR [--version V] [--own-cert-after NAME]...
+#   daemoxcp-web-update check --source DIR [--version V] [--own-cert-after NAME]... [--account-after USER]...
 #       the running panel, and the release in DIR: its signature, its jar, whether it is newer
-#   daemoxcp-web-update upgrade --source DIR [--version V] [--own-cert-after NAME]...
+#   daemoxcp-web-update upgrade --source DIR [--version V] [--own-cert-after NAME]... [--account-after USER]...
 #       the release in DIR, checked, then installed with the round below
 #   daemoxcp-web-update upgrade --jar FILE --sha256 HEX
 #       a jar of your own (tools/build-jar.sh), with the fingerprint taken where it was built
@@ -29,6 +29,8 @@
 #   NAME only from FreeBSD Web Panel: a folder of the panel's folder, outside its sites, whose files name its shared
 #        client certificate (a program of yours). It no longer stops the update: you give it a certificate of its
 #        own for its MySQL account from the SSL page after the update, and until then it does not reach MySQL
+#   USER only from FreeBSD Web Panel: a MySQL account of the panel's that no site uses. It no longer stops the update:
+#        what connects with it afterwards needs an encrypted connection, and on this machine its own certificate
 #   V    the version DIR must hold
 #
 # Root never goes to the network for an update (ROOT-REDUCTION.md, 7a): nothing here downloads anything. Each file
@@ -320,7 +322,7 @@ COMMAND=$1
 shift
 case $COMMAND in check|upgrade|install|rollback|status) ;; *) usage ;; esac
 
-WANTED=; OWN_JAR=; OWN_SHA=; SOURCE=; TRUST_KEY=; FULL=no; FOLDER=; AFTER_ARGS=; AFTER_NAMES=
+WANTED=; OWN_JAR=; OWN_SHA=; SOURCE=; TRUST_KEY=; FULL=no; FOLDER=; AFTER_ARGS=; AFTER_NAMES=; ACCOUNT_NAMES=
 while [ $# -gt 0 ]; do
     case $1 in
         # A folder's name only (SitesBeforeUpdate.FOLDER): never a path, never a word the shell would expand.
@@ -328,6 +330,11 @@ while [ $# -gt 0 ]; do
             case $2 in [A-Za-z0-9]*) ;; *) usage ;; esac
             case $2 in *[!A-Za-z0-9._-]*) usage ;; esac
             AFTER_ARGS="$AFTER_ARGS --own-cert-after $2"; AFTER_NAMES=${AFTER_NAMES:+$AFTER_NAMES, }$2; shift 2 ;;
+        # An account's name only (SafeNames.mysqlUser's characters), for the same reason.
+        --account-after) [ $# -ge 2 ] && [ ${#2} -le 32 ] || usage
+            case $2 in [A-Za-z0-9_]*) ;; *) usage ;; esac
+            case $2 in *[!A-Za-z0-9._-]*) usage ;; esac
+            AFTER_ARGS="$AFTER_ARGS --account-after $2"; ACCOUNT_NAMES=${ACCOUNT_NAMES:+$ACCOUNT_NAMES, }$2; shift 2 ;;
         --version) [ $# -ge 2 ] || usage; WANTED=$2; shift 2 ;;
         --jar) [ $# -ge 2 ] || usage; OWN_JAR=$2; shift 2 ;;
         --sha256) [ $# -ge 2 ] || usage; OWN_SHA=$(printf '%s' "$2" | tr 'A-F' 'a-f'); shift 2 ;;
@@ -343,7 +350,7 @@ done
 [ "$COMMAND" = upgrade ] || [ -z "$OWN_JAR$OWN_SHA" ] || usage
 case $COMMAND in check|upgrade|install) ;; *) [ -z "$WANTED$SOURCE$TRUST_KEY" ] || usage ;; esac
 [ -z "$TRUST_KEY" ] || [ -n "$SOURCE" ] || usage
-case $COMMAND in check|upgrade) ;; *) [ -z "$AFTER_NAMES" ] || usage ;; esac
+case $COMMAND in check|upgrade) ;; *) [ -z "$AFTER_NAMES$ACCOUNT_NAMES" ] || usage ;; esac
 if [ -n "$OWN_JAR$OWN_SHA" ]; then
     [ -n "$OWN_JAR" ] && [ -n "$OWN_SHA" ] || usage
     [ -z "$WANTED$SOURCE$TRUST_KEY" ] || usage
@@ -351,8 +358,9 @@ fi
 
 # The panel of before, still under its old names: this program starts from them.
 detect_old_names
-if [ -n "$AFTER_NAMES" ] && [ "$OLD_NAMES" != yes ]; then
-    say "STOPPED (checks): --own-cert-after is only for the update from FreeBSD Web Panel, which is not installed here."\
+if [ -n "$AFTER_NAMES$ACCOUNT_NAMES" ] && [ "$OLD_NAMES" != yes ]; then
+    say "STOPPED (checks): --own-cert-after and --account-after are only for the update from FreeBSD Web Panel, which is"\
+" not installed here."\
 " Nothing has changed"
     exit 1
 fi
@@ -1764,7 +1772,8 @@ case $FREE_KB in ''|*[!0-9]*) fail "cannot read the free room of the pool $POOL 
 # Not now: what this program can see by itself (the panel's page says the rest before starting it).
 pgrep -x pkg >/dev/null 2>&1 && fail "a pkg is running: wait for it to finish"
 pgrep -x pkg-static >/dev/null 2>&1 && fail "a pkg-static is running: wait for it to finish"
-pgrep -f -- '/usr/sbin/freebsd-update( |$)' >/dev/null 2>&1 \
+# Not its "updatesready", which only reads: a page of the panel left on the updates asks it.
+pgrep -lf -- '/usr/sbin/freebsd-update( |$)' 2>/dev/null | grep -qv ' updatesready' \
     && fail "freebsd-update is running (FreeBSD's patches, or a PHP jail's update): wait for it to finish"
 # A version jump at work, or waiting for its restart or its packages: a boot environment made now would hold a system half way
 # between two versions. (The state file of before 24/11/2026, under its old name, is not read: any round since
@@ -1985,16 +1994,21 @@ done < "$WORK/prune-boot-environments.txt"
 AFTER_SAID=
 [ -n "$AFTER_NAMES" ] && AFTER_SAID="Now, as you chose with --own-cert-after ($AFTER_NAMES): what is there reaches MySQL only"\
 " with a certificate of its own for its MySQL account, from the SSL page (tools/upgrade/README.md, \"From FreeBSD Web Panel\")"
+ACCOUNTS_SAID=
+[ -n "$ACCOUNT_NAMES" ] && ACCOUNTS_SAID="As you chose with --account-after ($ACCOUNT_NAMES): these MySQL accounts have no site;"\
+" what connects with one needs an encrypted connection, and on this machine its own certificate, from the SSL page"
 (
     say "DONE: first start with the migrations below, silent second start, state same as the snapshot."
     cat "$WORK/first-start-migrations.txt"
     [ -z "$AFTER_SAID" ] || say "$AFTER_SAID"
+    [ -z "$ACCOUNTS_SAID" ] || say "$ACCOUNTS_SAID"
 ) >> "$WORK/summary.txt"
 STEP=done
 status done done "$TARGET runs; the boot environment $BE and $WORK stay for the way back"
 say ""
 say "DONE: $TARGET runs. Second start with nothing to do, state same as the snapshot."
 [ -z "$AFTER_SAID" ] || say "$AFTER_SAID"
+[ -z "$ACCOUNTS_SAID" ] || say "$ACCOUNTS_SAID"
 say "Left, to go back while they are needed:"
 say "  the boot environment $BE"
 say "  $WORK (the panel's data and jar from before, and what I saw)"

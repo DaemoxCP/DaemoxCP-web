@@ -95,6 +95,18 @@ public class OutsideCheckTest {
         try { OutsideCheck.fromWorkPart(new org.json.JSONObject().put("error", "tls")); } catch (javax.net.ssl.SSLException e) { tls = true; }
         check("  a certificate refused: said as such", tls);
 
+        System.out.println("\n== A name that leads to another machine ==");
+        List<String> own = List.of("198.51.100.7", "2001:db8:0:0:0:0:0:7");
+        check("to one of the server's addresses: no", !OutsideCheck.elsewhere(List.of("198.51.100.7", "203.0.113.9"), own)
+                && !OutsideCheck.elsewhere(List.of("2001:db8:0:0:0:0:0:7"), own));
+        check("to none of them: yes", OutsideCheck.elsewhere(List.of("203.0.113.9"), own));
+        check("one of the two not known: nothing is said", !OutsideCheck.elsewhere(List.of(), own) && !OutsideCheck.elsewhere(List.of("203.0.113.9"), List.of()));
+
+        check("an address nobody reaches from outside (a home network, a provider's NAT, this machine) is not one to compare",
+                java.util.stream.Stream.of("192.168.1.5", "10.0.0.2", "100.64.0.1", "100.127.255.254", "127.0.0.1", "169.254.1.1", "fe80::1", "fd00::1", "not one")
+                        .noneMatch(OutsideCheck::everyoneReaches)
+                && java.util.stream.Stream.of("198.51.100.7", "100.63.255.255", "100.128.0.1", "2001:db8::7").allMatch(OutsideCheck::everyoneReaches));
+
         System.out.println("\n== The texts ==");
         for (String lang : new String[]{"en", "it"}) {
             I18n.setCurrent(lang);

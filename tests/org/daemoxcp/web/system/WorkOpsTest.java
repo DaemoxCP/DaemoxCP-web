@@ -242,6 +242,33 @@ public class WorkOpsTest {
         check("  every changing operation of the sites once per request, first thing (" + changingOps.size() + " of " + changingDefined + "; not: "
                 + notOnce + ")", notOnce.isEmpty() && changingOps.size() == 16 && changingDefined == 16);
 
+        System.out.println("\n== 1b. The sites' FTP users ==");
+        java.util.Map<String, String> ftp = java.util.Map.of("ftp_on", "turn_on", "ftp_off", "turn_off", "ftp_users_again", "start_again", "ftp_user_add", "add_user",
+                "ftp_user_change", "change_user", "ftp_user_password", "new_password", "ftp_user_remove", "remove_user");
+        check("its page's requests only: the state and a job read, each change only for its own action, none after its request",
+                java.util.stream.Stream.of("ftp_state", "ftp_job").map(WorkOps.OPS::get).allMatch(o -> !o.changing() && o.actions() == null)
+                        && ftp.entrySet().stream().allMatch(e -> WorkOps.OPS.get(e.getKey()).changing() && Set.of(e.getValue()).equals(WorkOps.OPS.get(e.getKey()).actions()))
+                        && WorkOps.OPS.values().stream().filter(o -> o.name().startsWith("ftp_")).allMatch(o -> o.routes().equals(Set.of("/api/ftp")) && !o.afterRequest())
+                        && WorkOps.OPS.keySet().stream().filter(n -> n.startsWith("ftp_")).count() == ftp.size() + 2);
+        JSONObject nowhere = new JSONObject().put("domain", "no-such-site.example.net").put("name", "shop").put("on", true);
+        for (String op : java.util.List.of("ftp_user_add", "ftp_user_change", "ftp_user_password", "ftp_user_remove")) {
+            String ftpAsked = WorkOps.open("/api/ftp", true, "owner", "ftp-" + op, "203.0.113.6", "panel.example.net", "", ftp.get(op));
+            JSONObject none = WorkOps.run(ftpAsked, op, nowhere);
+            check("  " + op + ": a site there is not, said; asked again by the same request, refused", !none.has("refused") && !none.optBoolean("exists", true) && !none.has("result")
+                    && WorkOps.run(ftpAsked, op, nowhere).has("refused"));
+            WorkOps.close(ftpAsked);
+        }
+        String turnOn = WorkOps.open("/api/ftp", true, "owner", "ftp-on", "203.0.113.6", "panel.example.net", "", "turn_on");
+        JSONObject noKind = WorkOps.run(turnOn, "ftp_on", new JSONObject().put("kind", "none"));
+        check("  ftp_on: a certificate that is neither of the two refused, no job; once per request (" + noKind + ")", noKind.has("result")
+                && !noKind.getJSONObject("result").optBoolean("success") && !noKind.getJSONObject("result").has("jobId")
+                && WorkOps.run(turnOn, "ftp_on", new JSONObject().put("kind", "none")).has("refused"));
+        check("  and never turns it off", WorkOps.run(turnOn, "ftp_off", null).has("refused"));
+        WorkOps.close(turnOn);
+        String ftpOps = Files.readString(Path.of("src/main/java/org/daemoxcp/web/system/SiteFtp.java"));
+        check("  ftp_off and ftp_users_again too, first thing", java.util.List.of("ftp_off", "ftp_users_again").stream()
+                .allMatch(n -> ftpOps.replaceAll("\\s+", " ").contains("\"" + n + "\", route, true, false, (ctx, a) -> { ctx.once(\"" + n + "\");")));
+
         System.out.println("\n== 2. After the request ==");
         WorkOps.close(changing);
         check("closed: an operation a job may use is still served", WorkOps.refusal(changing, "test_job") == null);

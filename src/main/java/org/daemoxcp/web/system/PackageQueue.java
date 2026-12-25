@@ -115,6 +115,9 @@ public final class PackageQueue {
     }
 
     private static String take(String id, String description, boolean notWithOpenList) {
+        // Between the end of the job that asked for it and its own turn, and while it starts the panel again without
+        // holding it: the update of the panel's Java works outside the panel.
+        if (notWithOpenList && JavaUpdate.running()) return I18n.tr("server.turn.javaRunning");
         Turn fresh = new Turn(id, description, System.currentTimeMillis());
         while (!IN_PROGRESS.compareAndSet(null, fresh)) {
             String holder = holder();

@@ -55,7 +55,7 @@ const DEFAULTS = {
     'GET /api/vhost_https': { status: 200, body: { success: true, sites: {}, noSniff: true, referrerPolicy: true, frameOptions: true, hstsPreload: false } },
     'GET /api/vhost_checker': { status: 200, body: { success: true, issues: [], issues_count: 0, nginx_config_valid: true } },
     'GET /delete_vhost': { status: 200, body: { success: true, conf: 'shop.conf', archive: 'archive', folder: 'shop', folderExists: true,
-        siteUser: '', cloudflareSync: false, dns: null } },
+        siteUser: '', ftpUsers: ['designer', 'photos'], cloudflareSync: false, dns: null } },
     'POST /delete_vhost': { status: 200, body: { success: true, vhost: SHOP, archive: 'archive', folder: 'shop', reload: { ok: true }, dns: [],
         cloudflareSync: false } },
     'POST /vhost_cf_sync': { status: 200, body: { success: true } },
@@ -207,6 +207,7 @@ function exactly(a, fields) {
     }
     let opened = await openDelete();
     const preview = lastSent('GET', '/delete_vhost');
+    check('the FTP users that go with the site, named', await page.$eval('#delFtp', e => !e.classList.contains('d-none') && e.textContent.includes('designer, photos')));
     check('the preview: a GET with the site\'s name, no body (' + preview.query + ')', opened && preview.query === '?vhostname=' + SHOP && !preview.body);
     replies['POST /delete_vhost'] = { status: 409, body: { success: false, error: 'Another change of the sites is running' } };
     await click('#confirmDelete');

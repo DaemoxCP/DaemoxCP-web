@@ -3,6 +3,7 @@ package org.daemoxcp.web.handlers.mysql;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import org.daemoxcp.web.i18n.I18n;
+import org.daemoxcp.web.system.MysqlConfigChange;
 import org.daemoxcp.web.webserver.ExchangeHelpers;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -28,10 +29,11 @@ public class MysqlConfigApi implements HttpHandler {
     static volatile String myCnfPath = "/usr/local/etc/mysql/my.cnf";
     static volatile String backupFolder = "/usr/local/etc/mysql/backups";
     /**
-     * MySQL restarted and reloaded by its rc.d script, true when it answered 0, and pf following my.cnf (PfPolicy); a
+     * MySQL restarted by its rc.d script, true once MySQL answers (the script answers 0 also when mysqld did not start:
+     * MysqlConfigChange.answers), and reloaded, true when it answered 0; pf following my.cnf (PfPolicy); a
      * test gives its own, so that MySQL, which other tests use at the same time, is never restarted by this one.
      */
-    static volatile java.util.function.BooleanSupplier restarter = () -> mysqlService("restart");
+    static volatile java.util.function.BooleanSupplier restarter = () -> mysqlService("restart") && MysqlConfigChange.answers();
     static volatile java.util.function.BooleanSupplier reloader = () -> mysqlService("reload");
     static volatile Runnable pfFollows = org.daemoxcp.web.security.PfPolicy::ensure;
     /** The choice "everyone" of the list (MysqlClients), read and set; others in the tests, which never touch the real list or pf. */
@@ -43,32 +45,16 @@ public class MysqlConfigApi implements HttpHandler {
     /** Who reaches MySQL from outside, by name: this machine only, the list, everyone. */
     static final java.util.List<String> REMOTE_MODES = java.util.List.of("local", "list", "everyone");
 
-    /**
-     * my.cnf written with the text. One that was there keeps its rights; a new one is root's and readable by mysqld
-     * (rw-r--r--, MysqlTlsConf.RIGHTS), whatever the panel's umask (077): mysqld reads its option files as mysql, and
-     * one it cannot read is skipped. Until 05/12/2026 a new one was the panel's alone.
-     */
+    /** my.cnf written with the text, its rights kept (MysqlConfigChange.write). */
     public static void writeMyCnf(Path file, String content) throws IOException {
-        writeMyCnf(file, content.getBytes(StandardCharsets.UTF_8));
+        writeMyCnf(file, MysqlConfigChange.bytes(content));
     }
 
     /** writeMyCnf with the bytes as they are (a backup's). */
     static void writeMyCnf(Path file, byte[] content) throws IOException {
-        // Whole, or as it was: with the disk full an empty my.cnf would stop MySQL. A link stays, what it leads to is written.
-        Path real = Files.isSymbolicLink(file) && Files.exists(file) ? file.toRealPath() : file;
-        org.daemoxcp.web.system.AtomicReplace.bytesKeepingRights(real, content, org.daemoxcp.web.system.MysqlTlsConf.RIGHTS);
+        MysqlConfigChange.write(file, content);
     }
 
-    /**
-     * my.cnf given a backup's bytes (writeMyCnf: one that was there keeps its rights), then made readable by
-     * mysqld if it was not (MysqlTlsConf.readable). What that did, or null. Until 05/12/2026 the restore was a Files.copy
-     * with REPLACE_EXISTING: a new my.cnf with the backup's rights less the panel's umask, root's alone (the backups are
-     * made under the 077 too), which mysqld, reading its option files as mysql, could not read at its restart.
-     */
-    public static String restoreMyCnf(Path backup, Path myCnf) throws IOException {
-        writeMyCnf(myCnf, Files.readAllBytes(backup));
-        return org.daemoxcp.web.system.MysqlTlsConf.readable(myCnf);
-    }
     /** MySQL's slow log; a test gives a file of its own, mysql's, never MySQL's. */
     static volatile String slowLogPath = "/var/db/mysql/slow.log";
 
@@ -609,6 +595,21 @@ public class MysqlConfigApi implements HttpHandler {
 
     // ===== POST ACTIONS =====
 
+    /** my.cnf's new text, taken only if MySQL takes it, and MySQL restarted with it (MysqlConfigChange). */
+    private static MysqlConfigChange.Outcome inUse(String content) throws IOException {
+        return MysqlConfigChange.apply(Paths.get(myCnfPath), MysqlConfigChange.bytes(content), MysqlConfigApi::restartMysql);
+    }
+
+    /** What became of the new text, for the page: done, or a refusal that says what MySQL runs with now. */
+    private static void said(JSONObject response, MysqlConfigChange.Outcome o) {
+        switch (o.done()) {
+            case SAVED -> response.put("success", true);
+            case REFUSED -> refuse(response, 400, I18n.tr("server.mysqlConf.refused", Map.of("why", o.why())));
+            case PUT_BACK -> refuse(response, 500, I18n.tr("server.mysqlConf.putBack"));
+            case DOWN -> refuse(response, 500, I18n.tr("server.mysqlConf.down"));
+        }
+    }
+
     private static boolean restartMysql() {
         return restarter.getAsBoolean();
     }
@@ -658,33 +659,32 @@ public class MysqlConfigApi implements HttpHandler {
             String backup = createBackup();
 
             // Update each parameter
+            Map<String, String> values = new LinkedHashMap<>();
             for (String key : params.keySet()) {
                 String value = String.valueOf(params.get(key));
                 // Convert size values
                 if (isSize(key)) value = parseSize(value);
                 content = updateConfigParam(content, key, value);
-
-                // Also try SET GLOBAL for hot-reload params
-                if (!needsRestart) {
-                    try (Connection conn = getMysqlConnection();
-                         Statement stmt = conn.createStatement()) {
-                        stmt.execute("SET GLOBAL " + key + " = " + value);
-                    } catch (Exception e) {
-                        // Some params can't be set dynamically
-                        LOGGER.log(Level.FINE, "Could not SET GLOBAL " + key, e);
-                    }
-                }
+                values.put(key, value);
             }
 
-            // Write updated config
-            writeMyCnf(mycnfPath, content);
-
-            boolean restarted = needsRestart && restartMysql();
-            // Saved, and MySQL not back when it was asked to restart: said as such (until 06/12/2026 the page said "saved").
-            if (needsRestart && !restarted) refuse(response, 500, I18n.tr("server.mysqlConf.savedNoRestart"));
-            else response.put("success", true).put("restarted", restarted);
+            // In use if MySQL takes it, otherwise as before (MysqlConfigChange).
+            MysqlConfigChange.Outcome o = MysqlConfigChange.apply(mycnfPath, MysqlConfigChange.bytes(content),
+                    needsRestart ? MysqlConfigApi::restartMysql : null);
+            // Without a restart, the ones MySQL can change while it runs are in use at once.
+            if (o.saved() && !needsRestart) for (Map.Entry<String, String> v : values.entrySet()) {
+                try (Connection conn = getMysqlConnection();
+                     Statement stmt = conn.createStatement()) {
+                    stmt.execute("SET GLOBAL " + v.getKey() + " = " + v.getValue());
+                } catch (Exception e) {
+                    // Some params can't be set dynamically
+                    LOGGER.log(Level.FINE, "Could not SET GLOBAL " + v.getKey(), e);
+                }
+            }
+            said(response, o);
+            if (o.saved()) response.put("restarted", needsRestart);
             ExchangeHelpers.audit(exchange, sessionId, "MYSQL_PARAMS_SAVED", String.join(" ", said) + " backup=" + backup
-                    + (needsRestart ? " restarted=" + restarted : ""));
+                    + (needsRestart || !o.saved() ? " " + o.audit() : ""));
         } catch (Exception e) {
             LOGGER.log(Level.SEVERE, "Error saving quick params", e);
             failed(response, e);
@@ -713,19 +713,13 @@ public class MysqlConfigApi implements HttpHandler {
             // The text before, kept: its name goes into the audit line.
             String backup = createBackup();
 
-            // Write new content
-            writeMyCnf(Paths.get(myCnfPath), content);
-
-            // Restart MySQL
-            boolean restarted = restartMysql();
+            MysqlConfigChange.Outcome o = inUse(content);
             // The text may have changed bind-address or port: pf follows (PfPolicy).
             pfFollows.run();
 
-            // Until 06/12/2026 a MySQL that did not restart was "saved and restarted" on the page.
-            if (restarted) response.put("success", true).put("restarted", true);
-            else refuse(response, 500, I18n.tr("server.mysqlConf.savedNoRestart"));
-            ExchangeHelpers.audit(exchange, sessionId, "MYSQL_MYCNF_SAVED", "bytes=" + content.length() + " backup=" + backup
-                    + " restarted=" + restarted);
+            said(response, o);
+            if (o.saved()) response.put("restarted", true);
+            ExchangeHelpers.audit(exchange, sessionId, "MYSQL_MYCNF_SAVED", "bytes=" + content.length() + " backup=" + backup + " " + o.audit());
         } catch (Exception e) {
             LOGGER.log(Level.SEVERE, "Error saving my.cnf", e);
             failed(response, e);
@@ -800,28 +794,27 @@ public class MysqlConfigApi implements HttpHandler {
             }
             String backup = "-";
             // In the audit line: true or false when MySQL was restarted, "unneeded" when it listens as before.
-            boolean restarted = true;
-            String restart = "unneeded";
+            MysqlConfigChange.Outcome o = null;
+            String restart = "restarted=unneeded";
             if (remote != remoteBefore) {
                 backup = createBackup();
                 String bind = org.daemoxcp.web.system.MysqlListen.bindFor(remote);
-                writeMyCnf(mycnfPath, org.daemoxcp.web.system.MysqlListen.withCurrentComment(updateConfigParam(content, "bind-address", bind)));
-                restarted = restartMysql();
-                restart = String.valueOf(restarted);
+                o = inUse(org.daemoxcp.web.system.MysqlListen.withCurrentComment(updateConfigParam(content, "bind-address", bind)));
+                restart = o.audit();
             }
-            // Wider last: every address only once MySQL listens as chosen.
-            if (everyone && !everyoneBefore && !everyoneSet.apply(true).optBoolean("success")) {
+            // Wider last: every address only once MySQL listens as chosen, never when it went back to how it was.
+            if (everyone && !everyoneBefore && (o == null || o.saved()) && !everyoneSet.apply(true).optBoolean("success")) {
                 refuse(response, 500, I18n.tr("mysqlConf.clients.err.notSaved"));
                 ExchangeHelpers.audit(exchange, sessionId, "MYSQL_REMOTE_ACCESS_SET", "mode=" + mode + " before=" + before
-                        + " backup=" + backup + " restarted=" + restart + " everyone=not saved");
+                        + " backup=" + backup + " " + restart + " everyone=not saved");
                 return;
             }
             // pf follows: MySQL's port let in only while MySQL listens beyond this machine (PfPolicy).
             pfFollows.run();
             ExchangeHelpers.audit(exchange, sessionId, "MYSQL_REMOTE_ACCESS_SET", "mode=" + mode + " before=" + before
-                    + " backup=" + backup + " restarted=" + restart);
-            if (!restarted) {
-                refuse(response, 500, I18n.tr("server.mysqlConf.restartFailed"));
+                    + " backup=" + backup + " " + restart);
+            if (o != null && !o.saved()) {
+                said(response, o);
                 return;
             }
             getRemoteClients(response);
@@ -848,17 +841,13 @@ public class MysqlConfigApi implements HttpHandler {
             String content = Files.exists(mycnfPath) ? Files.readString(mycnfPath) : "[mysqld]\n";
 
             String backup = createBackup();
-            content = org.daemoxcp.web.system.MysqlListen.withCurrentComment(updateConfigParam(content, "bind-address", bindAddress));
-            writeMyCnf(mycnfPath, content);
-
-            // Restart MySQL (bind-address requires restart)
-            boolean restarted = restartMysql();
+            // bind-address requires a restart
+            MysqlConfigChange.Outcome o = inUse(org.daemoxcp.web.system.MysqlListen.withCurrentComment(updateConfigParam(content, "bind-address", bindAddress)));
             // pf follows: the MySQL port is let in only while MySQL is open to other machines (PfPolicy).
             pfFollows.run();
 
-            if (restarted) response.put("success", true);
-            else refuse(response, 500, I18n.tr("server.mysqlConf.restartFailed"));
-            ExchangeHelpers.audit(exchange, sessionId, "MYSQL_REMOTE_SET", "enable=" + enable + " backup=" + backup + " restarted=" + restarted);
+            said(response, o);
+            ExchangeHelpers.audit(exchange, sessionId, "MYSQL_REMOTE_SET", "enable=" + enable + " backup=" + backup + " " + o.audit());
         } catch (Exception e) {
             LOGGER.log(Level.SEVERE, "Error setting remote connections", e);
             failed(response, e);
@@ -891,15 +880,9 @@ public class MysqlConfigApi implements HttpHandler {
 
             for (String param : names) content = updateConfigParam(content, param, KAFKA_REQUIRED.get(param));
 
-            writeMyCnf(mycnfPath, content);
-
-            // Restart MySQL
-            boolean restarted = restartMysql();
-
-            if (restarted) response.put("success", true);
-            else refuse(response, 500, I18n.tr("server.mysqlConf.savedNoRestart"));
-            ExchangeHelpers.audit(exchange, sessionId, "MYSQL_KAFKA_FIXED", "params=" + String.join(",", names) + " backup=" + backup
-                    + " restarted=" + restarted);
+            MysqlConfigChange.Outcome o = inUse(content);
+            said(response, o);
+            ExchangeHelpers.audit(exchange, sessionId, "MYSQL_KAFKA_FIXED", "params=" + String.join(",", names) + " backup=" + backup + " " + o.audit());
         } catch (Exception e) {
             LOGGER.log(Level.SEVERE, "Error fixing Kafka params", e);
             failed(response, e);
@@ -996,18 +979,20 @@ public class MysqlConfigApi implements HttpHandler {
             // Create backup of current config first
             String backup = createBackup();
 
-            // Restore: whole, readable by mysqld (restoreMyCnf)
-            String repaired = restoreMyCnf(backupPath, Paths.get(myCnfPath));
-            if (repaired != null) LOGGER.info("[MysqlConfigApi] DONE: " + repaired);
-
-            // Restart MySQL
-            boolean restarted = restartMysql();
-
-            // Until 06/12/2026 a MySQL that did not restart was "restored and restarted" on the page.
-            if (restarted) response.put("success", true).put("restarted", true);
-            else refuse(response, 500, I18n.tr("server.mysqlConf.savedNoRestart"));
-            ExchangeHelpers.audit(exchange, sessionId, "MYSQL_MYCNF_RESTORED", "from=" + backupPath.getFileName() + " backup=" + backup
-                    + " restarted=" + restarted);
+            // The backup's bytes, my.cnf keeping its rights and readable by mysqld (MysqlTlsConf.readable: until 05/12/2026 a
+            // Files.copy gave it the backup's, root's alone, and MySQL did not start), if MySQL takes them; otherwise as it was.
+            MysqlConfigChange.Outcome o = MysqlConfigChange.apply(Paths.get(myCnfPath), Files.readAllBytes(backupPath), () -> {
+                try {
+                    String repaired = org.daemoxcp.web.system.MysqlTlsConf.readable(Paths.get(myCnfPath));
+                    if (repaired != null) LOGGER.info("[MysqlConfigApi] DONE: " + repaired);
+                } catch (IOException e) {
+                    LOGGER.log(Level.WARNING, "my.cnf not made readable by mysqld", e);
+                }
+                return restartMysql();
+            });
+            said(response, o);
+            if (o.saved()) response.put("restarted", true);
+            ExchangeHelpers.audit(exchange, sessionId, "MYSQL_MYCNF_RESTORED", "from=" + backupPath.getFileName() + " backup=" + backup + " " + o.audit());
         } catch (Exception e) {
             LOGGER.log(Level.SEVERE, "Error restoring backup", e);
             failed(response, e);
@@ -1037,13 +1022,15 @@ public class MysqlConfigApi implements HttpHandler {
                 if (line.isEmpty() || line.startsWith("#") || line.startsWith("[")) continue;
 
                 // Check if line has valid format (key = value or key=value)
-                if (!line.contains("=") && !line.startsWith("!")) {
+                if (!line.contains("=") && !line.startsWith("!") && !line.matches("[A-Za-z0-9_-]+")) {
                     response.put("valid", false);
                     response.put("message", I18n.tr("server.mysqlConf.badSyntax", java.util.Map.of("line", i + 1, "text", line)));
                     return;
                 }
             }
 
+            // How it is written. What the options are worth, MySQL says when the text is saved (MysqlConfigChange): its
+            // check runs mysqld, which this action, open to who may only look, does not.
             response.put("valid", true);
 
         } catch (Exception e) {

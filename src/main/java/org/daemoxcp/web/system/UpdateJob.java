@@ -36,8 +36,9 @@ public final class UpdateJob {
     // leaves packages unlocked and services stopped.
     static {
         RunningWork.watch(() -> {
+            // The one on the package turn is told by the turn (PackageQueue.holder).
             for (UpdateJob j : JOBS.values())
-                if (j.finishedAt == 0) return RunningWork.described(j.label, j.id);
+                if (j.finishedAt == 0 && !j.id.equals(PackageQueue.holderId())) return RunningWork.described(j.label, j.id);
             return null;
         });
     }
@@ -48,6 +49,8 @@ public final class UpdateJob {
     public final String label;
     public volatile String status = "pending";
     public volatile String errorMessage = "";
+    /** What it began goes on outside the panel after its end (JavaUpdate): its way back stays, whatever changed so far. */
+    public volatile boolean handedOver;
     /** The final message of a job that went well, shown as it is. */
     public volatile String outcome = "";
     public volatile int step;

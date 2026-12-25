@@ -72,6 +72,8 @@ public final class PackageJobWatch {
         String relocked = relockOnce();
         if (RestartLock.ahead() || ServerStart.going.getAsBoolean()) return relocked;
         String completed = InterruptedJobRecovery.completeIfInterrupted(new RealMachine());
+        // The update of the panel's Java, which works outside the panel: one that was cut and that nothing put in order.
+        JavaUpdate.settle();
         // Asked again: completing may take minutes, and a restart scheduled meanwhile would cut what goes on.
         return relocked + completed + (installing().isEmpty() && !RestartLock.ahead() ? goOn.get() : "");
     }

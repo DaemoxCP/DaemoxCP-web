@@ -110,4 +110,8 @@ then structureBroken=0; else structureBroken=1; fi
 rm -rf "$DIR"
 echo
 if [ "$bad" -eq 0 ]; then echo "ALL $total PAGES HAVE VALID JAVASCRIPT"; else echo "$bad PAGES OF $total WITH BROKEN JAVASCRIPT"; fi
-if [ "$bad" -ne 0 ] || [ "$structureBroken" -ne 0 ]; then exit 1; fi
+# Every notice of the kind its words are (green for done, red for refused): read in the sources.
+notices=0; node "$(dirname "$0")/notice-kinds.js" || notices=1
+# Every button and card that a text sends to is there, with that name: read in the sources too.
+names=0; node "$(dirname "$0")/named-buttons.js" || names=1
+if [ "$bad" -ne 0 ] || [ "$structureBroken" -ne 0 ] || [ "$notices" -ne 0 ] || [ "$names" -ne 0 ]; then exit 1; fi

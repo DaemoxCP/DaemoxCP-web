@@ -58,6 +58,8 @@ public final class InstallCheck {
     static final class Facts {
         String release = "", machine = "";
         boolean root = true;
+        /** The base system installed as packages (pkgbase): freebsd-update, and the panel with it, does not update it. */
+        boolean packagedBase;
         Boolean zfs = true, proc = true, procAtBoot = true, clock = true, dns = true;
         /** In MB; below zero when not known. */
         long freeMb = -1, memoryMb = -1;
@@ -67,7 +69,7 @@ public final class InstallCheck {
         int port = 2096;
         boolean certificate;
         List<String> certificateErrors = List.of();
-        boolean selfSigned;
+        boolean selfSigned, onlyForTheProxy;
         Boolean throughCloudflare;
         /** The names of the sites on this server: the panel's must be none of them. */
         List<String> sites = List.of();
@@ -83,6 +85,8 @@ public final class InstallCheck {
         /** MySQL not installed (its installation did not finish) and one set aside: what to write to put it back; or empty. */
         String mysqlAside = "";
         Boolean guarded;
+        /** The sites' FTP server turned on from the panel, and whether it lets somebody in. */
+        boolean ftp, ftpAnswers;
         /** Running now, but not at the next start of the server: the name people know, what to write after sysrc. */
         Map<String, String> notAtBoot = new java.util.LinkedHashMap<>();
         /** Off, and not enabled either: "service x start" would do nothing. The item's id, what to write after sysrc. */
@@ -113,6 +117,7 @@ public final class InstallCheck {
                 "needed", MAJOR + "." + MINOR);
         Boolean good = supported(f.release);
         out.add(good == null ? unknown("system", system) : good ? ok("system", system) : wrong("system", system));
+        if (f.packagedBase) out.add(look("packagedBase", Map.of()));
         if (f.zfs != null && !f.zfs) out.add(wrong("zfs", Map.of()));
         if (!f.folder.isEmpty()) out.add(wrong("folder", Map.of("folder", f.folder)));
         else if (!f.otherFolder.isEmpty())
@@ -146,7 +151,8 @@ public final class InstallCheck {
         else if (!f.certificateErrors.isEmpty())
             out.add(new Item("certificate", OutsideCheck.State.WRONG, I18n.tr("server.installCheck.certificate"),
                     String.join(" ", f.certificateErrors), I18n.tr("server.installCheck.certificate.fix", v)));
-        else out.add(f.selfSigned ? named(f, look("certificateOwn", v)) : ok("certificate", v));
+        else if (f.selfSigned) out.add(named(f, look("certificateOwn", v)));
+        else out.add(f.onlyForTheProxy && Boolean.FALSE.equals(f.throughCloudflare) ? look("certificateProxy", v) : ok("certificate", v));
     }
 
     /** The port on the server, then the panel as a stranger finds it, then pf. */
@@ -173,6 +179,8 @@ public final class InstallCheck {
         if (!f.mysql && !f.mysqlAside.isEmpty()) out.add(look("mysqlAside", Map.of("command", f.mysqlAside)));
         else out.add(service(f, "mysql", f.mysql, f.mysqlRuns));
         if (f.nginx && f.guarded != null) out.add(f.guarded ? ok("fail2ban", Map.of()) : look("fail2ban", Map.of()));
+        // Off is how it is until somebody wants it: nothing to say.
+        if (f.ftp) out.add(service(f, "ftp", true, f.ftpAnswers));
     }
 
     private static Item service(Facts f, String id, boolean installed, boolean runs) {
@@ -209,7 +217,7 @@ public final class InstallCheck {
 
     /** What the same thing is called in each of its cases: its title is one. */
     private static final Map<String, String> TITLES = Map.ofEntries(Map.entry("nameOfASite", "name"),
-            Map.entry("certificateNone", "certificate"), Map.entry("certificateOwn", "certificate"),
+            Map.entry("certificateNone", "certificate"), Map.entry("certificateOwn", "certificate"), Map.entry("certificateProxy", "certificate"),
             Map.entry("portOff", "port"), Map.entry("portTaken", "port"), Map.entry("procAtBoot", "proc"),
             Map.entry("pfOff", "pf"), Map.entry("pfEveryone", "pf"), Map.entry("pfNotYet", "pf"),
             Map.entry("nginxNone", "nginx"), Map.entry("phpNone", "php"), Map.entry("phpOnServer", "php"), Map.entry("mysqlNone", "mysql"), Map.entry("mysqlAside", "mysql"),
@@ -292,6 +300,7 @@ public final class InstallCheck {
         f.root = "root".equals(System.getProperty("user.name"));
         f.release = run(10, "/bin/freebsd-version", "-u").outputTrim();
         f.machine = run(10, "/usr/bin/uname", "-p").outputTrim();
+        f.packagedBase = packagedBase();
         f.zfs = run(15, "/sbin/zfs", "list", "-H", "-o", "name", "/").success();
         // The web part and the work part run with users of their own: any user must be able to enter the folder (README, step 2).
         String jar = PanelSeparation.jarPath();
@@ -322,6 +331,19 @@ public final class InstallCheck {
         }
     }
 
+    /** What to say before an installation starts on a base system made of packages; null on the others. */
+    public static String packagedBaseWarning() {
+        return packagedBase() ? I18n.tr("server.installCheck.packagedBase.text") + "\n\n" + I18n.tr("server.installCheck.packagedBase.fix") : null;
+    }
+
+    /** The base system installed as packages: what FreeBSD 15.2's installer calls "Packages" (25/12/2026). */
+    static boolean packagedBase() {
+        // Without a package installed yet there is no pkg either: /usr/sbin/pkg would ask to install itself.
+        if (!Files.isExecutable(Path.of("/usr/local/sbin/pkg"))) return false;
+        Shell.Result r = run(60, "/usr/local/sbin/pkg", "query", "%n");
+        return r.success() && r.output().lines().anyMatch(l -> l.startsWith("FreeBSD-"));
+    }
+
     private static boolean resolves(String name) {
         try {
             return java.net.InetAddress.getAllByName(name).length > 0;
@@ -350,12 +372,9 @@ public final class InstallCheck {
         if (f.certificate) {
             PemTls.Check c = PemTls.check(f.host, certificate, key, chain, Instant.now());
             f.certificateErrors = c.errors();
-            try {
-                java.security.cert.X509Certificate leaf = PemTls.certificates(certificate).get(0);
-                f.selfSigned = leaf.getIssuerX500Principal().equals(leaf.getSubjectX500Principal());
-            } catch (Exception e) {
-                // unreadable: the check above says it
-            }
+            PemTls.Issuer by = PemTls.issuer(certificate);
+            f.selfSigned = by == PemTls.Issuer.ITSELF;
+            f.onlyForTheProxy = by == PemTls.Issuer.CLOUDFLARE_PROXY;
         }
         List<String> sites = VirtualHost.inventoryRead();
         if (sites != null) f.sites = sites;
@@ -405,6 +424,9 @@ public final class InstallCheck {
             JSONObject guard = Fail2ban.status();
             f.guarded = guard.optBoolean("success") ? guard.optBoolean("protected") : null;
         }
+        f.ftp = FtpServer.on();
+        if (f.ftp) f.ftpAnswers = FtpServer.answers();
+        if (f.ftp) atBoot(f, "ftp", "FTP", f.ftpAnswers, AtBoot.missing(FtpJail.NAME));
         if (f.nginx) atBoot(f, "nginx", "nginx", f.nginxRuns, AtBoot.missing("nginx"));
         if (f.php && f.phpInJails) atBoot(f, "php", "PHP", f.phpRuns, PhpJails.missingAtBoot());
         if (f.php && f.phpOnServer) atBoot(f, "phpOnServer", "PHP-FPM", f.phpOnServerRuns, AtBoot.missing("php_fpm"));

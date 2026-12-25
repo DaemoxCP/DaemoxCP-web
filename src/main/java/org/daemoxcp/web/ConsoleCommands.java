@@ -171,6 +171,15 @@ final class ConsoleCommands {
         return 0;
     }
 
+    /** Whoever installs has read that the panel does not update a base system made of packages, and goes on. */
+    private static boolean packagedBaseAccepted;
+
+    /** Cancel is the button already selected: Enter does not go on. */
+    private static boolean goOnAllTheSame(MultiWindowTextGUI gui, String text) {
+        return new Welcome(I18n.tr("console.install.beforeTitle"), text, com.googlecode.lanterna.gui2.dialogs.MessageDialogButton.Cancel,
+                com.googlecode.lanterna.gui2.dialogs.MessageDialogButton.OK).show(gui) == com.googlecode.lanterna.gui2.dialogs.MessageDialogButton.OK;
+    }
+
     /**
      * Before an installation from the menu touches anything: what would stop it halfway (no network, no space, no ZFS
      * for PHP's jail), said with what to do. False when it must not start.
@@ -181,15 +190,22 @@ final class ConsoleCommands {
         w.setHints(java.util.List.of(Window.Hint.CENTERED));
         gui.addWindow(w);
         java.util.List<String> stops;
+        String packagedBase;
         try {
             gui.updateScreen();
             stops = org.daemoxcp.web.system.InstallCheck.beforeInstalling(jail);
+            packagedBase = stops.isEmpty() && !packagedBaseAccepted ? org.daemoxcp.web.system.InstallCheck.packagedBaseWarning() : null;
         } catch (java.io.IOException e) {
             throw new java.io.UncheckedIOException(e);
         } finally {
             w.close();
         }
-        if (stops.isEmpty()) return true;
+        if (stops.isEmpty()) {
+            if (packagedBase == null) return true;
+            // It works, but not FreeBSD's updates: now, with nothing on the server, it is easy to change. Asked once.
+            packagedBaseAccepted = goOnAllTheSame(gui, packagedBase + I18n.tr("console.stop.packagedBase"));
+            return packagedBaseAccepted;
+        }
         new Welcome(I18n.tr("console.stop.title"), I18n.tr("console.stop.text") + "\n\n- " + String.join("\n\n- ", stops)).show(gui);
         return false;
     }

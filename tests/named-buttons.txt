@@ -1,0 +1,43 @@
+# Names between quotes in the panel's texts that are not the panel's own, for tests/named-buttons.js: one per line.
+# Cloudflare
+DNS only
+Lists
+Create new list
+Manage lists
+Gestisci elenchi
+Security rules
+Regole di sicurezza
+Create rule
+Crea regola
+Custom rules
+Regole personalizzate
+Configurations
+SSL/TLS
+Origin Server
+Create Certificate
+Proxied
+Proxy
+Always Use HTTPS
+Flexible
+Full (strict)
+Edit zone DNS
+Solo DNS
+# FreeBSD: its installer and its Handbook
+Packages
+Select Installation Type
+Auto (ZFS)
+Updating and Upgrading FreeBSD
+The kernel and kernel modules will be patched first
+# What the programs write: Connector/J, Debezium
+Communications link failure
+Failed to read next byte
+# The line that a command of the text writes
+OLD ... NEW ... REMOVED
+# The beginning of what a certificate's check says
+NOT signed by the current CA
+NON firmato dalla CA attuale
+# Hetzner Cloud
+Firewalls
+# Words, not buttons: a header of the browser, the panel's name until November 2026
+Origin
+FreeBSD Web Panel

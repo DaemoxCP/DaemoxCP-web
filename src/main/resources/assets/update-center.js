@@ -69,6 +69,9 @@ async function ucLoad(all) {
     state.textContent = t('uc.reading');
     if (all) {
         uc.plainBlocked = false;
+        // A job may have just changed what the rows say: they do not offer a step already done while they are read again.
+        uc.os = uc.pk = uc.jails = null;
+        ucRender();
         pkOverview();
         jailUpdLoad();
         if (typeof panelRebootRefresh === 'function') panelRebootRefresh();
@@ -110,11 +113,13 @@ function ucJailSteps() {
 }
 
 // What "Update everything" would do now, in order: FreeBSD's patches, the packages nobody protects in one plan, each
-// protected family, each PHP jail after the server. The server's packages in the order the server gives (pk.order): a
-// protected package the others' new versions depend on goes before them.
+// protected family, each PHP jail after the server, and last the Java the panel runs on, which stops the panel. The
+// server's packages in the order the server gives (pk.order): a protected package the others' new versions depend on
+// goes before them.
 function ucPlanned() {
     const os = uc.os || {}, pk = uc.pk || {}, rows = pk.packages || [], sum = pk.summary || {};
     const out = [];
+    if (ucJavaRunning()) return out;
     if (os.success && os.updatableWithFreebsdUpdate && os.readyExist && (!os.restartNeeded || os.beforeRestart))
         out.push({ kind: 'os', label: os.halfway ? t('uc.allOsHalfway') : t('uc.allOs', { target: os.readyTarget || '?' }) });
     if (pk.success && !pk.catalogError) {
@@ -122,14 +127,23 @@ function ucPlanned() {
         const steps = [], order = pk.order || [], needs = pk.needs || {};
         const place = s => { const i = order.indexOf(s.key); return i < 0 ? order.length : i; };
         if (plain > 0 && !uc.plainBlocked) steps.push({ kind: 'plain', key: '', label: tn('uc.allPlain', plain) });
-        ucSteps(rows.filter(p => p.update && p.locked && !p.leftover)).filter(x => !x.held.length).forEach(x => steps.push({ kind: 'package', key: x.key, step: x,
+        ucSteps(rows.filter(p => p.update && p.locked && !p.leftover && !p.javaFlow)).filter(x => !x.held.length).forEach(x => steps.push({ kind: 'package', key: x.key, step: x,
             label: x.members.length > 1 ? tn('uc.pkFamilyLine', x.members.length - 1, { name: x.head.name, from: x.head.installed, to: x.head.available })
                 : x.head.name + ': ' + x.head.installed + ' → ' + x.head.available }));
         steps.sort((a, b) => place(a) - place(b)).forEach(s => out.push(Object.assign(s, { needs: needs[s.key] || [] })));
     }
     ucJailSteps().forEach(x => out.push({ kind: 'jail', phpVersion: x.v, label: t('uc.allJail', { v: x.v }) }));
+    const java = pk.success && !pk.catalogError ? rows.find(p => p.javaFlow && p.locked && p.canUpdate) : null;
+    if (java) out.push({ kind: 'java', key: java.name, row: java, needs: [], label: t('uc.allJava', { from: java.installed, to: java.available }) });
     return out;
 }
+
+// Is the panel's Java being updated now? A program outside the panel does it, with the panel stopped.
+function ucJavaRunning() { return !!(uc.turn && uc.turn.java && uc.turn.java.running); }
+
+// The panel answers while everything is being started again: it is back, and only the last checks are missing. Whoever
+// signs in at once finds this page open while that lasts.
+function ucJavaLastChecks() { return ucJavaRunning() && uc.turn.java.step === 'start'; }
 
 function ucRender() {
     if (!document.getElementById('ucList')) return;
@@ -140,7 +154,8 @@ function ucRender() {
 
     // 0. "Update everything", at the top: the list of what it will do, in order, and ONE button. A protected package
     //    that is not locked first: the plan of the others would change it without its checks.
-    if (!uc.os || !uc.pk) reading('all', t('uc.everythingTitle'));
+    if (ucJavaRunning()) ucHead('all', 'todo', t('uc.everythingTitle'), ucJavaLastChecks() ? t('uc.everythingJavaChecking') : t('uc.everythingJavaRunning'));
+    else if (!uc.os || !uc.pk) reading('all', t('uc.everythingTitle'));
     else {
         const planned = ucPlanned();
         const unlocked = sum.stackUnlocked || 0;
@@ -189,7 +204,7 @@ function ucRender() {
     // 2. The packages, in one row: how many and how they are updated, the vulnerabilities; the held ones with their
     //    reason. The list one by one, collapsed below.
     const listed = uc.os && uc.pk && uc.jails && !(sum.stackUnlocked > 0) ? ucPlanned() : [];
-    const anyListed = listed.some(p => p.kind === 'plain' || p.kind === 'package');
+    const anyListed = listed.some(p => p.kind === 'plain' || p.kind === 'package' || p.kind === 'java');
     const stack = rows.filter(p => p.update && p.locked && !p.leftover);
     const plain = (sum.updates || 0) - rows.filter(p => p.update && p.locked).length;
     const steps = ucSteps(stack);
@@ -308,6 +323,8 @@ async function ucTurn() {
     uc.turn = r && r.success ? r : null;
     const now = !!(uc.turn && uc.turn.running);
     await own(ucRunningShow);
+    ucJavaOutcome();
+    if (ucJavaRunning()) { ucJavaFollow(); return; }
     ucWaitForTurn();
     if (was && !now) own(() => ucLoad(true));
     ucTurnTimer = panelLater(ucTurn, now ? 3000 : 15000);
@@ -318,9 +335,18 @@ async function ucRunningShow() {
     if (!box) return;
     const turn = uc.turn;
     if (!turn || !turn.running) { box.hidden = true; return; }
-    document.getElementById('ucRunningText').textContent = t('uc.running', { who: turn.who || '' });
+    document.getElementById('ucRunningText').textContent = ucJavaRunning() ? (ucJavaLastChecks() ? t('uc.runningJavaChecking') : t('uc.runningJava')) : t('uc.running', { who: turn.who || '' });
     box.hidden = false;
     const logBox = document.getElementById('ucRunningLogBox');
+    // The program that updates Java is not a job of the panel's: where it is, and its log, arrive with the turn.
+    if (ucJavaRunning()) {
+        const log = document.getElementById('ucRunningLog');
+        log.textContent = turn.java.log || '';
+        log.scrollTop = log.scrollHeight;
+        logBox.hidden = !turn.java.log;
+        ucRunningStep(ucJavaStep(turn.java.step));
+        return;
+    }
     if (!turn.jobId) { logBox.hidden = true; ucRunningNow(''); return; }
     const s = await sysApi('update_job_status', { jobId: turn.jobId });
     if (!(s && s.success && s.job)) return;
@@ -346,9 +372,96 @@ function ucRunningNow(text) {
         if (pkg.test(l)) detail = l;
         else if (/^\[\d+\/\d+\] /.test(l)) { step = l; detail = ''; }
     });
-    const now = [chain, step, detail].filter(Boolean).join(' — ');
-    el.textContent = now ? t('uc.runningNow', { step: now }) : '';
+    ucRunningStep([chain, step, detail].filter(Boolean).join(' — '));
+}
+function ucRunningStep(now) {
+    const el = document.getElementById('ucRunningNow');
+    if (!el) return;
+    const text = now ? t('uc.runningNow', { step: now }) : '';
+    if (el.textContent !== text) el.textContent = text;
     el.hidden = !now;
+}
+
+// Where the update of the panel's Java is, in words. The keys written in full, for I18nTest.
+function ucJavaStep(step) {
+    return { turn: t('uc.javaStep.turn'), checks: t('uc.javaStep.checks'), keep: t('uc.javaStep.keep'), stop: t('uc.javaStep.stop'),
+        install: t('uc.javaStep.install'), test: t('uc.javaStep.test'), start: t('uc.javaStep.start'), back: t('uc.javaStep.back'),
+        finish: t('uc.javaStep.finish') }[step] || '';
+}
+
+// Why it did not go as asked, in words; "detail" are names (services, users, packages) or an amount of space.
+function ucJavaWhy(j) {
+    const d = { detail: j.detail || '' };
+    return { busy: t('uc.javaWhy.busy'), plan: t('uc.javaWhy.plan'), space: t('uc.javaWhy.space', d), other_java: t('uc.javaWhy.otherJava', d),
+        port: t('uc.javaWhy.port'), copy: t('uc.javaWhy.copy'), not_stopped: t('uc.javaWhy.notStopped', d), not_started: t('uc.javaWhy.notStarted', d),
+        install: t('uc.javaWhy.install'), broken: t('uc.javaWhy.broken'), services: t('uc.javaWhy.services', d), no_java: t('uc.javaWhy.noJava'),
+        unprotected: t('uc.javaWhy.unprotected', d), interrupted: t('uc.javaWhy.interrupted'), signal: t('uc.javaWhy.interrupted') }[j.reason] || '';
+}
+
+// How the last update of the panel's Java went, at the top of the page: whoever started it was signed out by the panel's
+// restart, and reads it here afterwards. Its log below when it did not go as asked.
+function ucJavaOutcome() {
+    const box = document.getElementById('ucJava');
+    if (!box) return;
+    const j = uc.turn ? uc.turn.java : null;
+    const key = j && !j.running ? j.state + ' ' + j.updatedUtc : '';
+    if (box.dataset.shown === key) return;
+    box.dataset.shown = key;
+    box.replaceChildren();
+    box.hidden = !key;
+    if (!key) return;
+    const v = { from: j.from || '?', to: j.to || '?' };
+    const words = { done: t('uc.javaDone', v), unchanged: t('uc.javaUnchanged', v), back: t('uc.javaBack', v), failed: t('uc.javaFailed', v),
+        interrupted: t('uc.javaInterrupted', v) }[j.state] || '';
+    const alert = panelEl('div', 'alert mb-3 ' + ({ done: 'alert-success', failed: 'alert-danger' }[j.state] || 'alert-warning'));
+    alert.setAttribute('role', j.state === 'failed' ? 'alert' : 'status');
+    const title = panelEl('div', 'fw-semibold');
+    panelIconText(title, j.state === 'done' ? 'fa-circle-check' : 'fa-triangle-exclamation', words);
+    alert.append(title);
+    const why = ucJavaWhy(j);
+    if (why) alert.append(panelEl('div', 'small mt-1', why));
+    if (j.log) {
+        const details = panelEl('details', 'mt-2');
+        details.append(panelEl('summary', 'small', t('uc.showLog')), panelEl('pre', 'bg-dark text-light p-2 mt-2 mb-0 small mh-320 overflow-auto pre-wrap', j.log));
+        alert.append(details);
+    }
+    box.append(alert);
+}
+
+// While the panel's Java is updated the panel stops and starts again, and the sessions of before end with it. This page
+// asks every 3 seconds, straight with fetch: a panel that is down and one that is back without this session are told
+// apart from the answer. Back: to the sign-in page, which brings here again; not even stopped (nothing to do, or
+// refused): everything read again.
+function ucJavaFollow() {
+    if (uc.javaFollowed) return;
+    uc.javaFollowed = true;
+    clearTimeout(ucTurnTimer);
+    // The 401 of this page's other requests must not take it to the sign-in page as an ended session (panel.js).
+    window.panelUpdatePending = true;
+    ucRender();
+    const round = async () => {
+        let res = null;
+        try {
+            res = await fetch('/system_api', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': panelToken() },
+                body: JSON.stringify({ action: 'package_turn' }) });
+        } catch (e) { res = null; }
+        if (res && (res.status === 401 || res.status === 403)) { location.replace('/index?then=updates'); return; }
+        const r = res && res.ok ? await res.json().catch(() => null) : null;
+        if (r && r.success) {
+            uc.turn = r;
+            ucRunningShow();
+            if (!ucJavaRunning()) {
+                uc.javaFollowed = false;
+                window.panelUpdatePending = false;
+                ucJavaOutcome();
+                ucLoad(true);
+                ucTurn();
+                return;
+            }
+        } else ucRunningStep(t('uc.javaRestarting'));
+        panelLater(round, 3000);
+    };
+    panelQuietly(round);
 }
 
 // The rows' buttons and "Check for updates" wait for the job in progress, and say so.
@@ -419,6 +532,8 @@ async function ucEverything() {
     const busy = text => { box.innerHTML = '<i class="fas fa-spinner fa-spin me-1" aria-hidden="true"></i>' + escHtml(text); };
     const planned = ucPlanned();
     const go = [], out = [], approved = {}, waiting = [];
+    const covered = names => names.every(n => Object.prototype.hasOwnProperty.call(approved, n));
+    let java = null;
     const add = plan => ((plan && plan.changes) || []).forEach(c => { if (c.name && c.to) approved[c.name] = c.to; });
     // The new packages a step installs (a library the new version wants): the confirmation shows what will be done.
     const installs = plan => {
@@ -450,6 +565,7 @@ async function ucEverything() {
             add(plan);
             continue;
         }
+        if (p.kind === 'java') { java = { p: p, r: await sysApi('package_preflight', { package: p.key }) }; continue; }
         const r = await sysApi('package_preflight', { package: p.step.head.name });
         if (!(r.success && r.canProceed && r.signature)) {
             // Held by protected packages that have an update of their own: if an earlier step does it, this one is
@@ -468,7 +584,7 @@ async function ucEverything() {
     // fingerprint. The server checks them at their turn and runs them only if their plan stays within what was shown.
     const deferred = [];
     waiting.forEach(w => {
-        if (!w.blockers.every(b => Object.prototype.hasOwnProperty.call(approved, b))) { out.push(w.p.label + ': ' + stopOf(w.r)); return; }
+        if (!covered(w.blockers)) { out.push(w.p.label + ': ' + stopOf(w.r)); return; }
         add(w.r.plan);
         w.p.step.members.forEach(m => { approved[m.name] = m.available; });
         deferred.push({ kind: 'package', package: w.p.step.head.name, signature: '',
@@ -478,12 +594,28 @@ async function ucEverything() {
         const jails = go.findIndex(g => g.kind === 'jail');
         go.splice(jails < 0 ? go.length : jails, 0, ...deferred);
     }
+    // The panel's Java, the last: with packages its plan updates too, or waits for, only if a step before does them.
+    if (java) {
+        const r = java.r, blockers = ((r.plan && r.plan.blockers) || []).map(b => b.name).filter(Boolean);
+        const ready = r.success && r.canProceed && r.signature, others = r.others || [];
+        if (!ready && !(blockers.length && covered(blockers))) out.push(java.p.label + ': ' + stopOf(r));
+        else if (!covered(others)) out.push(java.p.label + ': ' + t('uc.allNeeds', { list: others.filter(n => !covered([n])).join(', ') }));
+        else {
+            add(r.plan);
+            approved[java.p.key] = java.p.row.available;
+            const besides = (r.services || []).filter(Boolean);
+            go.push({ kind: 'java', package: java.p.key, signature: ready ? r.signature : '',
+                label: java.p.label + (besides.length ? ' — ' + t('uc.allRestarts', { list: besides.join(', ') }) : '') + installs(r.plan) });
+        }
+    }
+    const lastJava = go.some(g => g.kind === 'java');
     box.innerHTML = '';
     ucRender();
     if (!go.length) { say('alert-warning', t('uc.allNone') + ' ' + out.join('; ')); return; }
     const lines = go.map((g, i) => (i + 1) + '. ' + g.label);
     const yes = await panelAsk({ title: tn('uc.everythingAskTitle', go.length),
-        text: t('uc.everythingAskText') + '\n' + lines.join('\n') + (out.length ? '\n' + t('uc.allLeftOut') + ' ' + out.join('; ') : ''),
+        text: t('uc.everythingAskText') + '\n' + lines.join('\n') + (lastJava ? '\n' + t('uc.everythingJavaNote') : '')
+            + (out.length ? '\n' + t('uc.allLeftOut') + ' ' + out.join('; ') : ''),
         confirm: tn('uc.everythingGo', go.length) });
     if (!yes) {
         document.getElementById('uc-all-detail').hidden = true;
@@ -494,13 +626,14 @@ async function ucEverything() {
         steps: go.map(g => g.kind === 'jail' ? { kind: 'jail', phpVersion: g.phpVersion }
             : g.kind === 'os' ? { kind: 'os' }
             : g.kind === 'plain' ? { kind: 'plain', signature: g.signature || '' }
-            : { kind: 'package', package: g.package, signature: g.signature || '' }),
+            : { kind: g.kind, package: g.package, signature: g.signature || '' }),
         approved: Object.keys(approved).map(n => ({ name: n, to: approved[n] })) });
     ucTurn();
     if (panelRefused(a)) { say('alert-danger', a.error || t('common.errorShort')); return; }
     ucFollow(a.jobId, 'all-run', 'all-log-box', 'all-log', t('uc.everythingRunning'), (ok, j) => {
         uc.done = ok && j ? j.result || '' : '';
-        ucLoad(true);
+        // The panel stops now for its Java: followed from the turn (ucJavaFollow), which reads everything again after it.
+        if (ok && lastJava) ucTurn(); else ucLoad(true);
     });
 }
 

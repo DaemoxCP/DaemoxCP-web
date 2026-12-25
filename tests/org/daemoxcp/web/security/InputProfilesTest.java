@@ -102,7 +102,8 @@ public class InputProfilesTest {
         check("the template for the fields a script makes: every profile once, with its attributes, never shown",
                 t.startsWith("<template id=\"panelInputProfiles\">") && t.contains("<input data-profile=\"username\" " + u.attributes() + ">")
                 && t.contains("<input data-profile=\"email\" " + e.attributes() + ">")
-                && t.contains("<input data-profile=\"passkey_name\" " + p.attributes() + ">") && t.split("<input ", -1).length - 1 == 3);
+                && t.contains("<input data-profile=\"passkey_name\" " + p.attributes() + ">") && t.contains("<input data-profile=\"ftp_name\" ")
+                && t.contains("<input data-profile=\"ftp_folder\" ") && t.split("<input ", -1).length - 1 == 5);
         String framed = org.daemoxcp.web.content.Layout.expand("<body>{{LAYOUT:home}}<main></main></body>", "en", java.util.Set.of(),
                 org.daemoxcp.web.content.Layout.Viewer.NOBODY);
         check("  in every page with the frame, once", framed.split("id=\"panelInputProfiles\"", -1).length - 1 == 1);

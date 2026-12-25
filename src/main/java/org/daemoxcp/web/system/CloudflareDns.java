@@ -85,6 +85,7 @@ public final class CloudflareDns {
             case "remove" -> remove(a);
             case "parent" -> parent(a);
             case "subdomain" -> subdomain(a);
+            case "straight" -> straight(a);
             case "site_plan" -> sitePlan(a);
             case "site_remove" -> siteRemove(a);
             default -> throw new IllegalArgumentException("not an operation of " + CALL);
@@ -432,6 +433,30 @@ public final class CloudflareDns {
         return SubdomainDns.create(cf, x.apiToken, zone.zoneId, name, a.optBoolean("sameIp", true), a.optString("custom", ""));
     }
 
+    /**
+     * {"name", "addresses"}: a name that leads straight to this server (SubdomainDns.straight), in the first account that
+     * holds its zone; {"said": said} when none does, or when one could not be asked.
+     */
+    static JSONObject straight(JSONObject a) {
+        String name = names(new JSONArray().put(a.optString("name"))).get(0);
+        JSONArray given = a.optJSONArray("addresses");
+        List<String> addresses = new ArrayList<>();
+        for (int i = 0; given != null && i < given.length() && i < 4; i++) addresses.add(given.optString(i, ""));
+        if (addresses.isEmpty()) return new JSONObject().put("said", said("server.vhost.cf.badIp"));
+        List<CloudflareAccount> all = accounts.get();
+        JSONObject failed = null;
+        if (all != null) for (CloudflareAccount x : all) {
+            if (x.apiToken == null || x.apiToken.isBlank()) continue;
+            CloudflareManager.ZoneLookup zone = cf.findZone(x.apiToken, name);
+            if (zone.failed) {
+                if (failed == null) failed = said("server.vhost.cf.error", Map.of("error", why(zone.reason)));
+                continue;
+            }
+            if (zone.found && CloudflareManager.isCloudflareId(zone.zoneId)) return SubdomainDns.straight(cf, x.apiToken, zone.zoneId, name, addresses);
+        }
+        return new JSONObject().put("said", failed != null ? failed : said("server.vhost.cf.noZone", Map.of("name", name)));
+    }
+
     // ===================== a site's records, for its deletion =====================
 
     private record AccountZone(CloudflareAccount account, String id, String name) {}
@@ -669,7 +694,8 @@ public final class CloudflareDns {
         return here ? said("server.vhost.dns.pointsHere") : said("server.vhost.dns.pointsTo", v);
     }
 
-    private static boolean isPublic(InetAddress a) {
+    /** False for an address of this machine, of a home or office network, or behind the provider's own NAT (100.64.0.0/10). */
+    static boolean isPublic(InetAddress a) {
         if (a.isLoopbackAddress() || a.isLinkLocalAddress() || a.isSiteLocalAddress()
                 || a.isAnyLocalAddress() || a.isMulticastAddress()) return false;
         byte[] b = a.getAddress();

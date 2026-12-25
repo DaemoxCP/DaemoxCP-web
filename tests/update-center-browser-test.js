@@ -9,6 +9,9 @@
 //   - the job is followed to its end, the server's words escaped, and the card reads itself again;
 //   - a job of another administrator is shown with its current step, and the buttons wait for it;
 //   - the notice of an interrupted job says what is still unprotected, and closing it is the server's call;
+//   - the Java the panel runs on is the last step, with what stops and the new sign-in said in the confirmation; while it
+//     is updated the page says where it is, waits for the stopped panel and goes to the sign-in page when it is back;
+//     then how it went, with the reason and the log if it did not go as asked;
 //   - the restart strip opens its window, schedules the restart, locks the page's buttons, and cancels;
 //   - the Italian page says it all in Italian, the dark theme and a phone's width hold, the page breaks no policy and
 //     every control has a name.
@@ -45,6 +48,8 @@ function check(what, ok, detail) {
 
 // ---------- the simulated server ----------
 let os, overview, jailRows, reboot, turn, notice, jobReads, plainPlan, phpPreflight, preflights;
+// The panel's Java: what the turn says once the job has ended, and a panel that is stopped, or back without this session.
+let afterJob = null, panelIs = 'up';
 const requests = [];
 function reset() {
     os = { success: true, userland: '15.1-RELEASE-p8', installedKernel: '15.1-RELEASE-p8', updatableWithFreebsdUpdate: true,
@@ -56,8 +61,8 @@ function reset() {
             { name: 'php84', installed: '8.4.19', available: '8.4.20', update: true, locked: true, stack: true, family: 'php84', role: 'PHP-FPM', canUpdate: true, whyNot: '' },
             { name: 'php84-mysqli', installed: '8.4.19', available: '8.4.20', update: true, locked: true, stack: true, family: 'php84', role: '', canUpdate: true, whyNot: '' },
             { name: 'mysql84-server', installed: '8.4.6', available: '', update: false, locked: true, stack: true, family: 'mysql84', role: 'Database', canUpdate: false, whyNot: '' },
-            { name: 'openjdk25', installed: '25.0.1', available: '25.0.2', update: true, locked: true, stack: true, family: 'openjdk25', role: 'Java', panelRuntime: true,
-              canUpdate: false, whyNot: 'The panel runs on it ' + XSS, advisory: { level: 'wait', text: 'The panel runs on it.' } }],
+            { name: 'openjdk25', installed: '25.0.1', available: '25.0.2', update: true, locked: true, stack: true, family: 'openjdk25', role: 'Java', panelRuntime: true, javaFlow: true,
+              canUpdate: false, whyNot: 'Not now, the space is little ' + XSS, advisory: { level: 'check', text: 'The panel runs on it.' } }],
         others: [{ name: 'expat', installed: '2.8.1', available: '2.8.4' }, { name: 'curl', installed: '8.20.0', available: '8.22.0' }] };
     jailRows = { '8.4': { success: true, running: true, freebsd: '15.1-RELEASE-p8', hostFreebsd: '15.1-RELEASE-p9', sameRelease: true, newerRelease: false,
         behind: true, catalog: 'refreshed', packages: [{ name: 'php84', installed: '8.4.19', available: '8.4.20' }], vulnerable: [], snapshots: [] } };
@@ -65,6 +70,8 @@ function reset() {
     turn = { success: true, running: false };
     notice = { success: true, notice: null, stillUnprotected: [] };
     jobReads = 0;
+    afterJob = null;
+    panelIs = 'up';
     preflights = {};
     plainPlan = { measured: true, changes: [
         { type: 'upgrade', name: 'expat', from: '2.8.1', to: '2.8.4' }, { type: 'upgrade', name: 'curl', from: '8.20.0', to: '8.22.0' },
@@ -89,7 +96,7 @@ function job(id) {
     if (id === 'j-all') {
         jobReads++;
         if (jobReads < 3) return { success: true, job: { status: 'running', elapsedSeconds: jobReads * 3, consoleLog: LOG_RUNNING } };
-        if (jobReads === 3) updated();
+        if (jobReads === 3) { updated(); if (afterJob) turn = afterJob; }
         return { success: true, job: { status: 'completed', elapsedSeconds: 95, consoleLog: LOG_RUNNING + '[10:01:35] === end ===\n',
             result: 'Everything is updated: 5 steps. ' + XSS } };
     }
@@ -143,12 +150,18 @@ async function serve(route) {
         return route.fulfill({ status: 200, contentType: type, body: fs.readFileSync(f) });
     }
     const body = req.postData() ? JSON.parse(req.postData()) : null;
+    if (p === '/index') return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: '<!DOCTYPE html><title>Sign in</title><p id="signin">Sign in</p>' });
     if (p !== '/system_api' || !body) return json(route, { success: true });
+    if (panelIs === 'down') return route.abort('connectionrefused');
+    if (panelIs === 'signed out') return route.fulfill({ status: 401, contentType: 'application/json', body: '{"success":false}' });
     requests.push(body);
+    if (slowReads && ['os_patch_status', 'packages_overview', 'jails_updates_status'].includes(body.action)) await slowReads;
     const f = API[body.action];
     return json(route, f ? f(body) : { success: false, error: 'not simulated: ' + body.action });
 }
 const sent = action => requests.filter(r => r.action === action);
+// The reads of the rows wait for this promise, when there is one: what the card shows while it is read again.
+let slowReads = null;
 
 (async () => {
     const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome' }).catch(() => chromium.launch());
@@ -191,7 +204,7 @@ const sent = action => requests.filter(r => r.action === action);
         && await page.locator('#uc-os [data-action="ucRelease"]').count() === 1 && await page.isHidden('#uc-os-detail'));
     const pk = await text('#uc-packages .uc-head');
     check('packages: steps of "Update everything", the fixable vulnerability, the held one with its reason as text', pk.includes(tr('uc.pkInAll'))
-        && pk.includes(trn('uc.packagesFix', 1)) && pk.includes('openjdk25: 25.0.1 → 25.0.2 (The panel runs on it ' + XSS + ')'), pk);
+        && pk.includes(trn('uc.packagesFix', 1)) && pk.includes('openjdk25: 25.0.1 → 25.0.2 (Not now, the space is little ' + XSS + ')'), pk);
     check('  the list one by one collapsed, without update buttons', await page.evaluate(() => !document.getElementById('pk-list').open)
         && await page.locator('#pk-body [data-action="pkUpdOpen"]').count() === 0);
     check('jails: one to update, a step after FreeBSD', (await text('#uc-jails .uc-head')).includes(trn('uc.jailsTodo', 1)));
@@ -234,7 +247,15 @@ const sent = action => requests.filter(r => r.action === action);
     check('  the panel closed again', await page.isHidden('#uc-all-detail'));
     answerNo = false;
     await page.click('#ucList button[data-action="ucEverything"]');
+    await page.waitForFunction(() => document.getElementById('all-run').querySelector('.fa-spinner') && document.getElementById('all-log').textContent, null, { timeout: 20000 });
+    let readsGo;
+    slowReads = new Promise(r => { readsGo = r; });
     await page.waitForFunction(() => /Everything is updated/.test(document.getElementById('all-run').textContent), null, { timeout: 20000 });
+    const again = await Promise.all(['all', 'os', 'packages', 'jails'].map(k => text('#uc-' + k + ' .uc-head')));
+    check('ended, while the card is read again: no step already done is offered, each row says it is being read', again.every(x => x.includes(tr('uc.reading')))
+        && await page.locator('#uc-all .uc-head button, #uc-os .uc-head button, #uc-packages .uc-head button, #uc-jails .uc-head button').count() === 0, again.join(' | '));
+    readsGo();
+    slowReads = null;
     const go = sent('update_everything')[0] || {};
     check('confirmed: the word, the steps in order with their fingerprints, the deferred one without', go.confirm === 'UPDATE'
         && JSON.stringify(go.steps) === JSON.stringify([{ kind: 'os' }, { kind: 'plain', signature: 'a'.repeat(64) },
@@ -361,6 +382,101 @@ const sent = action => requests.filter(r => r.action === action);
         && leftOut.includes('sqlite3 cannot run now.') && leftOut.split(tr('uc.allNeeds', { list: 'sqlite3' })).length === 3
         && !(asked[0] || '').split(tr('uc.allLeftOut'))[0].includes('php84'), asked[0]);
 
+    console.log('\n== The Java the panel runs on: the last step, the panel stopped, back, how it went ==');
+    const JAVA = tr('uc.allJava', { from: '25.0.1', to: '25.0.2' });
+    const withJava = () => {
+        reset();
+        Object.assign(overview.packages.find(p => p.name === 'openjdk25'), { canUpdate: true, whyNot: '' });
+        preflights.openjdk25 = { success: true, canProceed: true, blocked: false, signature: 'e'.repeat(64), services: ['kafka', 'daemoxcp_ftp'], others: [], checks: [],
+            plan: { changes: [{ type: 'upgrade', name: 'openjdk25', from: '25.0.1', to: '25.0.2' }], blockers: [] } };
+        requests.length = 0;
+        asked.length = 0;
+    };
+    const javaTurn = more => ({ success: true, running: !!more.running, who: more.running ? 'the panel\'s Java' : undefined,
+        java: Object.assign({ running: false, state: 'running', step: '', reason: '', detail: '', package: 'openjdk25', from: '25.0.1', to: '25.0.2', updatedUtc: '2026-12-24T20:00:00Z' }, more) });
+    const cancelled = async () => {
+        await page.goto(BASE + '/updates');
+        await ready();
+        answerNo = true;
+        await page.click('#ucList button[data-action="ucEverything"]');
+        await askedNow(1);
+        await page.waitForSelector('#uc-all-detail', { state: 'hidden' });
+        answerNo = false;
+        return asked[0] || '';
+    };
+    withJava();
+    let ask = await cancelled();
+    const last = await page.$$eval('#uc-all ol li', l => l.map(x => x.textContent));
+    check('the last step of the card, with its versions', last[last.length - 1] === JAVA && last.filter(x => x === JAVA).length === 1, last.join(' | '));
+    check('  no longer among the packages that wait', !(await text('#uc-packages .uc-head')).includes('openjdk25'));
+    check('the confirmation: last, what stops with it, the sites that do not, the new sign-in', ask.includes(last.length + '. ' + JAVA + ' — ' + tr('uc.allRestarts', { list: 'kafka, daemoxcp_ftp' }))
+        && ask.includes(tr('uc.everythingJavaNote')), ask);
+    check('  cancelled: nothing sent', sent('update_everything').length === 0);
+    withJava();
+    preflights.openjdk25.others = ['expat', 'alsa-lib'];
+    ask = await cancelled();
+    check('its plan would update a package no step before does: left out, with its name only', ask.split(tr('uc.allLeftOut'))[1].includes(JAVA + ': ' + tr('uc.allNeeds', { list: 'alsa-lib' }))
+        && !ask.includes(tr('uc.everythingJavaNote')), ask);
+    withJava();
+    Object.assign(preflights.openjdk25, { canProceed: false, blocked: true, signature: '', checks: [{ level: 'block', label: 'Java', detail: 'Another program runs on it ' + XSS }] });
+    ask = await cancelled();
+    check('a check that blocks: left out, with the reason', ask.split(tr('uc.allLeftOut'))[1].includes('Another program runs on it') && !ask.includes(tr('uc.everythingJavaNote')), ask);
+
+    withJava();
+    preflights.openjdk25.others = ['expat'];
+    afterJob = javaTurn({ running: true, step: 'keep', log: '[3/6] The package of now kept ' + XSS });
+    await page.goto(BASE + '/updates');
+    await ready();
+    await page.click('#ucList button[data-action="ucEverything"]');
+    await page.waitForFunction(x => document.getElementById('ucRunningNow').textContent.includes(x), tr('uc.javaStep.keep'), { timeout: 20000 });
+    const order = sent('update_everything')[0];
+    check('sent as the last step, with its fingerprint, and its version among the approved ones', JSON.stringify(order.steps[order.steps.length - 1]) === JSON.stringify({ kind: 'java', package: 'openjdk25', signature: 'e'.repeat(64) })
+        && order.steps.filter(x => x.kind === 'java').length === 1 && order.approved.some(a => a.name === 'openjdk25' && a.to === '25.0.2'), JSON.stringify(order));
+    check('the job ended: the page says that Java is being updated, its step, its log', (await text('#ucRunningText')).includes(tr('uc.runningJava'))
+        && (await page.$eval('#ucRunningLog', e => e.textContent)).includes('The package of now kept'));
+    check('  nothing to press meanwhile', (await text('#uc-all .uc-head')).includes(tr('uc.everythingJavaRunning')) && await page.locator('#uc-all [data-action="ucEverything"]').count() === 0);
+    if (shots) await page.screenshot({ path: path.join(shots, 'java-running.png') });
+    panelIs = 'down';
+    await page.waitForFunction(x => document.getElementById('ucRunningNow').textContent.includes(x), tr('uc.javaRestarting'));
+    check('the panel stopped: the page waits for it, and says so', new URL(page.url()).pathname === '/updates');
+    panelIs = 'signed out';
+    await page.waitForURL(u => u.pathname === '/index');
+    check('the panel back: to the sign-in page, which comes back here', new URL(page.url()).search === '?then=updates', page.url());
+
+    // Who signs in as soon as the panel is back finds the update at its last checks: "sign in again" is not for them
+    withJava();
+    turn = javaTurn({ running: true, step: 'start' });
+    await page.goto(BASE + '/updates');
+    await page.waitForFunction(x => document.querySelector('#uc-all .uc-head').innerText.includes(x), tr('uc.everythingJavaChecking'));
+    check('signed in again at its last checks: the page says the panel is back, with nothing to press', (await text('#ucRunningText')).includes(tr('uc.runningJavaChecking'))
+        && !(await text('#uc-all .uc-head')).includes(tr('uc.everythingJavaRunning')) && await page.locator('#uc-all [data-action="ucEverything"]').count() === 0);
+
+    withJava();
+    turn = javaTurn({ running: true, step: 'checks' });
+    await page.goto(BASE + '/updates');
+    await page.waitForFunction(x => document.getElementById('ucRunningNow').textContent.includes(x), tr('uc.javaStep.checks'));
+    turn = javaTurn({ state: 'unchanged', step: 'end', reason: 'space', detail: '1293 MB', log: 'less than 1293 MB' });
+    await page.waitForSelector('#ucJava:not([hidden])');
+    check('refused before the panel stopped: the page stays, says why and reads itself again', new URL(page.url()).pathname === '/updates'
+        && (await text('#ucJava')).includes(tr('uc.javaUnchanged', { from: '25.0.1' })) && (await text('#ucJava')).includes(tr('uc.javaWhy.space', { detail: '1293 MB' })));
+    await ready();
+    check('  and the button is there again', await page.locator('#uc-all [data-action="ucEverything"]').count() === 1);
+    const outcomes = [['done', '', '', 'uc.javaDone', null, false], ['done', 'unprotected', 'openjdk25', 'uc.javaDone', 'uc.javaWhy.unprotected', true], ['back', 'services', 'kafka ' + XSS, 'uc.javaBack', 'uc.javaWhy.services', true],
+        ['back', 'broken', '', 'uc.javaBack', 'uc.javaWhy.broken', true], ['failed', 'no_java', '', 'uc.javaFailed', 'uc.javaWhy.noJava', true], ['interrupted', '', '', 'uc.javaInterrupted', null, true],
+        ['back', 'signal', '', 'uc.javaBack', 'uc.javaWhy.interrupted', true], ['unchanged', 'other_java', 'alice', 'uc.javaUnchanged', 'uc.javaWhy.otherJava', true]];
+    for (const [state, reason, detail, words, why, log] of outcomes) {
+        withJava();
+        turn = javaTurn(Object.assign({ state, step: 'end', reason, detail }, log ? { log: 'its log ' + XSS } : {}));
+        await page.goto(BASE + '/updates');
+        await ready();
+        await page.waitForSelector('#ucJava:not([hidden])');
+        const said = await text('#ucJava'), v = { from: '25.0.1', to: '25.0.2', detail };
+        check('how it went, ' + state + (reason ? ' (' + reason + ')' : '') + ': in words' + (log ? ', with its log' : ', no log'), said.includes(tr(words, v)) && (!why || said.includes(tr(why, v)))
+            && await page.locator('#ucJava details').count() === (log ? 1 : 0) && (await page.getAttribute('#ucJava .alert', 'role')) === (state === 'failed' ? 'alert' : 'status'), said);
+        if (shots && reason === 'services') await page.screenshot({ path: path.join(shots, 'java-back.png') });
+    }
+    check('nothing of it run as markup', !await page.evaluate(() => window.injected));
+
     console.log('\n== The restart: the window, scheduled, the page locked, cancelled ==');
     reset();
     reboot = { success: true, state: 'needed', installedKernel: '15.1-RELEASE-p9', runningKernel: '15.1-RELEASE-p8', scheduled: false };
@@ -382,7 +498,11 @@ const sent = action => requests.filter(r => r.action === action);
     check('the strip says when, with Cancel', (await text('#panelRebootBanner')).includes(tr('rb.lockedAt').split('{')[0].trim())
         && await page.locator('#panelRebootBanner button[data-action="panelRebootCancel"]').count() === 1, await text('#panelRebootBanner'));
     const searches = sent('updates_search').length;
+    // The window's veil fades out after the window itself: a click in between lands on it, not on the button
+    await page.waitForSelector('.modal-backdrop', { state: 'detached' });
     await page.click('#ucSearchButton', { force: true });
+    // Its words may take longer than a moment on a busy Mac; a search started by mistake shows within the same time
+    for (let i = 0; i < 50 && !notices.some(x => x.includes(tr('rb.lockedClick'))); i++) await page.waitForTimeout(100);
     await page.waitForTimeout(300);
     check('a button of the page does nothing and says why', sent('updates_search').length === searches && notices.some(x => x.startsWith('warning') && x.includes(tr('rb.lockedClick'))), notices.join(' | '));
     check('  the strip\'s own button still works', await page.isEnabled('#panelRebootBanner button[data-action="panelRebootCancel"]'));

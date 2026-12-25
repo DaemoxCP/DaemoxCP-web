@@ -15,6 +15,9 @@
             <!-- A package job that was interrupted: what the panel completed when it started again, the packages still
                  unprotected (update-center.js, ucInterruption). -->
             <div id="ucNotice" hidden></div>
+            <!-- How the last update of the panel's Java went: the panel stopped for it, so it is read after signing in
+                 again (update-center.js, ucJavaOutcome). -->
+            <div id="ucJava" hidden></div>
             <!-- Update the server (UPDATES-LIKE-MAIL.md, stage 5; DaemoxCP Mail's update-center-card.html): one row for each
                  part, each saying its state in words; ONE button, "Update everything", that runs every step in order,
                  checked, and stops at the first one that does not go well. The rows' panels open under the row itself. -->

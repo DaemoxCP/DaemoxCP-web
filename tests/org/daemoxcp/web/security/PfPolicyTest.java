@@ -320,6 +320,53 @@ public class PfPolicyTest {
             }
         }
 
+        System.out.println("6b. the sites' FTP server, only from its users' addresses (FtpUsers, FtpServer)");
+        String command = "from <ftp_clients> to port 21 keep state\n", files = "from <ftp_clients> to port 2100:2199 user { 20001, 20002 } keep state\n";
+        PfPolicy.Ports ftpOn = ports(List.of(22), List.of(2096)).withFtp(new PfPolicy.Ftp(new TreeSet<>(List.of(20002, 20001))));
+        String ftp = PfPolicy.render(ftpOn, 2096);
+        check("the table declared from FtpUsers' file", ftp.contains("table <ftp_clients> persist file \"" + org.daemoxcp.web.system.FtpUsers.tableFile + "\"\n"));
+        check("  its ports only from the table", ftp.contains("pass in proto tcp " + command)
+                && ftp.contains("pass in proto tcp to port { 443 } keep state\n"));
+        check("  the files' ports only where a site's user that has FTP listens, and that is the only rule for them",
+                ftp.contains("pass in proto tcp " + files) && ftp.lines().filter(l -> l.contains("2100")).count() == 1);
+        check("  the log says the ranges beside Cloudflare's addresses, not after the FTP server's", PfPolicy.withLimits(ftpOn, 2096, 22)
+                .equals(", and the panel's port 2096 only from Cloudflare's addresses [22 ranges], the sites' FTP server 21 and 2100:2199 from its users' addresses")
+                && PfPolicy.withLimits(ports(List.of(22), List.of(2096)), 2096, -1).equals(", and the panel's port 2096 only from Cloudflare's addresses")
+                && PfPolicy.withLimits(ports(List.of(22), List.of(2096)), 0, -1).isEmpty());
+        String nobody = PfPolicy.render(ports(List.of(22), List.of(2096)).withFtp(new PfPolicy.Ftp(new TreeSet<>())), 2096);
+        check("  with nobody who may enter: the first port alone", nobody.contains(command) && !nobody.contains("2100") && ftp.equals(PfPolicy.transform(nobody, ftpOn, 2096)));
+        PfPolicy.Ports twoSites = new PfPolicy.Ports(new TreeSet<>(List.of(22)), new TreeSet<>(List.of(2096)), new PfPolicy.SiteRules(new TreeSet<>(List.of(20001, 20002)), 2096), -1);
+        String own = "block return out quick proto { tcp, udp } to (self) port ";
+        check("  the sites' programs do not reach it from this machine: they would take the places of who comes from outside",
+                PfPolicy.render(twoSites.withFtp(ftpOn.ftp()), 2096).contains(own + "{ 21, 2096, 8083, 9092, 9093 } user { 20001, 20002 }\n")
+                        && PfPolicy.render(twoSites, 2096).contains(own + "{ 2096, 8083, 9092, 9093 } user { 20001, 20002 }\n"));
+        String ftpV4 = PfPolicy.render(ftpOn, 2096, "inet ");
+        check("with IPv4 only (Settings): the rule takes the family, and IPv6 to 21 is refused at once",
+                ftpV4.contains("pass in inet proto tcp " + command) && ftpV4.contains("pass in inet proto tcp " + files)
+                        && ftpV4.contains("block return in inet6 proto tcp to port { 21, 443, 2096 }\n"));
+        String noFtp = PfPolicy.render(ports(List.of(22), List.of(2096)), 2096);
+        check("turned off: no table, no rule, and the file is the one of before the FTP server", !noFtp.contains("ftp_clients") && !noFtp.contains("2100"));
+        check("  turned on and off, the panel's file each time", ftp.equals(PfPolicy.transform(noFtp, ftpOn, 2096))
+                && noFtp.equals(PfPolicy.transform(ftp, ports(List.of(22), List.of(2096)), 2096))
+                && noFtp.equals(PfPolicy.transform(ftpV4, ports(List.of(22), List.of(2096)), 2096)));
+        check("the SSH rule is the same with it", ftp.lines().filter(l -> l.contains("port 22") || l.contains("{ 22")).toList()
+                .equals(noFtp.lines().filter(l -> l.contains("port 22") || l.contains("{ 22")).toList()));
+        if ("yes".equals(System.getProperty("e2e.vm"))) {
+            Path table = Files.createTempFile("pfpolicy-ftp", ".txt"), ff = Files.createTempFile("pfpolicy-ftp", ".conf");
+            Files.writeString(table, "198.51.100.9\n2001:db8:1::/64\n");
+            Files.writeString(ff, ftp.replace(org.daemoxcp.web.system.FtpUsers.tableFile.toString(), table.toString())
+                    .lines().filter(l -> !l.contains("cloudflare")).collect(java.util.stream.Collectors.joining("\n", "", "\n")));
+            Process pf = new ProcessBuilder("/sbin/pfctl", "-nvf", ff.toString()).redirectErrorStream(true).start();
+            String outf = new String(pf.getInputStream().readAllBytes());
+            int rcf = pf.waitFor();
+            check("pfctl -nf accepts the FTP server's rules", rcf == 0);
+            check("  it prints 21 and the range from <ftp_clients> only", outf.lines().anyMatch(l -> l.startsWith("pass in") && l.contains("<ftp_clients>") && l.contains("port = ftp"))
+                    && outf.lines().anyMatch(l -> l.startsWith("pass in") && l.contains("<ftp_clients>") && l.contains("2100:2199") && l.contains("user = 20001")));
+            if (rcf != 0) System.out.println(outf);
+            Files.deleteIfExists(table);
+            Files.deleteIfExists(ff);
+        }
+
         System.out.println("7. Kafka's ports reach only Kafka's user (security review 01/12/2026, F27, F40, F45, F86)");
         String kafkaRule = "block return in quick proto tcp to port { 8083, 9092, 9093 } user != 783";
         PfPolicy.Ports kafkaOnly = new PfPolicy.Ports(new TreeSet<>(List.of(22)), new TreeSet<>(List.of(2096)),
@@ -360,7 +407,7 @@ public class PfPolicyTest {
         String pfSource = Files.readString(Path.of("src/main/java/org/daemoxcp/web/security/PfPolicy.java"));
         int cp = pfSource.indexOf("static Ports currentPorts()");
         check("  the panel's own ports (currentPorts) are read with Kafka's uid",
-                cp > 0 && pfSource.indexOf("sites, kafkaUid());", cp) > cp && pfSource.indexOf("sites, kafkaUid());", cp) < pfSource.indexOf("static int kafkaUid()"));
+                cp > 0 && pfSource.indexOf("sites, kafkaUid())", cp) > cp && pfSource.indexOf("sites, kafkaUid())", cp) < pfSource.indexOf("static int kafkaUid()"));
         // /etc/passwd not read (MAIL-PARITY.md stage 6): until 18/12/2026 that was no site user, and pf.conf was written
         // again without the sites' rules. Now no ports at all, and ensure() leaves pf as it is.
         java.lang.reflect.Field sitePasswd = org.daemoxcp.web.system.SiteUser.class.getDeclaredField("passwd");

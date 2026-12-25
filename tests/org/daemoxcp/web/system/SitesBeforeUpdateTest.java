@@ -44,6 +44,9 @@ import org.json.JSONArray;
  * it, a folder of copies only, a site) stops, and so does a site not ready whatever is named. On the command line a
  * wrong word, a name that is a path, a hidden or a long one, or too many: 2.
  *
+ * The accounts no site names (24/12/2026): each stops, a site that never used a certificate included, until the site that
+ * uses it names mysql_tls/<user>.pem or the owner names it with --account-after; a name that is no such account stops.
+ *
  * Run as root on the FreeBSD machine (a file of another user's is made with chown); it never touches the panel.
  */
 public class SitesBeforeUpdateTest {
@@ -219,7 +222,7 @@ public class SitesBeforeUpdateTest {
             write(panel2.resolve(Product.SLUG + ".old/x.txt"), OLD);
             write(panel2.resolve("quiet/readme.txt"), "nothing here\n");
             Files.createSymbolicLink(panel2.resolve("linked"), panel.resolve("half.example"));
-            Set<String> accounts2 = Set.of("u_copy", "alpha_user");
+            Set<String> accounts2 = Set.of("u_copy");
             SitesBeforeUpdate.Result r2 = SitesBeforeUpdate.check(panel2, VirtualHost.inventoryRead(vhosts2), accounts2);
             Map<String, SitesBeforeUpdate.Site> by2 = new LinkedHashMap<>();
             for (SitesBeforeUpdate.Site s : r2.sites()) by2.put(s.name(), s);
@@ -305,6 +308,50 @@ public class SitesBeforeUpdateTest {
             check("text that only looks like a certificate: none", !SitesBeforeUpdate.clientOf(MysqlCerts.read(certs.resolve("MySQL_CA.pem")),
                     "-----BEGIN CERTIFICATE-----\nnot base64 at all\n-----END CERTIFICATE-----\n"));
 
+            System.out.println("\n== 2d. The panel's accounts no site names, and sites that never used a certificate ==");
+            Path panel3 = Files.createDirectory(base.resolve("panel3"));
+            Path vhosts3 = Files.createDirectories(panel3.resolve(VirtualHost.VHOSTS_IN_PANEL));
+            for (String s : List.of("socket.example", "static.example")) write(vhosts3.resolve(s + ".conf"), "server { server_name " + s + "; }\n");
+            String socketCode = "<?php\n$m = new mysqli('localhost', 'u_socket', '" + SECRET + "', 'db');\n";
+            Path socketFile = write(panel3.resolve("socket.example/public_html/db.php"), socketCode);
+            write(panel3.resolve("static.example/public_html/index.html"), "hello\n");
+            java.util.function.BiFunction<Set<String>, Set<String>, SitesBeforeUpdate.Result> ask = (all, later) ->
+                    SitesBeforeUpdate.check(panel3, VirtualHost.inventoryRead(vhosts3), all, Set.of(), later);
+            SitesBeforeUpdate.Result s1 = ask.apply(Set.of("u_socket"), Set.of());
+            String saidS1 = String.join("\n", SitesBeforeUpdate.report(s1));
+            System.out.println(saidS1.replaceAll("(?m)^", "    | "));
+            check("a site that connects without encryption, its account named by nobody: not ready, the account said, what to do",
+                    !s1.ready() && s1.unnamed().equals(List.of("u_socket")) && s1.pairs().isEmpty() && saidS1.contains("  u_socket: NOT READY")
+                    && saidS1.contains("NOT READY: for each account above") && saidS1.contains("--account-after")
+                    && !saidS1.contains(": ready") && !saidS1.contains(SECRET));
+            Files.writeString(socketFile, socketCode + "$own = '/home/panel/socket.example/mysql_tls/u_socket.pem';\n");
+            SitesBeforeUpdate.Result s2 = ask.apply(Set.of("u_socket"), Set.of());
+            String saidS2 = String.join("\n", SitesBeforeUpdate.report(s2));
+            check("  its code naming mysql_tls/<user>.pem: ready, its account given to the site", s2.ready()
+                    && s2.pairs().equals(Map.of("u_socket", "socket.example")) && saidS2.contains("  socket.example: ready, its account u_socket")
+                    && !saidS2.contains("NOT READY"));
+            SitesBeforeUpdate.Result s3 = ask.apply(Set.of("u_socket", "u_program"), Set.of());
+            check("  another account no site names: not ready, for it alone", !s3.ready() && s3.unnamed().equals(List.of("u_program")));
+            SitesBeforeUpdate.Result s4 = ask.apply(Set.of("u_socket", "u_program"), Set.of("u_program"));
+            String saidS4 = String.join("\n", SitesBeforeUpdate.report(s4));
+            check("  the owner naming it with --account-after: ready, said as chosen, no pair for it", s4.ready()
+                    && s4.pairs().equals(Map.of("u_socket", "socket.example")) && !saidS4.contains("NOT READY")
+                    && saidS4.contains("  u_program: no site names it: after the update, as you chose (--account-after)"));
+            for (String n : List.of("u_socket", "u_nobody")) {
+                SitesBeforeUpdate.Result w = ask.apply(Set.of("u_socket"), Set.of(n));
+                check("  --account-after " + (n.equals("u_socket") ? "an account a site names" : "no account of the panel's") + ": not ready, said why",
+                        !w.ready() && w.wrongAccounts().equals(List.of(n)) && String.join("\n", SitesBeforeUpdate.report(w)).contains("NOT READY: --account-after " + n
+                                + ": " + (n.equals("u_socket") ? "a site names that account already" : "no MySQL account of the panel's by that name")));
+            }
+            write(panel3.resolve("static.example/app/db.php"), "$own = 'mysql_tls/u_socket.pem';\n");
+            SitesBeforeUpdate.Result s5 = ask.apply(Set.of("u_socket"), Set.of());
+            check("  the same account named by a second site: neither ready, no pair", !s5.ready() && s5.pairs().isEmpty()
+                    && String.join("\n", SitesBeforeUpdate.report(s5)).contains("u_socket is named by socket.example and static.example too"));
+            Files.writeString(panel3.resolve("static.example/app/db.php"), "$own = 'mysql_tls/u_elsewhere.pem';\n");
+            check("  a name that is no account of the panel's, in a site without a certificate of before: takes nothing away",
+                    ask.apply(Set.of("u_socket"), Set.of()).ready());
+            check("  no account at all: ready", ask.apply(Set.of(), Set.of()).ready());
+
             System.out.println("\n== 3. Limits ==");
             SitesBeforeUpdate.maxEntries = 3;
             SitesBeforeUpdate.Site many = SitesBeforeUpdate.scan(panel.resolve("deep.example"), "deep.example", accounts, Instant.now().plusSeconds(60));
@@ -350,6 +397,18 @@ public class SitesBeforeUpdateTest {
             }
             o.reset();
             code = SitesBeforeUpdate.cli(new String[]{SitesBeforeUpdate.FLAG, panel.toString(), file.toString()}, new PrintStream(o, true));
+            check("the sites ready, two accounts left without one: 3, both said, nothing written", code == 3 && Files.size(file) == 0
+                    && o.toString().contains("  u_half: NOT READY") && o.toString().contains("  u_twice: NOT READY") && !o.toString().contains("u_deep: NOT"));
+            Files.delete(old);
+            db(old, List.of("u_ready", "u_deep", "u_alone"), true);
+            o.reset();
+            code = SitesBeforeUpdate.cli(new String[]{SitesBeforeUpdate.FLAG, panel.toString(), file.toString(), SitesBeforeUpdate.ACCOUNT_AFTER, "u_alone"},
+                    new PrintStream(o, true));
+            check("  an account named with --account-after: 0, said as chosen", code == 0 && o.toString().contains("  u_alone: no site names it"));
+            Files.delete(old);
+            db(old, List.of("u_ready", "u_deep"), true);
+            o.reset();
+            code = SitesBeforeUpdate.cli(new String[]{SitesBeforeUpdate.FLAG, panel.toString(), file.toString()}, new PrintStream(o, true));
             check("ready: 0, said, the pairs written (" + Files.readString(file).strip().replace("\n", "; ") + ")", code == 0
                     && o.toString().contains(": ready.") && Files.readString(file).equals("u_deep deep.example\nu_ready ready.example\n"));
             String pairsBefore = Files.readString(file);
@@ -377,6 +436,11 @@ public class SitesBeforeUpdateTest {
             List<String> tooMany = new ArrayList<>();
             for (int i = 0; i <= SitesBeforeUpdate.AFTERS; i++) tooMany.addAll(List.of(SitesBeforeUpdate.AFTER, "f" + i));
             wrongWords.add(tooMany.toArray(new String[0]));
+            for (String w : List.of("", "a b", "a/b", "-x", ".x", "x'y", "x".repeat(33))) wrongWords.add(new String[]{SitesBeforeUpdate.ACCOUNT_AFTER, w});
+            wrongWords.add(new String[]{SitesBeforeUpdate.ACCOUNT_AFTER});
+            List<String> tooManyAccounts = new ArrayList<>();
+            for (int i = 0; i <= SitesBeforeUpdate.ACCOUNTS_AFTER; i++) tooManyAccounts.addAll(List.of(SitesBeforeUpdate.ACCOUNT_AFTER, "u" + i));
+            wrongWords.add(tooManyAccounts.toArray(new String[0]));
             boolean allTwo = true;
             for (String[] w : wrongWords) {
                 List<String> a = new ArrayList<>(List.of(SitesBeforeUpdate.FLAG, panel.toString(), file.toString()));
@@ -388,7 +452,7 @@ public class SitesBeforeUpdateTest {
                 }
             }
             check("--own-cert-after alone, a path, a hidden name, a space, a star, another word, 129 characters, "
-                    + (SitesBeforeUpdate.AFTERS + 1) + " names: 2, the usage", allTwo);
+                    + (SitesBeforeUpdate.AFTERS + 1) + " names, --account-after with words that are no account's, or too many: 2, the usage", allTwo);
             String[] longest = {SitesBeforeUpdate.FLAG, panel.toString(), file.toString(), SitesBeforeUpdate.AFTER, "x".repeat(128)};
             check("  128 characters taken (then not there: 3)", SitesBeforeUpdate.cli(longest, new PrintStream(new ByteArrayOutputStream())) == 3);
             Path link = base.resolve("pairs-link.txt");

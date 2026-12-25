@@ -70,6 +70,19 @@ public final class RunningWork {
         if (held != null) return held;
         held = interrupted();
         if (held != null) return held;
+        return ofTheAreas("");
+    }
+
+    /**
+     * What else runs besides the job on the package turn, which asks: the update of the panel's Java stops the panel at
+     * that job's end, and waits for the others before (JavaUpdate). {@code mine} is how that update itself is described.
+     */
+    static String besidesThePackages(String mine) {
+        String held = KafkaOperation.holder();
+        return held != null ? held : ofTheAreas(mine);
+    }
+
+    private static String ofTheAreas(String except) {
         for (Supplier<String> s : SOURCES) {
             String w;
             try {
@@ -79,7 +92,7 @@ public final class RunningWork {
                 LOGGER.log(Level.WARNING, "a job registry could not be read", e);
                 return "?";
             }
-            if (w != null) return w;
+            if (w != null && !w.equals(except)) return w;
         }
         return null;
     }

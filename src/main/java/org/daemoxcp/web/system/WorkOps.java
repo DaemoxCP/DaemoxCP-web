@@ -401,6 +401,7 @@ public final class WorkOps {
         }));
         // The sites' settings (SITES-OUT-OF-ROOT.md stage 6c): read and drawn by root, which writes the audit line.
         SiteOps.define();
+        SiteFtp.define();
     }
 
     /**

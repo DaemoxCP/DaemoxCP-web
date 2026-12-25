@@ -94,7 +94,8 @@ public final class RestartLock {
      */
     public static boolean ahead() {
         State r = current();
-        return !r.known() || r.scheduled();
+        // The update of the panel's Java stops the panel too, in a moment (JavaUpdate).
+        return !r.known() || r.scheduled() || JavaUpdate.running();
     }
 
     /** After scheduling or cancelling it: the next request reads it again. */

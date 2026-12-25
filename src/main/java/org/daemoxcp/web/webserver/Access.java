@@ -282,6 +282,13 @@ public final class Access {
                     restartScheduled(exchange, session, st, actionName);
                     return;
                 }
+                // The panel is about to stop for the update of its Java, or has just started again after it: what
+                // began now would be cut in the middle too.
+                if (org.daemoxcp.web.system.JavaUpdate.running()) {
+                    String why = I18n.tr("server.turn.javaRunning");
+                    json(exchange, 409, new JSONObject().put("success", false).put("java_running", true).put("error", why).put("message", why));
+                    return;
+                }
             }
             if (access.needsConfirmation(exchange.getRequestMethod(), actionName) && !session.confirmed()
                     && !(access.confirmingChanges && session.fresh())) {

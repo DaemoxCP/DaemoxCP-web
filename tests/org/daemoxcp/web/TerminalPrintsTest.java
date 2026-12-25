@@ -51,6 +51,8 @@ public class TerminalPrintsTest {
     static final String TERMINAL_FOLDER = "org/daemoxcp/web/gui/";
     /** The prints kept on purpose outside those classes: a file, and the start of each print it may keep. */
     static final java.util.Map<String, List<String>> KEPT = java.util.Map.of(
+            // A program of its own, started with the wrong arguments.
+            "org/daemoxcp/web/system/FtpSignIn.java", List.of("System.err.println(\"usage: FtpSignIn"),
             "org/daemoxcp/web/system/SiteFilesWorker.java", List.of("System.out.print(r);"),
             "org/daemoxcp/web/system/StartWork.java", List.of("System.out.println(OVER);"),
             // The menu's log not writable: the lines go to the terminal, or nowhere.

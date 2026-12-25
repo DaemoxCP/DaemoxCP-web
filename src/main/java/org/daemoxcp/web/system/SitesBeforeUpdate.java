@@ -74,6 +74,13 @@ import org.json.JSONObject;
  * no longer stops. A name that is no such folder stops, so a typo lets nothing through, and a site is never named so: its
  * files are changed, since the update compares its answer before and after.
  *
+ * <p>After the update every account of the panel's asks for an encrypted connection, and one of this machine or of a site
+ * for its own certificate too; FreeBSD Web Panel let an account connect with neither. So each account must be named by
+ * one site ({@code mysql_tls/<user>.pem}, used once it is there, the connection of before until then), whether or not that
+ * site ever used a certificate: an account no site names is listed and stops the update, since what uses it cannot be
+ * told and would stop reaching MySQL (24/12/2026: six test sites without encryption did, after a check that had said
+ * ready). The owner may name such an account with {@value #ACCOUNT_AFTER}: nothing uses it, or what does is changed after.
+ *
  * <p>Only names are taken out of a file: whether it names one path or the other, whether it holds a certificate MySQL's
  * CA signed, and the account in {@code mysql_tls/<user>.pem}. No line, no password, nothing else of its content is said
  * or kept. Regular files only,
@@ -94,6 +101,9 @@ public final class SitesBeforeUpdate {
     /** Such a folder's name, as the update program takes it too: a name in the panel's folder, never a path. */
     static final Pattern FOLDER = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,127}");
     static final int AFTERS = 32;
+    /** The update program's flag, once per account no site names that the owner looks after once the update is done. */
+    public static final String ACCOUNT_AFTER = "--account-after";
+    static final int ACCOUNTS_AFTER = 256;
     /** The shared certificate's folder as the sites name it. */
     public static final String OLD_PATH = "configurations_files/mysql/ssl/client";
     /** A site's own folder of certificates as its code names it. */
@@ -140,15 +150,45 @@ public final class SitesBeforeUpdate {
     }
 
     /**
-     * The sites read, the accounts named by more than one of those that use the shared certificate, the folders outside
-     * the sites that name it or hold a copy, or could not be read whole, and the folders the owner named with AFTER.
+     * The sites read, the accounts named by more than one of them, the folders outside the sites that name the shared
+     * certificate or hold a copy, or could not be read whole, the folders the owner named with AFTER, the panel's accounts
+     * and the ones the owner named with ACCOUNT_AFTER.
      */
-    record Result(List<Site> sites, Map<String, List<String>> twice, List<Site> outside, Set<String> after) {
+    record Result(List<Site> sites, Map<String, List<String>> twice, List<Site> outside, Set<String> after, Set<String> accounts,
+            Set<String> accountsAfter) {
         Result(List<Site> sites, Map<String, List<String>> twice, List<Site> outside) {
-            this(sites, twice, outside, Set.of());
+            this(sites, twice, outside, Set.of(), Set.of(), Set.of());
         }
 
         List<Site> using() { return sites.stream().filter(Site::uses).toList(); }
+
+        /** The sites that name their own certificate and never used the shared one: to be said, and given their accounts. */
+        List<Site> own() { return sites.stream().filter(s -> !s.uses() && !s.accounts.isEmpty()).toList(); }
+
+        /** The accounts the sites name. */
+        private Set<String> named() {
+            Set<String> out = new TreeSet<>();
+            for (Site s : sites) out.addAll(s.accounts);
+            return out;
+        }
+
+        /** The panel's accounts no site names and the owner did not name either: each one stops. */
+        List<String> unnamed() {
+            Set<String> named = named();
+            return new TreeSet<>(accounts).stream().filter(a -> !named.contains(a) && !accountsAfter.contains(a)).toList();
+        }
+
+        /** The accounts the owner looks after once the update is done. */
+        List<String> laterAccounts() {
+            Set<String> named = named();
+            return new TreeSet<>(accountsAfter).stream().filter(a -> accounts.contains(a) && !named.contains(a)).toList();
+        }
+
+        /** The names the owner gave that are no account of the panel's without a site: each one stops. */
+        List<String> wrongAccounts() {
+            List<String> later = laterAccounts();
+            return new TreeSet<>(accountsAfter).stream().filter(a -> !later.contains(a)).toList();
+        }
 
         /** A folder outside the sites stops the update when its files name the shared certificate, unless the owner named it. */
         boolean stops(Site o) { return !o.naming.isEmpty() && !after.contains(o.name); }
@@ -165,7 +205,7 @@ public final class SitesBeforeUpdate {
         }
 
         boolean ready(Site s) {
-            if (!s.uses()) return true;
+            if (!s.uses()) return s.accounts.stream().noneMatch(twice::containsKey);
             if (s.unread != null || !s.notOwn.isEmpty() || !s.unknown.isEmpty() || s.accounts.isEmpty()) return false;
             for (String a : s.accounts) if (twice.containsKey(a)) return false;
             return true;
@@ -174,13 +214,13 @@ public final class SitesBeforeUpdate {
         boolean ready() {
             for (Site s : sites) if (!ready(s)) return false;
             for (Site o : outside) if (stops(o)) return false;
-            return wrongAfter().isEmpty();
+            return wrongAfter().isEmpty() && unnamed().isEmpty() && wrongAccounts().isEmpty();
         }
 
         /** Each account a ready site names, with its site; none from a site that is not ready. */
         Map<String, String> pairs() {
             Map<String, String> out = new TreeMap<>();
-            for (Site s : using()) if (ready(s)) for (String a : s.accounts) out.put(a, s.name);
+            for (Site s : sites) if (ready(s)) for (String a : s.accounts) out.put(a, s.name);
             return out;
         }
     }
@@ -269,11 +309,9 @@ public final class SitesBeforeUpdate {
         } catch (IOException | RuntimeException e) {
             if (unread[0] == null) unread[0] = "its folder could not be read (" + e.getClass().getSimpleName() + ")";
         }
-        // Names of accounts matter only in a site that uses the shared certificate, or a copy of one.
-        if (naming.isEmpty() && copies.isEmpty() && unread[0] == null) {
-            named.clear();
-            unknown.clear();
-        }
+        // A name that is no account of the panel's matters only in a site that uses the shared certificate, or a copy of
+        // one: in another it takes nothing away. The accounts it names are its own either way.
+        if (naming.isEmpty() && copies.isEmpty() && unread[0] == null) unknown.clear();
         return new Site(name, naming, notOwn, copies, named, unknown, unread[0]);
     }
 
@@ -328,14 +366,18 @@ public final class SitesBeforeUpdate {
     }
 
     static Result check(Path panelDir, List<String> sites, Set<String> accounts) {
-        return check(panelDir, sites, accounts, Set.of());
+        return check(panelDir, sites, accounts, Set.of(), Set.of());
+    }
+
+    static Result check(Path panelDir, List<String> sites, Set<String> accounts, Set<String> after) {
+        return check(panelDir, sites, accounts, after, Set.of());
     }
 
     /**
      * Every site read, then every other folder of the panel's folder but the panel's own; the accounts named by more than
-     * one site that uses the shared certificate; the folders the owner named with AFTER.
+     * one site; the folders the owner named with AFTER and the accounts named with ACCOUNT_AFTER.
      */
-    static Result check(Path panelDir, List<String> sites, Set<String> accounts, Set<String> after) {
+    static Result check(Path panelDir, List<String> sites, Set<String> accounts, Set<String> after, Set<String> accountsAfter) {
         Instant until = Instant.now().plus(time);
         X509Certificate ca = MysqlCerts.read(panelDir.resolve(CA_FILE));
         List<Site> read = new ArrayList<>();
@@ -359,10 +401,10 @@ public final class SitesBeforeUpdate {
                     + e.getClass().getSimpleName() + ")"));
         }
         Map<String, List<String>> by = new TreeMap<>();
-        for (Site s : read) if (s.uses()) for (String a : s.accounts) by.computeIfAbsent(a, k -> new ArrayList<>()).add(s.name);
+        for (Site s : read) for (String a : s.accounts) by.computeIfAbsent(a, k -> new ArrayList<>()).add(s.name);
         Map<String, List<String>> twice = new LinkedHashMap<>();
         by.forEach((a, list) -> { if (list.size() > 1) twice.put(a, list); });
-        return new Result(read, twice, outside, Set.copyOf(after));
+        return new Result(read, twice, outside, Set.copyOf(after), Set.copyOf(accounts), Set.copyOf(accountsAfter));
     }
 
     /** Up to SAID of the files, each with what it is, and how many more. */
@@ -377,12 +419,21 @@ public final class SitesBeforeUpdate {
         }
     }
 
-    /** What the owner reads: the sites that use the shared certificate, each ready or what is missing. Names only. */
+    /** The accounts of a site that another site names too, each with the sites that do. */
+    private static void twice(List<String> out, Result r, Site s) {
+        for (String a : s.accounts) if (r.twice.containsKey(a))
+            out.add("    " + a + " is named by " + String.join(" and ", r.twice.get(a)) + " too: each site needs an account of its own");
+    }
+
+    /**
+     * What the owner reads: the sites that use the shared certificate and those that name their own, each ready or what is
+     * missing, and the panel's accounts no site names. Names only.
+     */
     static List<String> report(Result r) {
         List<String> out = new ArrayList<>();
-        List<Site> using = r.using();
-        List<String> later = r.later(), wrong = r.wrongAfter();
-        if (using.isEmpty() && r.outside.isEmpty() && wrong.isEmpty()) {
+        List<Site> using = r.using(), own = r.own();
+        List<String> later = r.later(), wrong = r.wrongAfter(), unnamed = r.unnamed(), laterAccounts = r.laterAccounts();
+        if (using.isEmpty() && own.isEmpty() && r.outside.isEmpty() && wrong.isEmpty() && r.accounts.isEmpty() && r.accountsAfter.isEmpty()) {
             out.add("No site names FreeBSD Web Panel's shared client certificate (" + OLD_PATH + ") or holds a client certificate"
                     + " of MySQL's CA: nothing to prepare.");
             return out;
@@ -404,9 +455,21 @@ public final class SitesBeforeUpdate {
             files(out, s.copies, "a client certificate of MySQL's CA, revoked at the first start");
             for (String u : s.unknown) out.add("    names " + OWN + u + ".pem: " + u + " is not one of the panel's MySQL accounts");
             if (s.accounts.isEmpty() && s.unread == null) out.add("    names no " + OWN + "<user>.pem of the panel's MySQL accounts");
-            for (String a : s.accounts) if (r.twice.containsKey(a))
-                out.add("    " + a + " is named by " + String.join(" and ", r.twice.get(a)) + " too: each site needs an account of its own");
+            twice(out, r, s);
         }
+        if (!own.isEmpty()) out.add("Sites that name a certificate of their own and never used one of before: " + own.size() + ".");
+        for (Site s : own) {
+            out.add("  " + s.name + (r.ready(s) ? ": ready, its account" + (s.accounts.size() == 1 ? " " : "s ") + String.join(", ", s.accounts)
+                    : ": NOT READY"));
+            twice(out, r, s);
+        }
+        if (!unnamed.isEmpty()) {
+            out.add("MySQL accounts of the panel's that no site names: " + unnamed.size() + ". After the update every account asks for an"
+                    + " encrypted connection, and one of this machine for its own certificate too: what uses one of these without"
+                    + " them stops reaching MySQL.");
+            for (String a : unnamed) out.add("  " + a + ": NOT READY");
+        }
+        for (String a : laterAccounts) out.add("  " + a + ": no site names it: after the update, as you chose (" + ACCOUNT_AFTER + ")");
         if (!r.outside.isEmpty()) out.add("Outside the panel's sites, in its folder (the rest of the machine is not read):");
         for (Site o : r.outside) {
             boolean after = later.contains(o.name);
@@ -422,14 +485,20 @@ public final class SitesBeforeUpdate {
         for (String n : wrong) out.add("NOT READY: " + AFTER + " " + n + ": no folder by that name outside the panel's sites names the"
                 + " shared certificate" + (siteNames.contains(n) ? " (" + n + " is one of the panel's sites: change its files instead)" : "")
                 + ", so it lets nothing through.");
+        for (String a : r.wrongAccounts()) out.add("NOT READY: " + ACCOUNT_AFTER + " " + a + ": "
+                + (r.accounts.contains(a) ? "a site names that account already" : "no MySQL account of the panel's by that name")
+                + ", so it lets nothing through.");
         if (!later.isEmpty()) out.add("After the update, " + String.join(", ", later) + (later.size() == 1 ? " stops" : " stop") + " reaching"
                 + " MySQL until " + (later.size() == 1 ? "it uses" : "each uses") + " a certificate of its own for its MySQL account, from the"
                 + " SSL page (tools/upgrade/README.md, \"From FreeBSD Web Panel\"), as you chose with " + AFTER + ".");
         if (r.ready()) out.add(!using.isEmpty() ? "Every site that uses it names its own certificate as well: ready."
-                : later.isEmpty() ? "Nothing that would stop reaching MySQL: ready." : "No site to prepare: ready.");
+                : later.isEmpty() && laterAccounts.isEmpty() ? "Nothing that would stop reaching MySQL: ready." : "No site to prepare: ready.");
         if (!sitesReady) out.add("NOT READY: change each site above so that it uses " + OWN + "<user>.pem and " + OWN + "ca.pem in"
                 + " its folder when they are there, and its certificate of before until then (tools/upgrade/README.md, \"From"
                 + " FreeBSD Web Panel\"); then run the update again.");
+        if (!unnamed.isEmpty()) out.add("NOT READY: for each account above, make the site that uses it connect with " + OWN + "<user>.pem and "
+                + OWN + "ca.pem in its folder when they are there, and as it does now until then (tools/upgrade/README.md, \"From FreeBSD"
+                + " Web Panel\"); for one that no site uses, add " + ACCOUNT_AFTER + " and its name. Then run the update again.");
         if (!outsideReady) out.add("NOT READY: what reads the shared certificate outside the sites stops reaching MySQL after the"
                 + " update, until it uses a certificate of its own from the SSL page; remove the line if nothing uses it"
                 + " (tools/upgrade/README.md, \"From FreeBSD Web Panel\").");
@@ -494,17 +563,22 @@ public final class SitesBeforeUpdate {
      * The update program's check: 0 when every site that names the shared certificate is ready (or none does), with the
      * pairs written to the file; 3 when one is not, with nothing written; 2 when it could not be done. The file must be
      * there already (the update program's mktemp), a regular file of root's, and is never followed. After them, AFTER and
-     * a folder's name, once per folder the owner gives a certificate of its own after the update.
+     * a folder's name, once per folder the owner gives a certificate of its own after the update, and ACCOUNT_AFTER and an
+     * account's name, once per account no site uses.
      */
     public static int cli(String[] args, PrintStream out) {
-        Set<String> after = new TreeSet<>();
+        Set<String> after = new TreeSet<>(), accountsAfter = new TreeSet<>();
         boolean words = args.length >= 3 && FLAG.equals(args[0]) && (args.length - 3) % 2 == 0;
         for (int i = 3; words && i < args.length; i += 2) {
-            if (!AFTER.equals(args[i]) || !FOLDER.matcher(args[i + 1]).matches() || after.size() == AFTERS) words = false;
-            else after.add(args[i + 1]);
+            String name = args[i + 1];
+            if (AFTER.equals(args[i]) && FOLDER.matcher(name).matches() && after.size() < AFTERS) after.add(name);
+            else if (ACCOUNT_AFTER.equals(args[i]) && org.daemoxcp.web.security.SafeNames.mysqlUser(name) && accountsAfter.size() < ACCOUNTS_AFTER)
+                accountsAfter.add(name);
+            else words = false;
         }
         if (!words) {
-            out.println("usage: java -jar daemoxcp-web.jar " + FLAG + " <panel folder> <file> [" + AFTER + " <folder>]...");
+            out.println("usage: java -jar daemoxcp-web.jar " + FLAG + " <panel folder> <file> [" + AFTER + " <folder>]... ["
+                    + ACCOUNT_AFTER + " <account>]...");
             return 2;
         }
         Path panel = Path.of(args[1]), file = Path.of(args[2]);
@@ -526,7 +600,7 @@ public final class SitesBeforeUpdate {
             out.println("STOPPED: the panel's sites could not be read");
             return 2;
         }
-        Result r = check(panel, sites, accounts, after);
+        Result r = check(panel, sites, accounts, after, accountsAfter);
         for (String l : report(r)) out.println(l);
         if (!r.ready()) return 3;
         StringBuilder b = new StringBuilder();

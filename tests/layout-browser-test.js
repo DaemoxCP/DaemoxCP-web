@@ -78,7 +78,7 @@ async function textValue(page, sel) { return (await page.textContent(sel)).repla
     const sections = await page.$$eval('.sidebar-section-title', e => e.map(x => x.textContent.trim()));
     isTrue('four sections: ' + sections.join(', '), JSON.stringify(sections) === JSON.stringify([IT['nav.section.sites'], IT['nav.section.databases'], IT['nav.section.services'], IT['nav.section.system']]));
     const entries = await page.$$eval('.sidebar-link', e => e.map(x => x.textContent.trim()));
-    isTrue(entries.length + ' entries, from Home to Settings', entries.length === 19 && entries[0] === IT['nav.home'] && entries[entries.length - 1] === IT['nav.settings']);
+    isTrue(entries.length + ' entries, from Home to Settings', entries.length === 20 && entries[0] === IT['nav.home'] && entries[entries.length - 1] === IT['nav.settings']);
     const serviceLinks = await page.$$eval('.sidebar-section', (s, title) => {
         const section = s.find(x => x.querySelector('.sidebar-section-title').textContent.trim() === title);
         return section ? [...section.querySelectorAll('.sidebar-link')].map(a => a.getAttribute('href')) : [];

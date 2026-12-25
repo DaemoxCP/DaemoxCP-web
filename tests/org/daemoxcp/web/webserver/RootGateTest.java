@@ -140,6 +140,14 @@ public class RootGateTest {
                         && get("/api/vhost_certificate", "jobId=acme-1796485022633") == null && get("/api/vhost_certificate", "jobId=acme-install-1796484877893") == null
                         && post("/api/vhost_certificate", new JSONObject().put("action", "stop").put("domain", "site1.example.net")) == null
                         && post("/api/vhost_certificate", new JSONObject().put("action", "install_acme")) == null);
+        check("the FTP users: read, a job followed, the server on with its kind and name, a user added, changed, removed (24/12/2026)",
+                get("/api/ftp", "") == null && get("/api/ftp", "jobId=ftp-on-1796485022633") == null
+                        && post("/api/ftp", new JSONObject().put("action", "turn_on").put("kind", "acme").put("name", "ftp.example.net").put("publish", true)
+                                .put("passive", "")) == null
+                        && post("/api/ftp", new JSONObject().put("action", "add_user").put("domain", "site1.example.net").put("name", "designer")
+                                .put("folder", "shop/images").put("addresses", new JSONArray().put(new JSONObject().put("address", "2001:db8:1::/64").put("label", "home")))) == null
+                        && post("/api/ftp", new JSONObject().put("action", "change_user").put("domain", "site1.example.net").put("name", "designer").put("on", false)) == null
+                        && post("/api/ftp", new JSONObject().put("action", "remove_user").put("domain", "../x").put("name", "designer")) != null);
         check("  a job's id under the name of a 64-hex token (job): refused", get("/api/vhost_certificate", "job=acme-1796485022633") != null);
         check("a body that is no body (the POSTs that read none)", RootGate.check(req("/api/fix_all_ssl_permissions", "POST", null, null)) == null);
 

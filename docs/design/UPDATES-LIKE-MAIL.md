@@ -44,8 +44,8 @@ runs inside "Update everything" or inside its row.
 
 The order: `os` (the host's FreeBSD patches), `plain` (the packages nobody protects, one signed plan), `package` (each
 protected family: nginx, php<N> with its extensions, mysql<N>-server with its client, Kafka...), `jails` (each PHP
-jail: its FreeBSD patches and its packages, a ZFS snapshot first). The panel's own JDK stays held back with its reason,
-as today.
+jail: its FreeBSD patches and its packages, a ZFS snapshot first), `java` (the panel's own JDK, always the last, with
+the panel stopped: section 6).
 
 A protected package the others' new versions depend on goes before them, before `plain` too if one of those needs it,
 and is unlocked while they are updated (`PackageOrder`, section 5): with it locked, pkg puts something else in its place.
@@ -141,3 +141,32 @@ What the panel does now:
 
 Tests: `PackageOrderTest`, pkg 2.9's own lines in `PackagePlanTest`, the places of the steps in `UpdateEverythingTest`,
 the page's order and what it leaves out in `update-center-browser-test.js`; each seen red with its piece taken away.
+
+## 6. The Java the panel runs on (24/12/2026)
+
+Until then the page held that package back and said why: its files replaced under the running JVM, no command starts
+any more, not even the one that locks the packages again (30/08/2026: none of 34). It had to be done by hand, with
+the panel stopped. DaemoxCP Mail already did it by itself; here Kafka, Kafka Connect and the FTP's sign-in run on the
+same Java too.
+
+- **The step** (`JavaStep`), while the panel runs: the package's usual checks and its own (space for the new one and for
+  the copy of the old one, no restart of the server scheduled, no FreeBSD upgrade halfway, no update of the panel, no
+  program of others on that Java), the plan confirmed, the download on a copy of pkg's database so that nothing is
+  unlocked meanwhile, the wait for the panel's other jobs (up to 30 minutes, then it gives up with Java untouched). It
+  writes the plan and hands it over: the job ends as done, its boot environment stays.
+- **The program** (`upgrade/daemoxcp-web-java.sh`, carried by the jar, installed at every start as
+  `/usr/local/sbin/daemoxcp-web-java`), detached from the panel with daemon(8): it takes the package turn and the lock of
+  the panel's own update, plans again and goes on only if pkg would do exactly what was confirmed, keeps the package of
+  now as a file, stops the panel, the FTP, Kafka Connect and Kafka until no program is left on that Java, changes it,
+  tries it, locks it again, starts everything and waits for each to answer where it answered before.
+- **The way back by itself**: pkg that fails, a Java that does not start, a service that does not answer on it. Nothing
+  stopped is left stopped: also when it refuses before touching Java.
+- **Cut in the middle**: its steps killed or a signal, the same program puts things in order (a whole Java, locked, what
+  ran started; the new one is kept only if everything answers on it). The power gone: a step of the server's start,
+  there only while the update is under way and before Kafka and the panel, puts the Java from before back, because
+  nothing can be tried at that moment. The whole program killed with the panel up: the panel asks for it within a minute.
+- **Meanwhile** every request that changes something is refused with its reason (409), no other job takes the package
+  turn, and the page follows: running, stopped, back (the sign-in page, then here again), how it went and why.
+
+Tests: `JavaUpdateScriptTest` (the real program on a small server made of scripts: every refusal, every way back, a cut at
+every step), `JavaUpdateTest`, `JavaStepTest`, `RestartLockTest` (409), `update-center-browser-test.js` (the page).

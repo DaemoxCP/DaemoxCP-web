@@ -1960,7 +1960,7 @@ public class SiteApisTest {
                 }
             }
         check("every site API framed by ExchangeHelpers.serve, none with a frame, a method check, a body or a token of its own ("
-                + apis + " APIs; not: " + unframed + ")", unframed.isEmpty() && apis == 18);
+                + apis + " APIs; not: " + unframed + ")", unframed.isEmpty() && apis == 19);
     }
 
     static void exceptionTexts() throws Exception {

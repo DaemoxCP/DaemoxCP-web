@@ -664,6 +664,7 @@ public final class SiteAcme {
                 if (restartAhead()) break;
                 if (issue(site, true, log) == null) done.add(site);
             }
+            if (!restartAhead()) FtpServer.everyDay();
         } catch (Throwable e) {
             // Throwable, not Exception: what leaves a periodic task stops all its later runs (PeriodicTasksTest).
             LOGGER.log(java.util.logging.Level.WARNING, "[SiteAcme] the renewals: " + e, e);

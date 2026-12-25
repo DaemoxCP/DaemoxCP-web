@@ -52,13 +52,27 @@ public final class PanelLogRotation {
     /** The logs: the root part's, the web part's and the work part's (absent in the single process mode); the tests put their own. */
     static List<Path> logs = List.of(Path.of(RcService.LOG), PanelSeparation.webLog, WorkPart.log);
 
+    /**
+     * The logs of the sites' FTP server and where each is set aside: always in root's own folder, since the second one's is
+     * the jail's to write in (FtpJail), and a copy made there could be sent elsewhere by a link.
+     */
+    static java.util.Map<Path, Path> ftpLogs() {
+        Path copies = FtpJail.logs;
+        return java.util.Map.of(copies.resolve("sign-in.log"), copies.resolve("sign-in.log.1"),
+                copies.resolve("jail/ftp.log"), copies.resolve("ftp.log.1"));
+    }
+
     /** The copy that the log is set aside into: NAME.1, as at the start. */
     static Path copyOf(Path log) {
         return log.resolveSibling(log.getFileName() + ".1");
     }
 
+    static boolean rotate(Path log, long limit) throws IOException {
+        return rotate(log, copyOf(log), limit);
+    }
+
     /**
-     * Copies the log into NAME.1 and empties it, if it is past the limit. False if it is not (or there is none),
+     * Copies the log into its copy (NAME.1) and empties it, if it is past the limit. False if it is not (or there is none),
      * true if it was set aside; an exception if it could not be, with the log left as it was.
      *
      * <p>The size is read through a link, so that a link to something that is not a regular file is refused without
@@ -69,7 +83,7 @@ public final class PanelLogRotation {
      * (measured on 15/12/2026: without the second copy a truncation lost about 80 lines of a fast writer, with it a
      * few).
      */
-    static boolean rotate(Path log, long limit) throws IOException {
+    static boolean rotate(Path log, Path copy, long limit) throws IOException {
         PosixFileAttributes a;
         try {
             a = Files.readAttributes(log, PosixFileAttributes.class);
@@ -79,15 +93,15 @@ public final class PanelLogRotation {
         if (!a.isRegularFile()) throw new IOException(log + " is not a regular file");
         if (a.size() <= limit) return false;
         // The copies of a rotation stopped before its end (a kill, a power cut): up to 10 MB of the panel's log each.
-        AtomicReplace.removeLeftovers(log.toAbsolutePath().getParent(),
-                java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(log.getFileName() + ".1.") + "[0-9]{1,20}\\.tmp"), Instant.now());
-        Path tmp = Files.createTempFile(log.getParent(), log.getFileName() + ".1.", ".tmp",
+        AtomicReplace.removeLeftovers(copy.toAbsolutePath().getParent(),
+                java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(copy.getFileName() + ".") + "[0-9]{1,20}\\.tmp"), Instant.now());
+        Path tmp = Files.createTempFile(copy.getParent(), copy.getFileName() + ".", ".tmp",
                 PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
         boolean moved = false;
         try (FileChannel in = FileChannel.open(log, StandardOpenOption.READ, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
              FileChannel out = FileChannel.open(tmp, StandardOpenOption.WRITE)) {
             long done = copy(in, out, 0);
-            Files.move(tmp, copyOf(log), StandardCopyOption.ATOMIC_MOVE);
+            Files.move(tmp, copy, StandardCopyOption.ATOMIC_MOVE);
             moved = true;
             // The channel still writes the same file, now NAME.1: the lines added meanwhile go there.
             copy(in, out, done);
@@ -109,15 +123,17 @@ public final class PanelLogRotation {
         return done;
     }
 
-    /** One look at the three logs. Nothing leaves it: an Error too would stop every later run. */
+    /** One look at the three logs and at the FTP server's two. Nothing leaves it: an Error too would stop every later run. */
     static void tick() {
-        for (Path log : logs) {
+        java.util.Map<Path, Path> all = new java.util.LinkedHashMap<>();
+        for (Path log : logs) all.put(log, copyOf(log));
+        all.putAll(ftpLogs());
+        for (var e : all.entrySet()) {
             try {
-                if (rotate(log, LIMIT))
-                    LOGGER.info("[PanelLogRotation] " + log + " was past " + (LIMIT >> 20) + " MB: copied to "
-                            + copyOf(log).getFileName() + " and emptied");
+                if (rotate(e.getKey(), e.getValue(), LIMIT))
+                    LOGGER.info("[PanelLogRotation] " + e.getKey() + " was past " + (LIMIT >> 20) + " MB: copied to " + e.getValue() + " and emptied");
             } catch (Throwable t) {
-                warn(log + " could not be set aside: " + t);
+                warn(e.getKey() + " could not be set aside: " + t);
             }
         }
     }

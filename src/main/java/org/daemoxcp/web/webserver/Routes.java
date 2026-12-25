@@ -48,6 +48,7 @@ import org.daemoxcp.web.handlers.vhost.CreateVhost;
 import org.daemoxcp.web.handlers.vhost.DeleteVhost;
 import org.daemoxcp.web.handlers.vhost.EditVhostPage;
 import org.daemoxcp.web.handlers.vhost.FixPermissionsApi;
+import org.daemoxcp.web.handlers.vhost.FtpApi;
 import org.daemoxcp.web.handlers.vhost.ListVhosts;
 import org.daemoxcp.web.handlers.vhost.NginxHealthApi;
 import org.daemoxcp.web.handlers.vhost.UpdateVhost;
@@ -174,6 +175,9 @@ public final class Routes {
         r.add(new Route("/api/vhost_https", Access.api(SITES_VIEW, SITES_MANAGE), VhostHttpsApi::new));
         // Installing acme.sh is a package on the system: system.manage, with a recent confirmation (VHOST-OVERHAUL.md stage 4).
         r.add(new Route("/api/vhost_certificate", Access.apiByAction(SITES_VIEW, Map.of("install_acme", SYSTEM_MANAGE), SITES_MANAGE), VhostCertificateApi::new));
+        // The FTP server is the system's; a site's FTP user writes its files as files.manage does, and outlives the session.
+        r.add(new Route("/ftp", Access.page(FILES), () -> new SimplePage(PanelContent::getFtpHtml)));
+        r.add(new Route("/api/ftp", Access.apiByAction(FILES, Map.of("turn_on", SYSTEM_MANAGE, "turn_off", SYSTEM_MANAGE, "start_again", SYSTEM_MANAGE), FILES).confirmedChanges(), FtpApi::new));
         r.add(new Route("/api/vhost_regenerate", Access.api(SITES_MANAGE), VhostRegenerateApi::new));
         r.add(new Route("/api/vhost_checker", Access.api(SITES_VIEW, SITES_MANAGE), VhostCheckerApi::new));
         r.add(new Route("/api/ssl_diagnostics", Access.api(SITES_VIEW), SslDiagnosticsApi::new));

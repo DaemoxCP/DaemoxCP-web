@@ -46,7 +46,7 @@ public final class RootGate {
             Map.entry("/mod_vhost", GET), Map.entry("/modify_virtualhost", POST), Map.entry("/delete_vhost", GET_POST),
             Map.entry("/api/vhost_key", GET),
             Map.entry("/vhost_cf_sync", GET_POST), Map.entry("/api/vhost_users", GET_POST), Map.entry("/vhost_php_api", GET_POST),
-            Map.entry("/api/fix_permissions", POST), Map.entry("/api/vhost_caching", GET_POST), Map.entry("/api/vhost_https", GET_POST), Map.entry("/api/vhost_certificate", GET_POST), Map.entry("/api/vhost_regenerate", POST),
+            Map.entry("/api/fix_permissions", POST), Map.entry("/api/vhost_caching", GET_POST), Map.entry("/api/vhost_https", GET_POST), Map.entry("/api/vhost_certificate", GET_POST), Map.entry("/api/vhost_regenerate", POST), Map.entry("/api/ftp", GET_POST),
             Map.entry("/api/vhost_checker", GET_POST), Map.entry("/api/ssl_diagnostics", GET), Map.entry("/api/fix_all_ssl_permissions", POST),
             Map.entry("/api/nginx_health", GET_POST), Map.entry("/cloudflare_api", GET_POST),
             // Files and backups

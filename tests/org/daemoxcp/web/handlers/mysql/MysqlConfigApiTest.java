@@ -13,17 +13,21 @@ import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.Statement;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 /**
  * The MySQL settings page (/mysql_config_api) in the pages' shape (PAGES-SHAPE.md), with the real handler: another
@@ -34,7 +38,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * request's address (r22).
  *
  * <p>my.cnf and its backups are a temporary folder's (MysqlConfigApi.myCnfPath, backupFolder); MySQL's restart and
- * reload, and pf, are replaced (restarter, reloader, pfFollows): MySQL, which other tests use at the same time, is never
+ * reload, and pf, are replaced (restarter, reloader, pfFollows), while its check of a new my.cnf (mysqld
+ * --validate-config, MysqlConfigChange) is the real one: MySQL, which other tests use at the same time, is never
  * restarted and none of its settings changed (a parameter is set to the value it has). The reads ask the VM's MySQL as
  * root (PANEL_SECRETS, copied into this folder's config/); the process killed is this test's own connection.
  *
@@ -50,6 +55,8 @@ public class MysqlConfigApiTest {
     static Path folder, cnf, backups;
     static final AtomicInteger restarts = new AtomicInteger(), reloads = new AtomicInteger(), pf = new AtomicInteger();
     static volatile boolean restartWorks = true, reloadWorks = true;
+    /** How many of the next restarts end with MySQL not answering: 1 is a my.cnf MySQL does not start with. */
+    static final AtomicInteger notStarting = new AtomicInteger();
     /** The list's "everyone", faked (MysqlClients is never touched here), whether setting it works, and the order of things. */
     static volatile boolean everyone = false, everyoneSaves = true;
     static final List<String> events = java.util.Collections.synchronizedList(new ArrayList<>());
@@ -142,6 +149,13 @@ public class MysqlConfigApiTest {
         return out;
     }
 
+    /** The copies of my.cnf given to mysqld that are in the folder now. */
+    static List<String> checks(Path folder) throws Exception {
+        try (Stream<Path> s = Files.list(folder)) {
+            return s.map(f -> f.getFileName().toString()).filter(n -> n.endsWith(".check")).sorted().toList();
+        }
+    }
+
     /** The state that a refusal must leave as it was: my.cnf, its backups, the audit log, the restarts, pf. */
     static String state() throws Exception {
         return hash(cnf) + "|" + backupNames() + "|" + lines() + "|" + restarts.get() + "|" + reloads.get() + "|" + pf.get();
@@ -200,7 +214,7 @@ public class MysqlConfigApiTest {
         backups = folder.resolve("backups");
         MysqlConfigApi.myCnfPath = cnf.toString();
         MysqlConfigApi.backupFolder = backups.toString();
-        MysqlConfigApi.restarter = () -> { restarts.incrementAndGet(); events.add("restart"); return restartWorks; };
+        MysqlConfigApi.restarter = () -> { restarts.incrementAndGet(); events.add("restart"); return notStarting.getAndUpdate(n -> n > 0 ? n - 1 : 0) == 0 && restartWorks; };
         MysqlConfigApi.everyoneNow = () -> everyone;
         MysqlConfigApi.everyoneSet = b -> {
             events.add("everyone=" + b);
@@ -322,23 +336,31 @@ public class MysqlConfigApiTest {
                 && last("MYSQL_PARAMS_SAVED").equals("Admin|max_connections=" + current + " backup=" + backup + "|" + FakeExchange.IP));
         names = backupNames();
         int r0 = restarts.get();
+        // The copies mysqld reads, as a panel stopped in the middle of a check leaves them: one old, one of a check in progress.
+        Path left = Files.writeString(cnf.resolveSibling(".my.cnf.1234567890.check"), "[mysqld]\n");
+        Files.setLastModifiedTime(left, FileTime.from(Instant.now().minus(Duration.ofMinutes(11))));
+        Path inUse = Files.writeString(cnf.resolveSibling(".my.cnf.987.check"), "[mysqld]\n");
         FakeExchange restarted = post(new JSONObject().put("action", "save_params").put("restart", true)
                 .put("params", new JSONObject().put("innodb_buffer_pool_size", "128M")));
         backup = newest(names);
         check("a size with its unit and a restart: in bytes in my.cnf, MySQL restarted once, never SET GLOBAL",
                 answered(restarted) && json(restarted).optBoolean("restarted") && restarts.get() == r0 + 1
                 && Files.readString(cnf).contains("innodb_buffer_pool_size = 134217728"));
+        check("  the copy an unfinished check left eleven minutes ago is gone, one of a moment ago stays, its own is not left",
+                checks(cnf.getParent()).equals(List.of(".my.cnf.987.check")));
+        Files.delete(inUse);
         check("  its line says the restart (" + last("MYSQL_PARAMS_SAVED") + ")",
                 last("MYSQL_PARAMS_SAVED").equals("Admin|innodb_buffer_pool_size=128M backup=" + backup + " restarted=true|" + FakeExchange.IP));
-        restartWorks = false;
+        notStarting.set(1);
         names = backupNames();
+        String was = Files.readString(cnf);
+        r0 = restarts.get();
         FakeExchange notBack = post(new JSONObject().put("action", "save_params").put("restart", true)
-                .put("params", new JSONObject().put("innodb_buffer_pool_size", "128M")));
+                .put("params", new JSONObject().put("innodb_buffer_pool_size", "256M")));
         backup = newest(names);
-        restartWorks = true;
-        check("  MySQL not back after the restart: 500 \"saved, but MySQL did not restart\" (it said \"saved\"), its line says so",
-                refused(notBack, 500, tr("server.mysqlConf.savedNoRestart"))
-                && last("MYSQL_PARAMS_SAVED").equals("Admin|innodb_buffer_pool_size=128M backup=" + backup + " restarted=false|" + FakeExchange.IP));
+        check("  MySQL not starting with them: 500 \"the previous one is back\", my.cnf as it was, MySQL started again with it, its line says so",
+                refused(notBack, 500, tr("server.mysqlConf.putBack")) && Files.readString(cnf).equals(was) && restarts.get() == r0 + 2
+                && last("MYSQL_PARAMS_SAVED").equals("Admin|innodb_buffer_pool_size=256M backup=" + backup + " restarted=false put back|" + FakeExchange.IP));
 
         // Every refused request asks for a restart (replaced): if a fault let one through, nothing would reach MySQL with
         // SET GLOBAL, and max_connections is its own value with a space.
@@ -376,8 +398,10 @@ public class MysqlConfigApiTest {
         check("a text checked: valid, nothing written, no line", answered(ok) && json(ok).optBoolean("valid") && state().equals(before));
         check("  without [mysqld], with a line that is not a setting: not valid, the line said",
                 json(post(new JSONObject().put("action", "validate_mycnf").put("content", "port = 3306\n"))).optString("message").equals(tr("server.mysqlConf.noMysqld"))
-                && json(post(new JSONObject().put("action", "validate_mycnf").put("content", "[mysqld]\nbogus\n"))).optString("message")
-                        .equals(tr("server.mysqlConf.badSyntax", Map.of("line", 2, "text", "bogus"))));
+                && json(post(new JSONObject().put("action", "validate_mycnf").put("content", "[mysqld]\nnot a setting\n"))).optString("message")
+                        .equals(tr("server.mysqlConf.badSyntax", Map.of("line", 2, "text", "not a setting"))));
+        check("  a setting that is a name alone, and a line that includes a folder: valid",
+                json(post(new JSONObject().put("action", "validate_mycnf").put("content", "[mysqld]\nskip-name-resolve\n!includedir /usr/local/etc/mysql/conf.d\n"))).optBoolean("valid"));
         check("  a character outside plain ASCII: not valid, its line said",
                 json(post(new JSONObject().put("action", "validate_mycnf").put("content", "[mysqld]\nport = 3306 é\n"))).optString("message")
                         .equals(tr("server.mysqlConf.badText", Map.of("line", 2))) && state().equals(before));
@@ -397,14 +421,39 @@ public class MysqlConfigApiTest {
                 && pf.get() == p0 + 1 && isBackup(backup));
         check("  its line: the size, the backup, the restart (" + last("MYSQL_MYCNF_SAVED") + ")",
                 last("MYSQL_MYCNF_SAVED").equals("Admin|bytes=" + text.length() + " backup=" + backup + " restarted=true|" + FakeExchange.IP));
-        restartWorks = false;
+        notStarting.set(1);
         names = backupNames();
-        FakeExchange notBack = post(new JSONObject().put("action", "save_mycnf").put("content", text));
+        r0 = restarts.get();
+        String other = "[mysqld]\nport = 3306\nmax_connections = 152\n";
+        FakeExchange notBack = post(new JSONObject().put("action", "save_mycnf").put("content", other));
         backup = newest(names);
+        check("  MySQL not starting with a text: 500 \"the previous one is back\", my.cnf as it was, MySQL started again with it, its line says so",
+                refused(notBack, 500, tr("server.mysqlConf.putBack")) && Files.readString(cnf).equals(text) && restarts.get() == r0 + 2
+                && last("MYSQL_MYCNF_SAVED").equals("Admin|bytes=" + other.length() + " backup=" + backup + " restarted=false put back|" + FakeExchange.IP));
+        restartWorks = false;
+        FakeExchange down = post(new JSONObject().put("action", "save_mycnf").put("content", other));
         restartWorks = true;
-        check("  MySQL not back: 500 \"saved, but MySQL did not restart\" (it said \"saved and restarted\"), its line says so",
-                refused(notBack, 500, tr("server.mysqlConf.savedNoRestart"))
-                && last("MYSQL_MYCNF_SAVED").equals("Admin|bytes=" + text.length() + " backup=" + backup + " restarted=false|" + FakeExchange.IP));
+        check("  MySQL down also with the previous one: 500, said, my.cnf as it was, its line says so",
+                refused(down, 500, tr("server.mysqlConf.down")) && Files.readString(cnf).equals(text)
+                && last("MYSQL_MYCNF_SAVED").endsWith(" restarted=false put back, MySQL down|" + FakeExchange.IP));
+
+        // What MySQL itself refuses (the real mysqld --validate-config, as mysql): nothing written, MySQL never touched.
+        String[][] refusedByMysql = {
+            { "an option MySQL does not know", "[mysqld]\nport = 3306\nwrong_word = 1\n", "unknown variable 'wrong_word=1'." },
+            { "a value that is not one", "[mysqld]\ninnodb_buffer_pool_size = lots\n", "'innodb-buffer-pool-size'" },
+            { "a choice that is not one", "[mysqld]\nbinlog_format = NONE\n", "Error while setting value 'NONE' to 'binlog_format'." },
+            { "a group not closed", "[mysqld]\nport = 3306\n[mysqld\n", "in config file my.cnf at line 3" },
+        };
+        for (String[] c : refusedByMysql) {
+            r0 = restarts.get();
+            FakeExchange r = post(new JSONObject().put("action", "save_mycnf").put("content", c[1]));
+            String said = json(r).optString("error");
+            check(c[0] + ": 400 with MySQL's words, my.cnf as it was, MySQL not restarted, no file left, its line says so (" + said + ")",
+                    r.status == 400 && said.startsWith(tr("server.mysqlConf.refused", Map.of("why", ""))) && said.contains(c[2]) && clean(r)
+                    && !said.contains("/usr/") && Files.readString(cnf).equals(text) && restarts.get() == r0
+                    && java.util.Arrays.stream(folder.toFile().list()).noneMatch(n -> n.endsWith(".check"))
+                    && last("MYSQL_MYCNF_SAVED").endsWith(" restarted=false refused|" + FakeExchange.IP));
+        }
         check("badMycnfLine: the first line out of the whitelist, or 0",
                 MysqlConfigApi.badMycnfLine("[mysqld]\n\tport = 1\r\n") == 0 && MysqlConfigApi.badMycnfLine("a\nb\nc\u007f") == 3
                 && MysqlConfigApi.badMycnfLine(" ") == 1);
@@ -424,14 +473,16 @@ public class MysqlConfigApiTest {
                 answered(on) && Files.readString(cnf).contains("bind-address = " + org.daemoxcp.web.system.MysqlListen.bindFor(true)) && pf.get() == p0 + 1);
         check("  its line (" + last("MYSQL_REMOTE_SET") + ")",
                 last("MYSQL_REMOTE_SET").equals("Admin|enable=true backup=" + backup + " restarted=true|" + FakeExchange.IP));
-        restartWorks = false;
+        notStarting.set(1);
         names = backupNames();
+        String open = Files.readString(cnf);
         FakeExchange off = post(new JSONObject().put("action", "set_remote_connections").put("enable", false));
         backup = newest(names);
-        restartWorks = true;
-        check("closed with MySQL not back: 500 \"did not restart\", my.cnf written, its line says so",
-                refused(off, 500, tr("server.mysqlConf.restartFailed")) && Files.readString(cnf).contains("bind-address = 127.0.0.1")
-                && last("MYSQL_REMOTE_SET").equals("Admin|enable=false backup=" + backup + " restarted=false|" + FakeExchange.IP));
+        check("closed with MySQL not starting: 500 \"the previous one is back\", my.cnf as it was, its line says so",
+                refused(off, 500, tr("server.mysqlConf.putBack")) && Files.readString(cnf).equals(open)
+                && last("MYSQL_REMOTE_SET").equals("Admin|enable=false backup=" + backup + " restarted=false put back|" + FakeExchange.IP));
+        check("closed: bind-address 127.0.0.1", answered(post(new JSONObject().put("action", "set_remote_connections").put("enable", false)))
+                && Files.readString(cnf).contains("bind-address = 127.0.0.1"));
         before = state();
         FakeExchange badClient = post(new JSONObject().put("action", "add_remote_client").put("address", "not an address").put("label", "x"));
         check("an address of the list that is not one: 400, the reason in the panel's language, no line",
@@ -486,14 +537,18 @@ public class MysqlConfigApiTest {
         check("the same choice again: my.cnf as it was, no copy, MySQL not restarted (" + events + ")",
                 answered(post(access("local"))) && events.isEmpty() && hash(cnf).equals(cnfBefore) && backupNames().equals(names) && restarts.get() == r0);
 
-        restartWorks = false;
-        names = backupNames();
-        FakeExchange notBack = post(access("list"));
-        backup = newest(names);
-        restartWorks = true;
-        check("the list, MySQL not back: 500 \"did not restart\", its line says so",
-                refused(notBack, 500, tr("server.mysqlConf.restartFailed"))
-                && last("MYSQL_REMOTE_ACCESS_SET").equals("Admin|mode=list before=local backup=" + backup + " restarted=false|" + FakeExchange.IP));
+        for (String mode : new String[] { "list", "everyone" }) {
+            notStarting.set(1);
+            names = backupNames();
+            events.clear();
+            FakeExchange notBack = post(access(mode));
+            backup = newest(names);
+            check(mode + ", MySQL not starting: 500 \"the previous one is back\", MySQL for this machine only, never everyone, its line says so (" + events + ")",
+                    refused(notBack, 500, tr("server.mysqlConf.putBack")) && events.equals(List.of("restart", "restart")) && !everyone
+                    && Files.readString(cnf).contains("bind-address = 127.0.0.1")
+                    && last("MYSQL_REMOTE_ACCESS_SET").equals("Admin|mode=" + mode + " before=local backup=" + backup + " restarted=false put back|" + FakeExchange.IP));
+        }
+        check("the list, MySQL starting: open to the list", answered(post(access("list"))));
 
         everyoneSaves = false;
         events.clear();
@@ -529,11 +584,12 @@ public class MysqlConfigApiTest {
                 && refused(post(new JSONObject().put("action", "fix_kafka").put("params", new JSONArray())), 400, tr("server.common.missingData"))
                 && refused(post(new JSONObject().put("action", "fix_kafka").put("params", "binlog_format")), 400, tr("server.common.badRequest"))
                 && state().equals(before));
-        restartWorks = false;
+        notStarting.set(1);
+        String was = Files.readString(cnf);
         FakeExchange notBack = post(new JSONObject().put("action", "fix_kafka").put("params", new JSONArray().put("binlog_row_image")));
-        restartWorks = true;
-        check("  MySQL not back: 500 \"saved, but MySQL did not restart\", its line says so",
-                refused(notBack, 500, tr("server.mysqlConf.savedNoRestart")) && last("MYSQL_KAFKA_FIXED").endsWith(" restarted=false|" + FakeExchange.IP));
+        check("  MySQL not starting: 500 \"the previous one is back\", my.cnf as it was, its line says so",
+                refused(notBack, 500, tr("server.mysqlConf.putBack")) && Files.readString(cnf).equals(was)
+                && last("MYSQL_KAFKA_FIXED").endsWith(" restarted=false put back|" + FakeExchange.IP));
     }
 
     static void kill() throws Exception {
@@ -638,10 +694,13 @@ public class MysqlConfigApiTest {
     static void restore() throws Exception {
         OUT.println("\n== A backup restored ==");
         JSONArray list = json(get("?action=backups")).getJSONArray("backups");
-        String oldest = backupNames().get(0);
-        boolean listed = false;
-        for (int i = 0; i < list.length(); i++) listed |= list.getJSONObject(i).getString("filename").equals(oldest);
-        check("the backups listed by their names (" + list.length() + ")", list.length() > 1 && listed);
+        List<String> listed = new ArrayList<>();
+        for (int i = 0; i < list.length(); i++) listed.add(list.getJSONObject(i).getString("filename"));
+        // The page shows the newest twenty: the one restored is the last of them, not the first of the folder, which this
+        // test's many changes may have pushed out.
+        check("the backups listed by their names, at most twenty (" + listed.size() + " of " + backupNames().size() + ")",
+                listed.size() > 1 && listed.size() == Math.min(20, backupNames().size()) && backupNames().containsAll(listed));
+        String oldest = listed.getLast();
         byte[] wanted = Files.readAllBytes(backups.resolve(oldest));
         List<String> names = backupNames();
         FakeExchange restored = post(new JSONObject().put("action", "restore_backup").put("filename", oldest));
@@ -658,11 +717,22 @@ public class MysqlConfigApiTest {
                 && refused(post(new JSONObject().put("action", "restore_backup").put("filename", "link.bak")), 404, tr("server.mysqlConf.noBackup"))
                 && refused(post(new JSONObject().put("action", "restore_backup")), 400, tr("server.common.badRequest")) && state().equals(before));
         Files.delete(backups.resolve("link.bak"));
-        restartWorks = false;
+        Files.writeString(cnf, "[mysqld]\nport = 3306\nmax_connections = 153\n");
+        String was = Files.readString(cnf);
+        notStarting.set(1);
         FakeExchange notBack = post(new JSONObject().put("action", "restore_backup").put("filename", oldest));
-        restartWorks = true;
-        check("  MySQL not back: 500 \"saved, but MySQL did not restart\" (it said \"restored and restarted\"), its line says so",
-                refused(notBack, 500, tr("server.mysqlConf.savedNoRestart")) && last("MYSQL_MYCNF_RESTORED").endsWith(" restarted=false|" + FakeExchange.IP));
+        check("  MySQL not starting with it: 500 \"the previous one is back\", my.cnf as it was, its line says so",
+                refused(notBack, 500, tr("server.mysqlConf.putBack")) && Files.readString(cnf).equals(was)
+                && last("MYSQL_MYCNF_RESTORED").endsWith(" restarted=false put back|" + FakeExchange.IP));
+        Files.writeString(backups.resolve("wrong.bak"), "[mysqld]\nwrong_word = 1\n");
+        FakeExchange wrong = post(new JSONObject().put("action", "restore_backup").put("filename", "wrong.bak"));
+        check("  a backup MySQL refuses: 400 with its words, my.cnf as it was", wrong.status == 400
+                && json(wrong).optString("error").contains("unknown variable 'wrong_word=1'.") && Files.readString(cnf).equals(was));
+        Files.delete(backups.resolve("wrong.bak"));
+        Files.setPosixFilePermissions(cnf, PosixFilePermissions.fromString("rw-------"));
+        check("  one root's alone (as a restore left it until 05/12/2026) made readable by mysqld before the restart",
+                answered(post(new JSONObject().put("action", "restore_backup").put("filename", oldest)))
+                && PosixFilePermissions.toString(Files.getPosixFilePermissions(cnf)).equals("rw-r--r--"));
     }
 
     static void failures(Path secrets) throws Exception {

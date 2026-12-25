@@ -35,6 +35,8 @@ import java.util.regex.Pattern;
  *   <li>MySQL, on its port, only while the "Remote connections" switch of the MySQL page is on, and only from the
  *       addresses of that page's list, pf's table &lt;mysql_clients&gt; (MysqlClients, 29/11/2026: until then from
  *       every address of the internet); with the list empty, from nobody;</li>
+ *   <li>the sites' FTP server, on its ports, only while the FTP users page has it on, and only from the addresses of its
+ *       users, pf's table &lt;ftp_clients&gt; (FtpUsers): every address when one of them has none written;</li>
  *   <li>what the machine loses the network without: essential ICMP, ICMPv6 (IPv6 neighbours and routers), the
  *       DHCP and DHCPv6 replies.</li>
  * </ul>
@@ -125,6 +127,10 @@ public final class PfPolicy {
     static final String MYSQL_TABLE = "<" + org.daemoxcp.web.system.MysqlClients.PF_TABLE + ">";
     static final String FROM_MYSQL_CLIENTS_CORE = "proto tcp from " + MYSQL_TABLE + " to port ";
 
+    /** pf's table of the addresses the sites' FTP server answers to, and the rule that uses it (FtpUsers, FtpServer). */
+    static final String FTP_TABLE = "<" + org.daemoxcp.web.system.FtpUsers.PF_TABLE + ">";
+    static final String FROM_FTP_CLIENTS_CORE = "proto tcp from " + FTP_TABLE + " to port ";
+
     /** The rules this class writes: in a file with its HEADER they are recognised and rewritten. */
     private static final List<String> POLICY_PREFIXES = List.of("block in all", "pass out all keep state", METADATA_RULE,
             METADATA_RULE_IPV4, SITES_LOCAL, SITES_MAIL, LOOPBACK, KAFKA_OWNER, "pass in inet proto icmp ", "pass in inet6 proto icmp6", "pass in inet proto udp from port 67 to port 68",
@@ -132,6 +138,8 @@ public final class PfPolicy {
             "pass in proto tcp to port {", "table " + TABLE + " persist file ", FROM_CLOUDFLARE_RULE,
             "table " + MYSQL_TABLE + " persist file ", "pass in " + FROM_MYSQL_CLIENTS_CORE,
             "pass in inet " + FROM_MYSQL_CLIENTS_CORE, "pass in inet6 " + FROM_MYSQL_CLIENTS_CORE,
+            "table " + FTP_TABLE + " persist file ", "pass in " + FROM_FTP_CLIENTS_CORE,
+            "pass in inet " + FROM_FTP_CLIENTS_CORE, "pass in inet6 " + FROM_FTP_CLIENTS_CORE,
             // The family the Settings page chose for the sites and the panel (IpFamily), and the refusal of the other
             "pass in inet proto tcp to port {", "pass in inet6 proto tcp to port {",
             "pass in inet " + FROM_CLOUDFLARE_CORE, "pass in inet6 " + FROM_CLOUDFLARE_CORE,
@@ -150,11 +158,24 @@ public final class PfPolicy {
     private PfPolicy() {}
 
     /**
+     * For the log, the ports let in only from some addresses: the panel's from Cloudflare's (how many ranges pf's table
+     * holds, when it has been read: not -1), MySQL's and the FTP server's from their pages' lists.
+     */
+    static String withLimits(Ports ports, int cloudflareOnly, int ranges) {
+        return (cloudflareOnly > 0 ? ", and the panel's port " + cloudflareOnly + " only from Cloudflare's addresses"
+                + (ranges < 0 ? "" : " [" + ranges + " ranges]") : "")
+                + (ports.mysql() > 0 ? ", MySQL's port " + ports.mysql() + (org.daemoxcp.web.system.MysqlClients.everyone()
+                ? " from every address (the MySQL page's choice: everyone)"
+                : " only from the MySQL page's list (" + org.daemoxcp.web.system.MysqlClients.list().size() + " entries)") : "")
+                + (ports.ftp() == null ? "" : ", the sites' FTP server " + Ftp.PORT + " and " + Ftp.FILES + " from its users' addresses");
+    }
+
+    /**
      * The incoming TCP ports: those of sshd (with 22) separately, the others together; what the sites' users may
      * not reach (SiteRules); and MySQL's port, when MySQL listens beyond this machine, open only to the addresses of
-     * the MySQL page's list (-1: closed).
+     * the MySQL page's list (-1: closed); and the sites' FTP server's, null when it is off.
      */
-    record Ports(SortedSet<Integer> ssh, SortedSet<Integer> services, SiteRules sites, int mysql) {
+    record Ports(SortedSet<Integer> ssh, SortedSet<Integer> services, SiteRules sites, int mysql, Ftp ftp) {
         Ports {
             ssh = new TreeSet<>(ssh);
             ssh.add(22);
@@ -164,6 +185,15 @@ public final class PfPolicy {
             if (sites == null) sites = SiteRules.NONE;
         }
 
+        Ports(SortedSet<Integer> ssh, SortedSet<Integer> services, SiteRules sites, int mysql) {
+            this(ssh, services, sites, mysql, null);
+        }
+
+        /** The same, with the FTP server's ports. */
+        Ports withFtp(Ftp ftp) {
+            return new Ports(ssh, services, sites, mysql, ftp);
+        }
+
         Ports(SortedSet<Integer> ssh, SortedSet<Integer> services, SiteRules sites) {
             this(ssh, services, sites, -1);
         }
@@ -171,6 +201,20 @@ public final class PfPolicy {
         Ports(SortedSet<Integer> ssh, SortedSet<Integer> services) {
             this(ssh, services, SiteRules.NONE, -1);
         }
+    }
+
+    /**
+     * The sites' FTP server turned on, and the sites' users an FTP user enters as. The files' ports are opened by the
+     * server's process that has already become that user (pf's "user" is the owner of the socket that listens): for
+     * anybody else's program that listens there they stay closed, as they were before there was an FTP server.
+     */
+    public record Ftp(SortedSet<Integer> uids) {
+        public Ftp {
+            uids = new TreeSet<>(uids);
+        }
+
+        static final int PORT = org.daemoxcp.web.system.FtpJail.PORT;
+        static final String FILES = org.daemoxcp.web.system.FtpJail.DATA_FROM + ":" + org.daemoxcp.web.system.FtpJail.DATA_TO;
     }
 
     /**
@@ -248,15 +292,23 @@ public final class PfPolicy {
             b.append("table ").append(MYSQL_TABLE).append(" persist file \"")
                     .append(org.daemoxcp.web.system.MysqlClients.tableFile).append("\"\n\n");
         }
+        if (p.ftp() != null) {
+            b.append("# The addresses the sites' FTP server answers to: its users' (every address if one has none written).\n");
+            b.append("table ").append(FTP_TABLE).append(" persist file \"")
+                    .append(org.daemoxcp.web.system.FtpUsers.tableFile).append("\"\n\n");
+        }
         boolean kafka = p.sites().kafkaUid() >= 0;
         if (p.sites().uids().isEmpty() && !kafka) {
             b.append("# The loopback is not filtered.\nset skip on lo\n\n");
         } else {
             if (!p.sites().uids().isEmpty()) {
                 String users = list(p.sites().uids());
+                SortedSet<Integer> closed = p.sites().localPorts();
+                // A site's program that keeps connections to it open from here would take the places of who comes from outside.
+                if (p.ftp() != null) closed.add(Ftp.PORT);
                 b.append("# The sites' users (PHP and cron of each site run as their own user): on this machine they reach MySQL,\n");
-                b.append("# not the panel nor Kafka; mail goes through a provider (465, 587), never straight to a port 25.\n");
-                b.append(SITES_LOCAL).append(list(p.sites().localPorts())).append(" user ").append(users).append('\n');
+                b.append("# not the panel nor Kafka").append(p.ftp() == null ? "" : " nor the FTP server").append("; mail goes through a provider (465, 587), never straight to a port 25.\n");
+                b.append(SITES_LOCAL).append(list(closed)).append(" user ").append(users).append('\n');
                 b.append(SITES_MAIL).append(users).append('\n');
             }
             if (kafka) {
@@ -298,10 +350,18 @@ public final class PfPolicy {
             b.append("# its list (none written: nobody from outside).\n");
             b.append("pass in ").append(fam).append(FROM_MYSQL_CLIENTS_CORE).append(p.mysql()).append(" keep state\n");
         }
+        if (p.ftp() != null) {
+            b.append("\n# The sites' FTP server, only while the FTP users page has it on: its commands' port and its files' ports.\n");
+            b.append("# The second only where the site's own user of an FTP user listens: no other program is reached there.\n");
+            b.append("pass in ").append(fam).append(FROM_FTP_CLIENTS_CORE).append(Ftp.PORT).append(" keep state\n");
+            if (!p.ftp().uids().isEmpty())
+                b.append("pass in ").append(fam).append(FROM_FTP_CLIENTS_CORE).append(Ftp.FILES).append(" user ").append(list(p.ftp().uids())).append(" keep state\n");
+        }
         String closed = "inet ".equals(fam) ? "inet6 " : "inet6 ".equals(fam) ? "inet " : null;
         if (closed != null) {
             SortedSet<Integer> refused = new TreeSet<>(p.services());
             if (p.mysql() > 0) refused.add(p.mysql());
+            if (p.ftp() != null) refused.add(Ftp.PORT);
             b.append("\n# The other family: a refusal at once, not silence (whoever tries it moves to the other without waiting).\n");
             b.append("block return in ").append(closed).append("proto tcp to port ").append(list(refused)).append('\n');
         }
@@ -365,7 +425,8 @@ public final class PfPolicy {
         SortedSet<Integer> sites = siteUids();
         if (sites == null) return null;
         return portsFor(sshPorts(Shell.run(Duration.ofSeconds(15), "sockstat", "-46l", "-P", "tcp").output()), panelPort(),
-                MysqlListen.remotePort(), org.daemoxcp.web.system.HttpRedirect.on(), sites, kafkaUid());
+                MysqlListen.remotePort(), org.daemoxcp.web.system.HttpRedirect.on(), sites, kafkaUid())
+                .withFtp(org.daemoxcp.web.system.FtpServer.pfPorts());
     }
 
     static Path passwd = Path.of("/etc/passwd");
@@ -517,6 +578,7 @@ public final class PfPolicy {
             }
             // pf.conf loads MySQL's table from its file: the file must be there first, even empty.
             if (ports.mysql() > 0) org.daemoxcp.web.system.MysqlClients.ensureAtBoot();
+            if (ports.ftp() != null) org.daemoxcp.web.system.FtpUsers.tableAtBoot();
             int cloudflareOnly = cloudflareOnlyPort();
             // pf.conf loads the table from its file: it must be there, with the list in use, before pf reads it. If the
             // file changed (the list was updated while the panel was off), the table pf holds is an old one: replaced.
@@ -570,12 +632,8 @@ public final class PfPolicy {
         Path backup = replaced.backup();
         SortedSet<Integer> others = new TreeSet<>(ports.services());
         if (cloudflareOnly > 0) others.remove(cloudflareOnly);
-        String panelFrom = (cloudflareOnly > 0 ? ", and the panel's port " + cloudflareOnly + " only from Cloudflare's addresses" : "")
-                + (ports.mysql() > 0 ? ", MySQL's port " + ports.mysql() + (org.daemoxcp.web.system.MysqlClients.everyone()
-                ? " from every address (the MySQL page's choice: everyone)"
-                : " only from the MySQL page's list (" + org.daemoxcp.web.system.MysqlClients.list().size() + " entries)") : "");
         if (mode == Mode.WRITE_ONLY) {
-            LOGGER.info("[PfPolicy] DONE: " + pfConf + " rewritten (SSH " + list(ports.ssh()) + ", " + list(others) + panelFrom
+            LOGGER.info("[PfPolicy] DONE: " + pfConf + " rewritten (SSH " + list(ports.ssh()) + ", " + list(others) + withLimits(ports, cloudflareOnly, -1)
                     + "), but pf is off and stays off: the rules apply when it is turned on (service pf start)."
                     + (backup == null ? "" : " The previous pf.conf is " + backup));
             return;
@@ -594,8 +652,7 @@ public final class PfPolicy {
         boolean table = cloudflareOnly <= 0 || inTable >= org.daemoxcp.web.system.TrustedProxy.MIN_CREDIBLE;
         if (load.success() && on && sshOpen && panelOpen && policy && table) {
             LOGGER.info("[PfPolicy] DONE: pf " + (mode == Mode.START ? "turned on; it " : "") + "lets in only SSH "
-                    + list(ports.ssh()) + ", " + list(others) + panelFrom
-                    + (cloudflareOnly > 0 ? " [" + inTable + " ranges]" : "") + ", essential ICMP, IPv6 neighbours and DHCP"
+                    + list(ports.ssh()) + ", " + list(others) + withLimits(ports, cloudflareOnly, inTable) + ", essential ICMP, IPv6 neighbours and DHCP"
                     + " replies; the rest is dropped." + (backup == null ? "" : " The previous pf.conf is " + backup));
             return;
         }

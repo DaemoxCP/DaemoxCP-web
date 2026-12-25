@@ -14,6 +14,9 @@ They are classes with a `main`, compiled against the jar already built and run b
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.SignedPlansTest
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.OsPatchStepsTest
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.handlers.system.UpdateEverythingTest
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.handlers.system.JavaStepTest
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.JavaUpdateTest
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.JavaUpdateScriptTest   # as root on FreeBSD, about half a minute; words after it name the cases to run
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.VhostDeletionTest
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.SiteUserTest
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.CronTest
@@ -131,7 +134,7 @@ They are classes with a `main`, compiled against the jar already built and run b
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.SiteLimitsTest   # its own files; no real command
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.cloudflare.CloudflareListTest   # pure
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.handlers.php.PhpOpcacheTest   # from the project's folder: it reads src/
-    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.KafkaConnectAtBootTest   # no command, no socket
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.KafkaConnectAtBootTest   # from the project root; no command, no socket
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.ConnectorRecoveryTest   # its own HTTP server on the loopback
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.ConnectorHeartbeatTest   # from the project's folder: it reads src/; no command, no socket
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.DebeziumPluginRightsTest   # as root on the VM, from the project's folder; its own folders, no command
@@ -227,7 +230,8 @@ OsPatchTest for the decisions): the target from freebsd-update's tag, its output
 none), the configuration with CreateBootEnv no exactly once, the kernel files in its lists, the free space from df. Then
 the steps for real through UpdateJob and the shell, with scripts in place of freebsd-update, bectl, freebsd-version,
 uname, df, pgrep and pkg: not a release, packaged base, not enough space, another freebsd-update, bectl check failing
-and a failed download each refused with its reason, no boot environment made and nothing installed; nothing to install
+and a failed download each refused with its reason, no boot environment made and nothing installed; the page's own look at
+what is ready ("updatesready") does not count as another freebsd-update, for the search either; nothing to install
 completes with none made; the boot environment made and listed before the install, the install with the panel's
 configuration (root only), at most three rounds, one when freebsd-update asks for a restart first; a new kernel says
 the restart is needed; a failed install names the way back; the restart state written for root only.
@@ -240,6 +244,25 @@ not go well stops the job, which names it and the steps not started and runs not
 said with FreeBSD's outcome; the changes shown no longer counted after the job); the actions (no confirmation, too
 many steps or approved changes refused before anything; the reading actions declared as reading, the others changing;
 the body bound large enough).
+
+**JavaUpdateScriptTest** — the program that updates the Java the panel runs on (`daemoxcp-web-java`, 24/12/2026;
+UPDATES-LIKE-MAIL.md, section 6). The real program, with a small server of scripts round it in a folder of its own for
+each case (pkg, the four services with their processes and ports, Java itself): nothing of the machine is touched. Its
+text (no network, no signal to a pattern, no fixed name in the temporary folders; every state, step and reason known to
+the panel, with its words in both languages); the round that goes well; stopped before Java is touched, with what had
+been stopped running again; the Java from before put back by itself; cut at every step, by force and by a signal, and at
+the server's start after a power cut; what it refuses. After every case: Java protected, the list of Javas as before,
+the services that ran running, no lock left to them, nothing left behind. The panel counts as started when its page
+answers and its root part has said that the whole start is over, the work part answering too (StartedMark, 25/12/2026): on
+a Java where only the page comes up, the one from before comes back. Nineteen faults planted in the program, all caught, each by the check that is
+there for it.
+
+**JavaUpdateTest** — the panel's side of it: the plan handed over, the state read back (what it does not know is
+refused, not guessed), why a round could not start, the door closed to other work meanwhile, a round cut in the middle
+settled once.
+
+**JavaStepTest** — the last step of "Update everything": where it goes, what refuses it, the wait for the panel's other
+jobs, the hand-over, what the page reads while it runs.
 
 **PackageWayBackTest** — the boot environment made before a package job, with a pretend bectl, zfs and pkg: the name
 (prefix, UTC time, the kind made safe; only names of that form removable), a system without boot environments (the
@@ -1306,8 +1329,8 @@ reading(), the ".view" ones); the patches' preview, which starts a root job that
 proxy check, which may reload pf, are changes since 28/11/2026. What stays possible (cancelling,
 restarting now, confirming who you are), the time read from ps, the earliest of two restarts, the
 file the panel writes. The route check end to end: 409 with X-Panel-Restart and the handler never
-runs, before the confirmation, in the audit log; "unknown" refuses too. The jobs running: the two
-turns, a registry's job, one stuck for six hours, a registry that cannot be read. On FreeBSD the real
+runs, before the confirmation, in the audit log; "unknown" refuses too. The update of the panel's Java refuses the
+same way, with its own reason (24/12/2026). The jobs running: the two turns, a registry's job, one stuck for six hours, a registry that cannot be read. On FreeBSD the real
 reading, with a copy of sleep named shutdown. Twelve faults planted in the classes, all caught. In the
 sources (CLASS-SPLIT.md stage 4e): every watcher a static initializer registers is there before what it
 watches gets anything (its own class's field, or one only its own file fills); and running, with only SiteAcme
@@ -1547,8 +1570,10 @@ MySQL from outside (set_remote_access, 19/12/2026) one of "local", "list", "ever
 MySQL listens beyond this machine and unset before it stops, my.cnf and MySQL's restart only when where it listens
 changes, the same choice twice changing nothing, a restart that did not work and an everyone not saved said with 500
 and in their line, the old switch closed taking everyone with it, the answer saying the TLS page's choices; Kafka's
-parameters only; process ids numbers only; a backup by its name only (a folder, a link: 404); a restart or reload that
-did not work said as such (after a save, never "saved and restarted"); every change's line in the audit log with the
+parameters only; process ids numbers only; a backup by its name only (a folder, a link: 404); a my.cnf MySQL refuses
+(the real mysqld --validate-config: an unknown option, a value, a group not closed) 400 with MySQL's words, nothing
+written and MySQL not touched; one MySQL does not start with taken back and MySQL started again with the one of before
+(MysqlConfigChange, 25/12/2026), for every action that writes it; a restart or reload that did not work said as such; every change's line in the audit log with the
 administrator, what changed, the backup and the restart, and no line for a refusal; my.cnf unreadable said
 "IOException", MySQL refusing root said by its error number and SQLSTATE, never their words or a path (and
 MysqlLocal.said, which every MySQL page uses, never says a SQLSTATE that is not five letters or digits); and in the work
@@ -1752,7 +1777,9 @@ rules in force. mysqli.allow_persistent Off in the panel's PHP file and in the i
 waited for) Connect down is started once Kafka listens, and one alive at the first looks that gives up after them is
 started all the same (the race measured on the VM); a panel restarted on a running server looks once; not enabled or
 Kafka not installed: left alone; Kafka that never listens, or a start that fails: said; the Kafka turn taken only to
-start it, and never behind another operation's back.
+start it, and never behind another operation's back. A work of the start that holds the turn while it waits for Connect
+starts it itself when it gives up, once and only when Kafka listens (24/12/2026: after a power cut the two waited for each
+other, and the connectors stood still); a Kafka whose service runs, reading its data again, is waited for longer.
 
 **ConnectorRecoveryTest** — a connector stopped by a lost connection starts again by itself (22/12/2026), with the
 traces measured on the VM: restarted at the first look once its MySQL answers, no try spent while it does not; the
@@ -1908,7 +1935,7 @@ its own, which no client checking the panel's CA accepts. Its checks run in a JV
 that was root's alone both rw-r--r--, root's, read by the mysql user, in one step; the folders made for it rwxr-xr-x;
 Files.writeString there gives 0600 (the control); my.cnf from the settings page new rw-r--r--, one that was there keeps
 its rights. A backup restored from the settings page: a backup made there is 0600, and Files.copy of it over my.cnf
-(the restore until 05/12/2026) gives 0600, which mysql cannot read (the control); restoreMyCnf puts the backup's text
+(the restore until 05/12/2026) gives 0600, which mysql cannot read (the control); the restore puts the backup's text
 there in one move, rw-r--r--, and makes one root's alone readable again, saying so. The repair at every start: root's file
 without read for mysqld made rw-r--r--; readable ones, a link, a file of another owner left as they are. What of TLS the file names ([mysqld] only). In the sources: the file and my.cnf
 written only through their helpers, the repair after MysqlSslDir and before MysqlCrl. With `-Dpanel.secrets=` (or
@@ -1917,7 +1944,7 @@ certificate), then the start's repair serves the panel's certificate at once, th
 applied, the TLS it had kept; after a restart the file is read. Then my.cnf root's alone and MySQL restarted on it, as
 a restore did until 05/12/2026: it does not start at all ("Failed to open required defaults file": FreeBSD's rc script
 gives it with --defaults-extra-file; the control); the start's repair makes it readable and starts MySQL again; a real
-restore through restoreMyCnf and a restart leave it running. That part restarts MySQL, so the suite runs it without.
+restore and a restart leave it running. That part restarts MySQL, so the suite runs it without.
 
 **WorkChannelTest** — the channel between the root part and the work part (ROOT-REDUCTION.md stage 1, 29/11/2026), on
 a real unix socket: a work route forwarded with who signed in (administrator, role, permissions, language, the
@@ -2047,6 +2074,7 @@ scope, every field and button shown with a name; one without is a failure:
     NODE_PATH=$(npm root -g) node tests/cloudflare-browser-test.js $D
     NODE_PATH=$(npm root -g) node tests/input-profiles-browser-test.js $D
     NODE_PATH=$(npm root -g) node tests/sites-browser-test.js $D
+    NODE_PATH=$(npm root -g) node tests/ftp-browser-test.js $D
 
 **versions-branch-browser-test.js** — the pages that start from Home, with the simulated server.
 Home: the versions in the Services table (with the button names for screen readers), "Other
@@ -2394,6 +2422,10 @@ it, on the pages from before this rule, eighteen of the twenty tests that use it
 PageHeadingsTest does, after every change the scripts make: the headings a script writes in a page or in a dialog it
 fills count too.
 
+**OutlineButtonsTest** — every outlined button the pages use has its colours for the dark theme in readable.css (one was dark
+on dark, on a notice seen only after a power cut, where the browser's contrast test had never passed). Only reads the
+sources, anywhere.
+
 **PageHeadingsTest** (MAIL-PARITY.md stage 7, from DaemoxCP Mail's pull request 286) — the outline of every page as the
 panel sends it (each page with its layout put in, in English, as a superadmin sees it): one h1, the page's title,
 first; then no level skipped on the way down; in each dialog the title an h2 (modal-title) and its other headings h3
@@ -2541,23 +2573,32 @@ JavaScript string, the browser stops and the whole page is left without scripts.
 does not see it. It also checks the HTML structure of every page and prints "ALL N PAGES HAVE VALID
 JAVASCRIPT" and "STRUCTURE IN ORDER IN ALL N PAGES" when everything passes.
 
+**named-buttons.js** (node, no browser, no panel; called by check-pages.sh; the same file in DaemoxCP Mail): every
+button and card that a text sends to, between quotes, is on the pages today with that name, in both languages. A renamed
+button leaves behind the sentences that send to it. The names of other programs are in `named-buttons.txt`, one per
+line.
+
+**notice-kinds.js** (node, no browser, no panel; called by check-pages.sh; the same file in DaemoxCP Mail): in the
+scripts of every page, no notice of a fixed kind (green, red, yellow, blue) says words that depend on how it went.
+
 **VHOST-OVERHAUL.md stage 1** (01/12/2026). **VhostStage1Test**: the copies of a site's nginx file taken before each
-change beside nginx's folder and never in it (`configurations_files/vhost-history/<site>/`, root's 0700), the last three;
-no file, no copy; a link where a site's history is refused, nothing written through it; at the start the copies of
-before (`<site>.conf.backup.<ms>`) moved by site, three kept, the second start nothing; a deleted site's history archived
-with it; a creation that failed undone (its nginx file archived, the folder it made removed without following a link
-inside, a folder of before kept); newsyslog's file for the sites (nginx's logs `www:<site's user>` 640 with a USR1 to
-nginx's master, PHP's and cron's the site user's without a signal, fourteen, every night, bzip2), written for the sites
-with their own user only, the second time nothing, a link in its place replaced and never followed, and read by
+change beside nginx's folder and never in it (`configurations_files/vhost-history/<site>/`, root's 0700), the last
+three; no file, no copy; a link where a site's history is refused, nothing written through it; at the start the copies
+of before (`<site>.conf.backup.<ms>`) moved by site, three kept, the second start nothing; a deleted site's history
+archived with it; a creation that failed undone (its nginx file archived, the folder it made removed without following a
+link inside, a folder of before kept); newsyslog's file for the sites (nginx's logs `www:<site's user>` 640 with a USR1
+to nginx's master, PHP's and cron's the site user's without a signal, fourteen, every night, bzip2), written for the
+sites with their own user only, the second time nothing, a link in its place replaced and never followed, and read by
 FreeBSD's newsyslog (`-v -n`: each log to be trimmed tonight). **SiteCertificateTest**: certificates made with openssl:
 the site's name and an alias it covers fit (self-signed allowed), another name, an alias it does not cover, another key,
 expired, a chain that is no certificate refused, said in a site's words; a wildcard for a subdomain; (a refused
-certificate change put back and caching tested moved to SiteConfigTest at stage 2); in the sources, the making and the change check the certificate before writing and undo themselves, every start moves the old
-copies and writes the logs' rotation. Fifteen faults planted, each caught (three first escaped: a check computed and
-then ignored twice, and a line doing what another protection already did, removed). On the VM (the test kit's
-`vhost1.js`): the copies moved at the upgrade's start, newsyslog's file read by newsyslog, a forced rotation archived
-with nginx writing the new log as `www:site1` 640, a certificate for another name and an uncovered alias refused before
-anything is written, a site made and deleted with its logs' rotation following, caching on and off.
+certificate change put back and caching tested moved to SiteConfigTest at stage 2); in the sources, the making and the
+change check the certificate before writing and undo themselves, every start moves the old copies and writes the logs'
+rotation. Fifteen faults planted, each caught (three first escaped: a check computed and then ignored twice, and a line
+doing what another protection already did, removed). On the VM (the test kit's `vhost1.js`): the copies moved at the
+upgrade's start, newsyslog's file read by newsyslog, a forced rotation archived with nginx writing the new log as
+`www:site1` 640, a certificate for another name and an uncovered alias refused before anything is written, a site made
+and deleted with its logs' rotation following, caching on and off.
 
 
 **VHOST-OVERHAUL.md stage 2** (01/12/2026). **SiteConfigTest**: the template draws, byte for byte, the file the creation
@@ -2589,8 +2630,8 @@ reloaded once); a file edited by hand drawn again at a restart, its line said by
 intermediate profile 6.0, stapling with its name servers, the headers, caching by version, fastcgi's timeout and
 HTTP_PROXY); the profile as published (its six suites in its order, all ECDHE with an AEAD), the classic groups for an
 OpenSSL before 3.5; no chain, no responder, a responder at an address, IPv6 name servers; 32 combinations of headers and
-caching (HSTS always, preload only when asked, each header only when on, all again in the caching block); the
-regular expressions of `immutable` tried on versioned and plain names and queries; the PHP location (HTTP_PROXY after
+caching (HSTS always, preload only when asked, each header only when on, all again in the caching block); the regular
+expressions of `immutable` tried on versioned and plain names and queries; the PHP location (HTTP_PROXY after
 fastcgi_params, the pool's timeout, production without E_STRICT, the old text still production); the default server's
 profile. The guard refusing a `set` or `if` of its own, an `add_header` of its own, a shorter HSTS, a resolver by name,
 with a zone, without brackets, of options only or with another option, the stapling file outside the site,
@@ -2602,15 +2643,15 @@ again, deduplicated, removed when the chain is only the certificate or gone, nam
 without a responder, a link where the chain goes replaced and never followed, ssl/ swapped for a link, a chain over a
 megabyte. NginxRealIp: the file (only real ranges), no nginx.conf, the include added once, nothing the second time, the
 list's change followed, nginx refusing put back, an nginx.conf that is not the panel's, the folder a link. The API's
-four booleans; in the sources the route and the root part, the start's order, both places Cloudflare's list changes,
-one nginx.conf, the page and its texts. With a real nginx: `nginx -t`, the chain verified knowing only the root, ALPN
-h2, OCSP stapled by a delegated responder, a GCM suite taken, two CBC suites refused, the client's order, X25519MLKEM768
+four booleans; in the sources the route and the root part, the start's order, both places Cloudflare's list changes, one
+nginx.conf, the page and its texts. With a real nginx: `nginx -t`, the chain verified knowing only the root, ALPN h2,
+OCSP stapled by a delegated responder, a GCM suite taken, two CBC suites refused, the client's order, X25519MLKEM768
 taken, ffdhe2048 and secp521r1 refused, the groups shown to be the default server's (taken without its profile, refused
 with it), a name of no site refused, the headers on a page, on hashed, plain and `?ver=` static files and on 404 and
 403, the visitor's address from CF-Connecting-IP only from a trusted range, preload on with the three headers off.
-SiteConfigTest, SitesIsolationTest, Ipv6WebTest and SystemAroundSitesTest follow the new template. PhpJailsTest: the jails'
-own php.ini without anything PHP 8.4 deprecates (E_STRICT, session.sid_length). 54 faults planted on the VM (h2, each
-part of the profile, tickets, the chain, stapling and its trusted file, the resolver, each header and preload, the
+SiteConfigTest, SitesIsolationTest, Ipv6WebTest and SystemAroundSitesTest follow the new template. PhpJailsTest: the
+jails' own php.ini without anything PHP 8.4 deprecates (E_STRICT, session.sid_length). 54 faults planted on the VM (h2,
+each part of the profile, tickets, the chain, stapling and its trusted file, the resolver, each header and preload, the
 guard's lines, `immutable`, HTTP_PROXY, the timeout, E_STRICT, the real address, the API, the route, the root part, the
 page, the texts, the old lines said as lost, the jails' php.ini): all caught.
 
@@ -3081,3 +3122,31 @@ package is gone while it runs is stopped by its process first, and said to be of
 **PhpJailsTest**, section 7b: another program that finishes a jail meanwhile, for four seconds, never has it taken for an
 interrupted one; the mark of the one being made is held for as long as it is made (the other program takes it as the panel
 does: a lock is lost by whoever opens its file again and closes it).
+
+### The sites' FTP users (24/12/2026)
+
+**FtpSignInTest** — the program that says who enters (FtpSignIn): the question as pure-ftpd writes it, one with a line
+twice or without its end refused; a name, a password, an address and a missing encryption refused with the same answer;
+the addresses of both families, prefixes, an IPv6 zone; a list cut or edited by hand never opens to everybody; the
+addresses that try passwords counted and forgotten; the program itself over its socket, slow and silent clients
+included. Runs anywhere.
+**SiteFtpTest** — the users' list and its refusals, the jail's configuration, mounts, files and service as they are
+written, pf's table and its rule, fail2ban's jail, the certificate (its names, its days, the one of another name), when
+one is renewed: thirty days before, on a day when nobody is connected until seven are left. A list that cannot be read
+stays where it is, said, until a person starts again. Runs anywhere.
+**FtpLiveE2ETest** (`[site another-site]`, by default the first two with a user of their own) — the real server on the
+test machine, with curl: turned on, only encrypted, the wrong name, password and address refused, files with the site's
+owner and rights, links and `..` that never lead out of the user's folder, a download cut when its user is stopped,
+nothing to look around with in the jail, fail2ban, the site deleted, turned off with nothing left. A public_html
+replaced by hand and a program that is not the server's of now are put right by the daily round. The daily round and
+the page change the list at the same moment, forty times: with two locks instead of one, 4 of 14 changes were undone.
+Every place taken from the machine itself: it still answers, and is not started again; a site's program does not reach
+it. A link planted where the jail writes is not followed at the next start; a certificate written but not in the jail
+yet gets there. A user stopped: a sign-in under way is closed a moment later, whoever enters after the change is not.
+Nothing can be written (as with a full disk): who must go goes all the same, a turning on that fails leaves nothing
+running, a server written as off but running is said and stopped.
+As root on the VM, with the FTP server off and no users, from a jar every user can read (the program that says who
+enters is started from it, as its own user): otherwise it does nothing.
+**ftp-browser-test.js** — the FTP users page and the card in the site's page, with the simulated server: off, on, the
+two certificates, each refusal beside its field, the password shown once and copied, the addresses with "add mine", a
+user whose folder is gone, a list not read, both languages, 320 px and the keyboard.

@@ -470,7 +470,7 @@ public final class MysqlClients {
     }
 
     /** At every start, before pf is written: pf's file as the list says (an empty table if there is no list yet). */
-    public static void ensureAtBoot() {
+    public static synchronized void ensureAtBoot() {
         try {
             Saved saved = read();
             String want = tableText(saved.entries(), saved.everyone());

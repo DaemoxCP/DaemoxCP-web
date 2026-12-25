@@ -134,18 +134,20 @@ async function openTab(page, id) {
         lastRequest('restart') && said && said.kind === 'success' && said.text.includes(EN['mysqlConf.restarted']));
     await page.waitForFunction(() => !document.querySelector('#panelAskModal.show') && !document.querySelector('.modal-backdrop'), null, { timeout: 5000 }).catch(() => { });
 
-    console.log('\n== my.cnf saved, MySQL not back ==');
+    console.log('\n== my.cnf refused by MySQL, and one MySQL does not start with ==');
     await openTab(page, 'mycnf');
     await page.waitForFunction(() => typeof mycnfEditor !== 'undefined' && mycnfEditor && mycnfEditor.getValue().includes('port'));
     await page.evaluate(() => mycnfEditor.setValue('[mysqld]\nport = 3307\n'));
-    const savedNoRestart = 'Configuration saved, but MySQL failed to restart.';
-    replies.save_mycnf = { status: 500, body: { success: false, error: savedNoRestart } };
-    n = await notices(page);
-    await page.click('#btnSaveMycnf');
-    said = await notice(page, n);
-    check('saved but MySQL not back (500): the text sent as it is, and the page says so, never "saved and restarted" ('
-        + (said && said.text) + ')', lastRequest('save_mycnf') && requests[requests.length - 1].body.content === '[mysqld]\nport = 3307\n'
-        && said && said.kind === 'danger' && said.text.includes(savedNoRestart) && !said.text.includes(EN['mysqlConf.savedRestarted']));
+    for (const [status, words] of [[400, EN['server.mysqlConf.refused'].replace('{why}', "unknown variable 'a=b'.")], [500, EN['server.mysqlConf.putBack']]]) {
+        replies.save_mycnf = { status, body: { success: false, error: words } };
+        n = await notices(page);
+        await page.click('#btnSaveMycnf');
+        said = await notice(page, n);
+        check(status + ': the text sent as it is, the page says what happened, never "saved and restarted", and the text stays to be corrected ('
+            + (said && said.text) + ')', lastRequest('save_mycnf') && requests[requests.length - 1].body.content === '[mysqld]\nport = 3307\n'
+            && said && said.kind === 'danger' && said.text.includes(words) && !said.text.includes(EN['mysqlConf.savedRestarted'])
+            && await page.evaluate(() => mycnfEditor.getValue()) === '[mysqld]\nport = 3307\n');
+    }
 
     console.log('\n== A value refused ==');
     await openTab(page, 'quick');

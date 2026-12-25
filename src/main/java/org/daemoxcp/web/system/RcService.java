@@ -238,6 +238,9 @@ public final class RcService {
 
     // ---------- the text of the script ----------
 
+    /** The Java this panel runs with. */
+    static String javaPath() { return System.getProperty("java.home", "") + "/bin/java"; }
+
     /**
      * Builds the rc.d script on the real values of this process: the folder it runs from,
      * the java that is executing it, the jar, and the JVM options.
@@ -253,7 +256,7 @@ public final class RcService {
     /** The same text with a given jar (ProductRename: the jar with the new name, while this one still runs from the old one). */
     public static String scriptText(String jar) {
         String dir = System.getProperty("user.dir", "");
-        String binJava = System.getProperty("java.home", "") + "/bin/java";
+        String binJava = javaPath();
 
         StringBuilder opts = new StringBuilder();
         for (String o : java.lang.management.ManagementFactory.getRuntimeMXBean().getInputArguments()) {
@@ -356,7 +359,7 @@ public final class RcService {
             String text = scriptText();
             r.put("path", SCRIPT_PATH).put("name", SERVICE_NAME).put("text", text)
              .put("dir", System.getProperty("user.dir", "")).put("jar", jar)
-             .put("java", System.getProperty("java.home", "") + "/bin/java")
+             .put("java", javaPath())
              .put("dirJar", jarFolder())
              .put("warning", folderWarning())
              .put("log", LOG);

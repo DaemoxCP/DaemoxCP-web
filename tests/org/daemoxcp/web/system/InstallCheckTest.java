@@ -73,6 +73,7 @@ public class InstallCheckTest {
         mistake("root WRONG", f -> f.root = false);
         mistake("system WRONG", f -> f.release = "14.3-RELEASE");
         mistake("system UNKNOWN", f -> f.release = "");
+        mistake("packagedBase LOOK", f -> f.packagedBase = true);
         mistake("zfs WRONG", f -> f.zfs = false);
         mistake("folder WRONG", f -> f.folder = "/root/panel");
         mistake("folderOther LOOK", f -> f.otherFolder = "The working folder is not the jar's.");
@@ -86,6 +87,7 @@ public class InstallCheckTest {
         mistake("nameOfASite WRONG", f -> f.sites = List.of("web1.example.net", "shop.example.org"));
         mistake("certificateNone LOOK", f -> f.certificate = false);
         mistake("certificateOwn LOOK", f -> f.selfSigned = true);
+        mistake("certificateProxy LOOK", f -> { f.onlyForTheProxy = true; f.throughCloudflare = false; });
         mistake("certificate WRONG", f -> f.certificateErrors = List.of("The certificate has expired."));
         // Off, and its port not closed yet: one thing to say, not two (its start closes the port).
         mistake("portOff LOOK", f -> { f.listener = ""; f.panelListens = false; f.onlyFromCloudflare = false; f.outside = null; });
@@ -106,6 +108,7 @@ public class InstallCheckTest {
         mistake("mysqlNone LOOK", f -> f.mysql = false);
         mistake("mysql WRONG", f -> f.mysqlRuns = false);
         mistake("fail2ban LOOK", f -> f.guarded = false);
+        mistake("ftp WRONG", f -> f.ftp = true);
         mistake("signInEmail LOOK", f -> f.passkey = false);
         mistake("signInNone LOOK", f -> f.passkey = f.email = false);
         mistake("bootNone LOOK", f -> f.serviceWritten = f.serviceOn = false);
@@ -144,6 +147,8 @@ public class InstallCheckTest {
             check("  PHP on the server itself, and no jail: in order, no word of a jail (" + php.title() + ": " + php.text() + ")", notGood(onServer).isEmpty()
                     && onServer.stream().noneMatch(i -> i.id().equals("php")) && php.title().equals("PHP") && !php.text().contains("jail"));
             check("  PHP in both: one line for each", with(f -> f.phpOnServer = f.phpOnServerRuns = true).stream().filter(i -> i.title().equals("PHP")).count() == 2);
+            check("  the FTP server only when somebody turned it on", all.stream().noneMatch(i -> i.id().equals("ftp"))
+                    && with(f -> f.ftp = f.ftpAnswers = true).stream().anyMatch(i -> i.id().equals("ftp") && i.state() == OutsideCheck.State.OK));
             check("  said so (" + InstallCheck.summary(all) + ")", InstallCheck.summary(all).equals(I18n.tr("server.installCheck.allGood")));
             check("  what is in order asks for nothing" , all.stream().allMatch(i -> i.id().equals("outside") || i.fix().isEmpty()));
             check("  in the README's order (" + all.stream().map(InstallCheck.Item::id).toList() + ")", all.stream().map(InstallCheck.Item::id).toList()
@@ -192,6 +197,8 @@ public class InstallCheckTest {
         List<String> stops = InstallCheck.stops(f, true);
         check("no network and no space: both said, each with what to do " + stops, stops.size() == 2);
         f = good();
+        f.packagedBase = true;
+        check("a base system made of packages stops nothing: the menu asks", InstallCheck.stops(f, true).isEmpty());
         f.zfs = false;
         check("no ZFS stops PHP's jail, not MySQL", InstallCheck.stops(f, true).size() == 1 && InstallCheck.stops(f, false).isEmpty());
         f = good();

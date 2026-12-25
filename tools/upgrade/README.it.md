@@ -219,10 +219,29 @@ rifiuta, perché un secondo pannello accanto a quello in funzione gli rinominere
   ```
 
   L'elenco dice, per ogni sito, quali suoi file nominano solo il vecchio certificato, e quali account non sono del
-  pannello o sono nominati da due siti; mai una riga di un file. Un sito che non nomina il vecchio certificato e non ne
-  tiene una copia non ha niente da cambiare. Al primo avvio ogni account riceve il suo sito, come lo mostra la pagina
-  dei database, e il suo certificato va nella cartella di quel sito; da lì le righe vecchie non vengono più raggiunte, e
-  si possono togliere.
+  pannello o sono nominati da due siti; mai una riga di un file. Al primo avvio ogni account riceve il suo sito, come lo
+  mostra la pagina dei database, e il suo certificato va nella cartella di quel sito; da lì le righe vecchie non vengono
+  più raggiunte, e si possono togliere.
+
+  Va preparato anche un sito che si collega senza certificato, o senza nessuna cifratura: dopo l'aggiornamento ogni
+  account chiede una connessione cifrata, e uno di questa macchina anche il suo certificato. Quindi ogni account MySQL
+  del pannello deve essere nominato dal sito che lo usa, e l'elenco dice quali non sono nominati da nessuno: fermano
+  l'aggiornamento. Un sito così continua come adesso finché il suo certificato non c'è:
+
+  ```php
+  $cert = '/home/panel/example.com/mysql_tls/example_user.pem';
+  $mysqli = mysqli_init();
+  if (is_readable($cert)) { // dopo l'aggiornamento
+      $mysqli->ssl_set($cert, $cert, '/home/panel/example.com/mysql_tls/ca.pem', null, null);
+      $mysqli->real_connect('127.0.0.1', 'example_user', $password, 'example_db', 3306, null, MYSQLI_CLIENT_SSL);
+  } else { // prima dell'aggiornamento
+      $mysqli->real_connect('localhost', 'example_user', $password, 'example_db');
+  }
+  ```
+
+  Per un account che non usa nessun sito (di un programma, o ormai di nessuno) dillo col suo nome, una volta per account:
+  `daemoxcp-web-update upgrade --source CARTELLA --account-after UTENTE` (lo prende anche `check`). Non ferma più
+  l'aggiornamento; ciò che dopo si collega con quell'account ha bisogno del suo certificato, dalla pagina SSL.
 
   Un sito che tiene una copia di quel certificato in una cartella sua (o di un altro certificato client della CA di
   MySQL) lo usa lo stesso: il primo avvio revoca tutti i certificati client di prima. Il programma non può vedere quale

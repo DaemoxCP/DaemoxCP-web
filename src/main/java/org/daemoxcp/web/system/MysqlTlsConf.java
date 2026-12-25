@@ -178,8 +178,8 @@ public final class MysqlTlsConf {
      */
     public static void ensureAtBoot() {
         try {
-            // my.cnf first: the panel's settings page restored it root's alone until 05/12/2026 (MysqlConfigApi
-            // .restoreMyCnf), and FreeBSD's rc script gives it to mysqld with --defaults-extra-file: mysqld, as mysql,
+            // my.cnf first: the panel's settings page restored it root's alone until 05/12/2026,
+            // and FreeBSD's rc script gives it to mysqld with --defaults-extra-file: mysqld, as mysql,
             // refuses to start on it ("Failed to open required defaults file", measured on the VM). A MySQL that is
             // enabled and down is started again now that it can; one that runs read it at its start.
             Path cnf = MysqlSocket.myCnf();

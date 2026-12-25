@@ -30,14 +30,12 @@ public final class DebeziumTls {
     public static void migrateTls() {
         try {
             if (Main.dbManager == null || !Main.dbManager.isServiceInstalled("kafka")) return;
-            // Connect stopped on purpose: nothing to wait for, with the Kafka turn held. Running, it is given ten minutes.
+            // Connect not running: nothing to wait for with the Kafka turn held (KafkaConnectAtBoot looks at it, and takes the
+            // turn to start it). Running, it is given ten minutes, and started again if it gives up meanwhile.
             if (!org.daemoxcp.web.util.Shell.run(java.time.Duration.ofSeconds(20), "/usr/sbin/service", "kafka_connect", "status").success())
                 return;
-            java.util.List<String> names = null;
-            for (int i = 0; i < 20 && names == null; i++) {
-                names = org.daemoxcp.web.system.KafkaConnect.connectors();
-                if (names == null) Thread.sleep(30_000);
-            }
+            java.util.List<String> names =
+                    org.daemoxcp.web.system.KafkaConnectAtBoot.connectorsWithTurn(java.time.Duration.ofMinutes(10));
             if (names == null) return;
             String old = MysqlTlsFiles.MYSQL_SSL_DIR + "/debezium-keystore.jks";
             java.util.List<String> toMove = new java.util.ArrayList<>();

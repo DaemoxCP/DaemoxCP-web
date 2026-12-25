@@ -77,10 +77,20 @@ public final class InputProfiles {
      */
     public static final Profile PASSKEY_NAME = new Profile("passkey_name", "[A-Za-z0-9._\\-]+( [A-Za-z0-9._\\-]+)*", 1, 32, "off", "text");
 
+    /** An FTP user's name (24/12/2026): lowercase, it never needs quoting in a client or in a file; 3 to 32. */
+    public static final Profile FTP_NAME = new Profile("ftp_name", "[a-z][a-z0-9_\\-]*", 3, 32, "off", "text");
+
+    /**
+     * The folder an FTP user is kept in, below the site's public_html: up to eight names of letters, digits and
+     * {@code . _ -}, none starting with a dot (never "..", never a hidden folder) nor with a hyphen.
+     */
+    public static final Profile FTP_FOLDER = new Profile("ftp_folder",
+            "[A-Za-z0-9_][A-Za-z0-9._\\-]{0,63}(/[A-Za-z0-9_][A-Za-z0-9._\\-]{0,63}){0,7}", 1, 255, "off", "text");
+
     private static final Map<String, Profile> ALL = new LinkedHashMap<>();
     private static final Map<String, Pattern> COMPILED = new java.util.concurrent.ConcurrentHashMap<>();
     static {
-        for (Profile p : new Profile[] { USERNAME, EMAIL, PASSKEY_NAME }) ALL.put(p.name(), p);
+        for (Profile p : new Profile[] { USERNAME, EMAIL, PASSKEY_NAME, FTP_NAME, FTP_FOLDER }) ALL.put(p.name(), p);
     }
 
     /** The profile of that name, or null. */

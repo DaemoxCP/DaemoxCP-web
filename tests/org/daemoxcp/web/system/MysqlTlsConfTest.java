@@ -27,20 +27,20 @@ import java.util.stream.Stream;
  *  1. written from a JVM with umask 077, the panel's: a new file and a file that was root's alone both rw-r--r--,
  *     root's, read by the mysql user; the folders made for it rwxr-xr-x; Files.writeString, the old way, in the same
  *     JVM, gives a file mysql cannot read (the control); my.cnf from the MySQL settings page: a new one rw-r--r--, one
- *     that was there keeps its rights; a backup restored (restoreMyCnf) in place and readable, where Files.copy, the
+ *     that was there keeps its rights; a backup restored (MysqlConfigChange.write, then readable) in place and readable, where Files.copy, the
  *     restore until 05/12/2026, gave my.cnf 0600 (the control);
  *  2. the repair at every start: root's file without read for mysqld made rw-r--r--; one already readable (by all, or
  *     by the group mysql), a link, a file of another owner left as they are;
  *  3. what of TLS the file names, as mysqld reads it ([mysqld] only, - and _ alike, comments skipped);
  *  4. in the sources: the TLS page writes the file only through MysqlTlsConf.write, the settings page my.cnf only
- *     through writeMyCnf and restores it only through restoreMyCnf, and every start repairs them after MysqlSslDir and
+ *     through writeMyCnf and restores it only through MysqlConfigChange, and every start repairs them after MysqlSslDir and
  *     before MysqlCrl;
  *  5. the real MySQL of the VM (-Dpanel.secrets= or PANEL_SECRETS= the panel's secrets file): the state found on the VM made again (the
  *     file root's alone, MySQL restarted: its own certificate on 3306), then the start's repair: the file readable, the
  *     panel's certificate served without a restart (the same mysqld), and after a restart too; files MySQL refuses are
  *     not applied and the TLS it had stays; nothing to do the second time. Then my.cnf root's alone and MySQL restarted
  *     on it, as a restore did until 05/12/2026: it does not start ("Failed to open required defaults file", the
- *     control); the start's repair makes my.cnf readable and starts it; a real restore through restoreMyCnf and a
+ *     control); the start's repair makes my.cnf readable and starts it; a real restore and a
  *     restart leave it running.
  *
  * On the VM, as root, from the project's folder (it reads src/ and starts su, openssl and service). Part 5 restarts
@@ -154,14 +154,16 @@ public class MysqlTlsConfTest {
         check("the control: a backup made here is " + mode(backup) + ", and Files.copy of it over my.cnf (the restore until today) gives "
                 + mode(old) + ", which mysql cannot read", mode(backup).equals("rw-------") && mode(old).equals("rw-------") && asMysql(old).isEmpty());
         Object inode = Files.readAttributes(live, java.nio.file.attribute.BasicFileAttributes.class).fileKey();
-        String said = org.daemoxcp.web.handlers.mysql.MysqlConfigApi.restoreMyCnf(backup, live);
+        MysqlConfigChange.write(live, Files.readAllBytes(backup));
+        String said = MysqlTlsConf.readable(live);
         check("my.cnf restored from a backup: " + mode(live) + ", the backup's text, in one move (another file by the same name, nothing left beside it), read by mysql, nothing said (" + said + ")",
                 mode(live).equals("rw-r--r--") && Files.readString(live).equals("[mysqld]\nport = 3306\n")
                 && !inode.equals(Files.readAttributes(live, java.nio.file.attribute.BasicFileAttributes.class).fileKey())
                 && java.util.Set.of(live.getParent().toFile().list()).equals(java.util.Set.of("my.cnf", "my.cnf.20261205_090000.bak", "old.cnf"))
                 && asMysql(live).contains("port = 3306") && said == null);
         Files.setPosixFilePermissions(live, PosixFilePermissions.fromString("rw-------"));
-        said = org.daemoxcp.web.handlers.mysql.MysqlConfigApi.restoreMyCnf(backup, live);
+        MysqlConfigChange.write(live, Files.readAllBytes(backup));
+        said = MysqlTlsConf.readable(live);
         check("  one root's alone (as a restore left it until today) made readable, and said: " + mode(live) + " (" + said + ")",
                 mode(live).equals("rw-r--r--") && said != null && said.contains("rw-------"));
     }
@@ -222,11 +224,13 @@ public class MysqlTlsConfTest {
         String settings = Files.readString(Path.of("src/main/java/org/daemoxcp/web/handlers/mysql/MysqlConfigApi.java"));
         long direct = settings.lines().filter(l -> l.contains("Files.writeString(") || l.contains("Files.write(")).count();
         check("the MySQL settings page writes my.cnf only through writeMyCnf, and that in one move (" + direct + " Files.write)",
-                direct == 0 && settings.contains("AtomicReplace.bytesKeepingRights(real, content,") && settings.contains("public static void writeMyCnf(Path file, String content)"));
+                direct == 0 && Files.readString(Path.of("src/main/java/org/daemoxcp/web/system/MysqlConfigChange.java")).contains("AtomicReplace.bytesKeepingRights(real, content,")
+                && settings.contains("MysqlConfigChange.write(file, content)") && settings.contains("public static void writeMyCnf(Path file, String content)"));
         int restore = settings.indexOf("private void restoreBackup(");
         String restoreBody = settings.substring(restore, settings.indexOf("\n    }\n", restore));
-        check("  a backup restored through restoreMyCnf, never copied over my.cnf",
-                restoreBody.contains("restoreMyCnf(backupPath, Paths.get(myCnfPath))") && !restoreBody.contains("Files.copy("));
+        check("  a backup restored through MysqlConfigChange and made readable, never copied over my.cnf",
+                restoreBody.contains("MysqlConfigChange.apply(Paths.get(myCnfPath), Files.readAllBytes(backupPath)")
+                && restoreBody.contains("MysqlTlsConf.readable(Paths.get(myCnfPath))") && !restoreBody.contains("Files.copy("));
         String start = Files.readString(Path.of("src/main/java/org/daemoxcp/web/RootPartStart.java"));
         int dir = start.indexOf("MysqlSslDir.ensureAtBoot();"), conf = start.indexOf("MysqlTlsConf.ensureAtBoot();"),
                 crl = start.indexOf("MysqlCrl.ensureAtBoot();");
@@ -333,7 +337,7 @@ public class MysqlTlsConfTest {
 
     /**
      * my.cnf root's alone, as a restore from the settings page left it until 05/12/2026, and MySQL restarted on it, as
-     * the restore did: it does not start. The start's repair, then a real restore through restoreMyCnf. MySQL's own
+     * the restore did: it does not start. The start's repair, then a real restore. MySQL's own
      * error log of that failed start (mysqld_safe's, in its data folder) removed if it was not there before.
      */
     static void myCnf(String panelFingerprint) throws Exception {
@@ -360,11 +364,12 @@ public class MysqlTlsConfTest {
                     mode(cnf).equals("rw-r--r--") && mysqlRunning() && now.contains(panelFingerprint));
             check("  the next start: nothing to do (" + MysqlTlsConf.readable(cnf) + ")", MysqlTlsConf.readable(cnf) == null);
 
-            // A real restore, as the settings page does it: the backup made under the panel's umask, then restoreMyCnf
-            // over my.cnf and MySQL restarted.
+            // A real restore, as the settings page does it: the backup made under the panel's umask, then written over
+            // my.cnf and MySQL restarted.
             Path backup = work.resolve("my.cnf.20261205_100000.bak");
             Files.copy(cnf, backup);
-            String said = org.daemoxcp.web.handlers.mysql.MysqlConfigApi.restoreMyCnf(backup, cnf);
+            MysqlConfigChange.write(cnf, Files.readAllBytes(backup));
+            String said = MysqlTlsConf.readable(cnf);
             check("a backup (" + mode(backup) + ") restored over my.cnf: " + mode(cnf) + ", nothing to say (" + said + "), MySQL restarted on it",
                     mode(backup).equals("rw-------") && mode(cnf).equals("rw-r--r--") && said == null && restartMysql() && mysqlRunning()
                     && served().contains(panelFingerprint));

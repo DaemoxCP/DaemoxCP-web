@@ -530,6 +530,33 @@ public class CloudflareDnsTest {
         check("  its zone's id not one Cloudflare gives: said as no zone, nothing written (" + badZone + ")", saidKey(badZone, "said").equals("server.vhost.cf.noZone")
                 && cf.records.values().stream().flatMap(List::stream).noneMatch(x -> x.name.equals("new3.example.org")));
 
+        // straight: a name that leads to this server without the proxy (the sites' FTP server)
+        java.util.function.BiFunction<String, List<String>, JSONObject> straight = (name, at) -> new JSONObject(overTheSocketText(new JSONObject().put("op", "straight").put("name", name).put("addresses", new JSONArray(at))));
+        java.util.function.Function<String, List<DnsRecord>> of = name -> cf.records.values().stream().flatMap(List::stream).filter(x -> x.name.equals(name)).toList();
+        // Public ones, because the examples' addresses are refused as not public; the Cloudflare of here is a false one.
+        List<String> at = List.of("9.9.9.10", "2620:FE::10");
+        check("straight: the examples' own addresses are not public ones: said", saidKey(straight.apply("ftp.example.org", List.of("198.51.100.7")), "said").equals("server.vhost.cf.badIp"));
+        JSONObject f = straight.apply("ftp.example.org", at);
+        answers.add(f.toString());
+        check("straight: one record for each address, never through the proxy (" + f + ")", f.optJSONArray("made") != null && f.getJSONArray("made").length() == 2
+                && of.apply("ftp.example.org").size() == 2 && of.apply("ftp.example.org").stream().noneMatch(x -> x.proxied)
+                && of.apply("ftp.example.org").stream().anyMatch(x -> x.type.equals("AAAA") && x.content.equals(at.get(1).toLowerCase(java.util.Locale.ROOT))));
+        f = straight.apply("ftp.example.org", at);
+        check("  again: nothing to make, nothing in the way", f.getJSONArray("made").isEmpty() && f.getJSONArray("there").isEmpty() && f.getJSONArray("failed").isEmpty()
+                && of.apply("ftp.example.org").size() == 2);
+        cf.records.get(Z1).add(new DnsRecord(id(0x480), "A", "files.example.org", at.get(0), true, 1));
+        f = straight.apply("files.example.org", List.of(at.get(0)));
+        check("  the same address through the proxy: in the way, said, left as it is", f.getJSONArray("made").isEmpty() && f.getJSONArray("there").length() == 1
+                && of.apply("files.example.org").size() == 1 && of.apply("files.example.org").get(0).proxied);
+        check("  an address that is not one: said, nothing written", saidKey(straight.apply("ftp2.example.org", List.of(at.get(0), "10.0.0.1")), "said").equals("server.vhost.cf.badIp")
+                && saidKey(straight.apply("ftp2.example.org", List.of("a.example")), "said").equals("server.vhost.cf.badIp")
+                && saidKey(straight.apply("ftp2.example.org", List.of()), "said").equals("server.vhost.cf.badIp") && of.apply("ftp2.example.org").isEmpty());
+        check("  a name in no account's zone: said", saidKey(straight.apply("ftp.nowhere.test", List.of(at.get(0))), "said").equals("server.vhost.cf.noZone"));
+        cf.refusing.add("t1-" + SECRET);
+        check("  an account that could not be asked: its error said, never \"no zone\"", saidKey(straight.apply("ftp3.example.org", List.of(at.get(0))), "said").equals("server.vhost.cf.error"));
+        cf.refusing.clear();
+        check("  a name that is not one: refused outright", refusedOutright(new JSONObject().put("op", "straight").put("name", "a;b").put("addresses", new JSONArray(at))));
+
         // site_remove
         cf.records.computeIfAbsent(Z2, k -> new ArrayList<>()).add(new DnsRecord(id(0x500), "A", "www.shop.example.org", "203.0.113.5", true, 1));
         JSONObject one = new JSONObject().put("account", 2).put("zone", Z2).put("id", id(0x500)).put("type", "A").put("name", "www.shop.example.org").put("content", "203.0.113.5");

@@ -87,6 +87,8 @@ public class CommandTimeLimitTest {
                 "the second half of pv's pipeline: the import, stopped from its page"},
         {"PanelUpdate.java", "new ProcessBuilder(cmd)", "daemon(8) detaches the panel's update program, which stops and"
                 + " starts the panel: its output into its own log, its environment set, daemon waited for 20 seconds"},
+        {"JavaUpdate.java", "new ProcessBuilder(cmd)", "daemon(8) detaches the program that updates the panel's Java with"
+                + " the panel stopped: its output into the job's log, daemon waited for 20 seconds"},
     };
 
     /** The two imports without pv, the same line twice: file, piece, why, how many. */

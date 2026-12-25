@@ -225,9 +225,28 @@ second panel beside the running one would rename the first one's files under it.
   ```
 
   The list says, for each site, which of its files name only the old certificate, and which accounts are not the panel's
-  or are named by two sites; never a line of a file. A site that neither names the old certificate nor holds a copy of
-  one has nothing to change. At the first start each account gets its site, as the databases page shows it, and its
-  certificate is placed in that site's folder; from then on the old lines are never reached, and can go.
+  or are named by two sites; never a line of a file. At the first start each account gets its site, as the databases page
+  shows it, and its certificate is placed in that site's folder; from then on the old lines are never reached, and can go.
+
+  A site that connects without a certificate, or without encryption at all, must be prepared too: after the update every
+  account asks for an encrypted connection, and one of this machine for its own certificate as well. So each of the
+  panel's MySQL accounts must be named by the site that uses it, and the list says which are named by none: they stop the
+  update. Such a site goes on as it does now until its certificate is there:
+
+  ```php
+  $cert = '/home/panel/example.com/mysql_tls/example_user.pem';
+  $mysqli = mysqli_init();
+  if (is_readable($cert)) { // after the update
+      $mysqli->ssl_set($cert, $cert, '/home/panel/example.com/mysql_tls/ca.pem', null, null);
+      $mysqli->real_connect('127.0.0.1', 'example_user', $password, 'example_db', 3306, null, MYSQLI_CLIENT_SSL);
+  } else { // before the update
+      $mysqli->real_connect('localhost', 'example_user', $password, 'example_db');
+  }
+  ```
+
+  For an account that no site uses (one of a program's, or of nobody's any more), say so by its name, once per account:
+  `daemoxcp-web-update upgrade --source DIR --account-after USER` (and `check` takes it too). It no longer stops the
+  update; what connects with it afterwards needs its certificate, from the SSL page.
 
   A site that keeps a copy of that certificate in a folder of its own (or of another client certificate of MySQL's CA)
   uses it as well: the first start revokes every client certificate of before. The program cannot see which file of the

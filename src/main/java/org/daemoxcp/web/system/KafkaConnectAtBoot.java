@@ -5,7 +5,9 @@ import org.daemoxcp.web.util.Shell;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.time.Duration;
+import java.util.List;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import java.util.logging.Logger;
 
 /**
@@ -25,6 +27,13 @@ import java.util.logging.Logger;
  * it is not running at any of them; otherwise (the panel restarted on a running server) one look. The Kafka turn
  * (KafkaOperation) is taken only to start it, never while waiting. A Connect that stays up, or is not enabled, is left
  * alone and nothing is said.
+ *
+ * <p>Found on 24/12/2026, the power of the VM cut in the middle of an update of Java: the other work of the start
+ * (KafkaAuth's, with the connectors of before) held that turn while it waited for Connect to answer, ten minutes at
+ * most; Connect, alive when it looked, gave up three seconds before Kafka listened; and here nobody could start it until
+ * the turn came free. So whoever waits for Connect with the turn does it with {@link #connectorsWithTurn}, which starts
+ * it itself. The same day Kafka, reading its data again after the cut, took two minutes to listen: a Kafka whose service
+ * runs is now waited for longer ({@link #waitWhileKafkaRuns}).
  */
 public final class KafkaConnectAtBoot {
 
@@ -33,6 +42,11 @@ public final class KafkaConnectAtBoot {
     private KafkaConnectAtBoot() {}
 
     static final Duration WAIT_FOR_KAFKA = Duration.ofMinutes(3);
+    /**
+     * A Kafka whose service runs and does not listen yet reads its data again after a power cut: waited for this long.
+     * Under the fifteen minutes the update program gives to a start's work (BOOT_TIMEOUT in daemoxcp-web-update).
+     */
+    static Duration waitWhileKafkaRuns = Duration.ofMinutes(10);
     /** After Kafka had to be waited for: this many looks at Connect, {@link #pause} apart (a minute). */
     static final int WATCHES = 12;
 
@@ -51,6 +65,9 @@ public final class KafkaConnectAtBoot {
             return false;
         }
     };
+    static BooleanSupplier kafkaRuns = () -> Shell.run(Duration.ofSeconds(15), "/usr/sbin/service", "kafka", "status").success();
+    /** The connectors' names, or null while Connect does not answer. */
+    static Supplier<List<String>> connectors = KafkaConnect::connectors;
     static BooleanSupplier start = () -> Shell.run(Duration.ofSeconds(120), "/usr/sbin/service", "kafka_connect", "start").success();
     static Duration pause = Duration.ofSeconds(5);
 
@@ -58,14 +75,44 @@ public final class KafkaConnectAtBoot {
     public static void startAtBoot() {
         StartWork.start("kafka-connect-at-boot", () -> {
             try {
-                String r = run();
-                if (r == null) return;
-                if (r.startsWith("DONE")) LOGGER.info("[KafkaConnectAtBoot] " + r);
-                else LOGGER.warning("[KafkaConnectAtBoot] " + r);
+                say(run());
             } catch (Throwable e) {
                 LOGGER.warning("[KafkaConnectAtBoot] not checked at this start: " + e.getClass().getSimpleName());
             }
         });
+    }
+
+    private static void say(String r) {
+        if (r == null) return;
+        if (r.startsWith("DONE")) LOGGER.info("[KafkaConnectAtBoot] " + r);
+        else LOGGER.warning("[KafkaConnectAtBoot] " + r);
+    }
+
+    /**
+     * The connectors' names once Connect answers, for a work of the start that HOLDS the Kafka turn and found Connect
+     * running (DebeziumTls.migrateTls): waited for at most {@code most}. Nobody else can start Connect meanwhile, so one
+     * that gives up during the wait (enabled, and not running any more) is started here as soon as Kafka listens, once.
+     * Null when it does not answer in time, is stopped for good, or cannot be started: the turn then comes free, and
+     * {@link #run} looks at it too.
+     */
+    public static List<String> connectorsWithTurn(Duration most) throws InterruptedException {
+        long until = System.nanoTime() + most.toNanos();
+        boolean started = false;
+        while (true) {
+            List<String> names = connectors.get();
+            if (names != null) return names;
+            if (!running.getAsBoolean()) {
+                if (started || !enabled.getAsBoolean()) return null;
+                if (kafkaListens.getAsBoolean()) {
+                    String r = startNow();
+                    say(r);
+                    if (r != null && !r.startsWith("DONE")) return null;
+                    started = true;
+                }
+            }
+            if (System.nanoTime() >= until) return null;
+            Thread.sleep(pause.toMillis());
+        }
     }
 
     /** What was done, or null when there was nothing to do. */
@@ -75,15 +122,16 @@ public final class KafkaConnectAtBoot {
 
     static String runFor(Duration wait) throws InterruptedException {
         if (!installed.getAsBoolean() || !enabled.getAsBoolean()) return null;
-        long until = System.nanoTime() + wait.toNanos();
+        long from = System.nanoTime(), until = from + wait.toNanos(), last = from + waitWhileKafkaRuns.toNanos();
         boolean listens, waited = false;
-        while (!(listens = kafkaListens.getAsBoolean()) && System.nanoTime() < until) {
+        while (!(listens = kafkaListens.getAsBoolean())
+                && (System.nanoTime() < until || System.nanoTime() < last && kafkaRuns.getAsBoolean())) {
             waited = true;
             Thread.sleep(pause.toMillis());
         }
         if (!listens)
             return running.getAsBoolean() ? null : "NOT started: Kafka Connect is enabled but not running, and Kafka does not listen on "
-                    + KafkaAuth.BOOTSTRAP + " after " + wait.toSeconds() + " seconds (look at service kafka status)";
+                    + KafkaAuth.BOOTSTRAP + " after " + Duration.ofNanos(System.nanoTime() - from).toSeconds() + " seconds (look at service kafka status)";
         // Kafka had to be waited for: the server has just started, and Connect may still give up after this moment.
         int looks = waited ? WATCHES : 1;
         for (int i = 0; i < looks; i++) {
@@ -99,19 +147,26 @@ public final class KafkaConnectAtBoot {
         boolean taken = false;
         for (int i = 0; i < 40 && !(taken = KafkaOperation.take(turn, org.daemoxcp.web.i18n.I18n.tr("server.kafka.turn.connectBack")) == null); i++)
             Thread.sleep(Math.max(1, pause.toMillis() * 3));
-        if (!taken) return "NOT started: Kafka Connect is enabled but not running, and another Kafka operation kept the turn";
+        if (!taken)
+            return running.getAsBoolean() ? null
+                    : "NOT started: Kafka Connect is enabled but not running, and another Kafka operation kept the turn";
         try {
-            if (running.getAsBoolean()) return null;   // someone started it meanwhile
-            boolean started = start.getAsBoolean();
-            // Its pid file comes a moment after the start: up to six looks for "service kafka_connect status" to see it.
-            boolean up = false;
-            for (int i = 0; started && i < 6 && !(up = running.getAsBoolean()); i++) Thread.sleep(pause.toMillis());
-            if (!up)
-                return "NOT started: Kafka Connect is enabled but not running, and service kafka_connect start failed (look at /var/log/messages)";
-            return "DONE: Kafka Connect was enabled but not running (at a restart it starts before Kafka listens and gives up): started"
-                    + " once Kafka listened";
+            return startNow();
         } finally {
             KafkaOperation.release(turn);
         }
+    }
+
+    /** Connect started by whoever holds the Kafka turn; what was done, null when it runs already. */
+    private static String startNow() throws InterruptedException {
+        if (running.getAsBoolean()) return null;   // someone started it meanwhile
+        boolean started = start.getAsBoolean();
+        // Its pid file comes a moment after the start: up to six looks for "service kafka_connect status" to see it.
+        boolean up = false;
+        for (int i = 0; started && i < 6 && !(up = running.getAsBoolean()); i++) Thread.sleep(pause.toMillis());
+        if (!up)
+            return "NOT started: Kafka Connect is enabled but not running, and service kafka_connect start failed (look at /var/log/messages)";
+        return "DONE: Kafka Connect was enabled but not running (at a restart it starts before Kafka listens and gives up): started"
+                + " once Kafka listened";
     }
 }

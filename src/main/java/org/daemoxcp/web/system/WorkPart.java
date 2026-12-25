@@ -56,7 +56,7 @@ public final class WorkPart {
             "/api/vhost_caching", "/api/vhost_https", "/vhost_php_api", "/api/vhost_regenerate",
             "/get_vhosts", "/vhost_parent_certs", "/vhost_cf_sync", "/api/vhost_key", "/api/fix_permissions",
             "/api/nginx_health", "/api/fix_all_ssl_permissions", "/api/vhost_checker", "/api/ssl_diagnostics", "/api/vhost_users", "/files_api",
-            "/api/vhost_certificate", "/insert_vhost", "/modify_virtualhost", "/delete_vhost");
+            "/api/vhost_certificate", "/insert_vhost", "/modify_virtualhost", "/delete_vhost", "/api/ftp");
 
     static Path panelDir = Path.of("").toAbsolutePath();
     static Path runDir = Path.of(System.getProperty("daemoxcp.web.work.run.dir", "/var/run/" + Product.SLUG + "-work"));
@@ -297,6 +297,8 @@ public final class WorkPart {
                     + PanelUser.HOME + "): the panel's work part runs with it");
             String jar = PanelSeparation.jarPath(), java = PanelSeparation.javaPath();
             if (jar == null || java == null) return "the panel's jar or java cannot be found";
+            // Started from the terminal menu the web part prepares nothing, so a jar copied as 0600 is opened here too.
+            PanelSeparation.openJar(Path.of(jar));
             if (!asUser("/bin/test", "-r", jar)) return "the user " + USER + " cannot read " + jar;
             if (!asUser("/bin/test", "-x", panelDir.toString())) return "the user " + USER + " cannot enter " + panelDir;
             if (!asUser("/bin/test", "-x", java)) return "the user " + USER + " cannot run " + java;

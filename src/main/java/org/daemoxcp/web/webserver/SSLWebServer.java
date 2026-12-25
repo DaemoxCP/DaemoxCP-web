@@ -55,7 +55,7 @@ public class SSLWebServer {
      * its certificate files, which are root's.
      */
     public static final java.util.Set<String> WEB_PART_PAGES = java.util.Set.of("/home", "/virtualhosts", "/add_vhost",
-            "/cloudflare", "/files", "/website_backups", "/list_mysql_user_db", "/add_mysql_user_db", "/change-mysql-password",
+            "/cloudflare", "/files", "/website_backups", "/ftp", "/list_mysql_user_db", "/add_mysql_user_db", "/change-mysql-password",
             "/primary_keys", "/sql_import", "/sql_export", "/truncate_db", "/php_config", "/mysql_config", "/mysql_ssl", "/kafka",
             "/updates", "/server", "/cron", "/admins", "/settings", "/account");
 

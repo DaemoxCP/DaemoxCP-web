@@ -59,9 +59,11 @@ final class RootPartStart {
                 System.out.println(Main.ANSI_GREEN + org.daemoxcp.web.system.Product.NAME + ": the web part answers on port " + port
                         + " as " + org.daemoxcp.web.system.PanelSeparation.USER + "; this process (root) has no port" + Main.ANSI_RESET);
                 // Then, once the start's threads are over, the line the upgrade waits for (StartWork).
+                markStarted();
                 org.daemoxcp.web.system.StartWork.started();
                 Runtime.getRuntime().addShutdownHook(new Thread(() -> {
                     System.out.println(Main.ANSI_YELLOW + "Stopping the panel..." + Main.ANSI_RESET);
+                    org.daemoxcp.web.system.StartedMark.clear();
                     if (report != null) report.stop();
                 }));
                 System.out.println("Listening. To stop it: kill " + ProcessHandle.current().pid());
@@ -113,6 +115,11 @@ final class RootPartStart {
         }
     }
 
+    /** The whole panel is there, the work part too: without it the mark is not written, and a new Java is not called good. */
+    private static void markStarted() {
+        if (org.daemoxcp.web.system.WorkPart.active()) org.daemoxcp.web.system.StartedMark.write();
+    }
+
     /**
      * Starts the web server and keeps listening.
      *
@@ -122,6 +129,7 @@ final class RootPartStart {
      *         does not return: it either keeps listening, or waits for ENTER to stop.
      */
     static boolean startWebServer() {
+        org.daemoxcp.web.system.StartedMark.clear();
         try (ResultSet result_show = Main.dbManager.get_data_config()) {
             if (result_show.next()) {
                 String certContent = result_show.getString("panel_ssl_cert");
@@ -263,6 +271,7 @@ final class RootPartStart {
 
                 awaitWorkPart();
                 System.out.println(Main.ANSI_GREEN + org.daemoxcp.web.system.Product.NAME + " server started on port " + port + Main.ANSI_RESET);
+                markStarted();
                 org.daemoxcp.web.system.StartWork.started();
                 if (HostCheck.isWildcardHost(ip)) {
                     // With a wildcard there is no name to type in the browser, and the
@@ -289,6 +298,7 @@ final class RootPartStart {
                     final SSLWebServer finalServer = server;
                     Runtime.getRuntime().addShutdownHook(new Thread(() -> {
                         System.out.println(Main.ANSI_YELLOW + "Stopping the server..." + Main.ANSI_RESET);
+                        org.daemoxcp.web.system.StartedMark.clear();
                         if (report != null) report.stop();
                         finalServer.stop(1);
                     }));
@@ -391,6 +401,8 @@ final class RootPartStart {
         // The panel's update program, from this jar (ONE-CLICK-UPDATE.md, stage 2): early, so that a start which fails
         // further on still leaves the program that can update it or take it back.
         org.daemoxcp.web.system.PanelUpdate.ensureAtBoot();
+        // The program that updates the Java this panel runs on, with the panel stopped (24/12/2026).
+        org.daemoxcp.web.system.JavaUpdate.ensureAtBoot();
         // The panel started with umask 077 however it is started (the owner's choice "A", 30/11/2026): the line in the
         // installed rc.d script, from the next start; the programs it starts get 022 (Shell.CHILD_UMASK).
         org.daemoxcp.web.system.RcService.ensureUmaskAtBoot();
@@ -477,6 +489,10 @@ final class RootPartStart {
         if (Main.nonInteractive) org.daemoxcp.web.system.MysqlReinstall.leftoversAtBoot();
         // The PHP versions' jails running (PHP-JAILS.md): rc starts them at boot, this starts one that is not.
         org.daemoxcp.web.system.PhpJails.ensureAtBoot();
+        // The sites' FTP server, only where it was turned on: its jail with the programs of now, the users' files as this
+        // version writes them (24/12/2026). Before pf's rules, which let its ports in. Not from a menu opened beside the
+        // running panel: its lock is not this program's, and a user stopped there meanwhile would be written back.
+        if (Main.nonInteractive) org.daemoxcp.web.system.FtpServer.ensureAtBoot();
         org.daemoxcp.web.system.Fail2ban.setup();
         org.daemoxcp.web.system.MysqlListen.ensureAtBoot();
         org.daemoxcp.web.security.PfPolicy.ensure();

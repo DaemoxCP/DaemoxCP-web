@@ -21,7 +21,7 @@ const path = require('path');
 
 const BASE = process.env.BASE;
 const EN = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'resources', 'lang', 'en.json'), 'utf8'));
-const PAGES = ['/home', '/virtualhosts', '/add_vhost', '/cloudflare', '/files', '/website_backups', '/list_mysql_user_db',
+const PAGES = ['/home', '/virtualhosts', '/add_vhost', '/cloudflare', '/files', '/website_backups', '/ftp', '/list_mysql_user_db',
     '/add_mysql_user_db', '/change-mysql-password', '/primary_keys', '/sql_import', '/sql_export', '/truncate_db',
     '/php_config', '/mysql_config', '/mysql_ssl', '/kafka', '/updates', '/server', '/cron', '/admins', '/settings', '/account'];
 const MINUTE = 60 * 1000;

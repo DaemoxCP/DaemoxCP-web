@@ -33,7 +33,8 @@ import java.util.concurrent.TimeUnit;
  *  2. what stays possible during the lock (cancelling, restarting now, confirming who you are), the time read from
  *     ps, the earliest of two restarts, the file the panel writes;
  *  3. the route check, end to end: 409 with X-Panel-Restart and the handler never runs, before the confirmation,
- *     in the audit log; reads, the cancel and the confirmation pass; "unknown" refuses too; no restart, no lock;
+ *     in the audit log; reads, the cancel and the confirmation pass; "unknown" refuses too; no restart, no lock; the
+ *     update of the panel's Java refuses the same way, with its own reason;
  *  4. the jobs running: the turns, a registry's job, one stuck for six hours, a registry that cannot be read;
  *  2b. pgrep's answers: one it cannot read is asked again after a pause, each said in the log with its exit code and
  *     first line (made printable, bounded); two in a row give "unknown"; an interrupt gives "unknown" and keeps it;
@@ -345,6 +346,25 @@ public class RestartLockTest {
 
             lock(RestartLock.State.NONE);
             check("no restart: the change passes", through("/php_config_api", "POST", save).status == 200 && REACHED.size() == 1);
+
+            // The panel's Java being updated (JavaUpdate): the panel is about to stop, or has just started again.
+            Path realDir = JavaUpdate.dir;
+            JavaUpdate.dir = Files.createTempDirectory("restart-lock-java");
+            try {
+                String now = java.time.Instant.now().toString();
+                Files.writeString(JavaUpdate.statusFile(), "state=running\nstep=keep\npid=\nupdated=" + now + "\n");
+                FakeExchange busy = through("/php_config_api", "POST", save);
+                check("the panel's Java being updated: a change is refused (409) with its reason, not as a restart", busy.status == 409 && busy.json().optBoolean("java_running")
+                        && busy.json().optString("error").equals(I18n.tr("server.turn.javaRunning")) && busy.responseHeaders.getFirst(Access.RESTART_HEADER) == null && REACHED.isEmpty());
+                check("... a read passes, the page follows it", through("/system_api", "POST", new JSONObject().put("action", "package_turn")).status == 200);
+                check("... restarting the server is not locked", through("/system_api", "POST", new JSONObject().put("action", "reboot_now")).status == 200);
+                Files.writeString(JavaUpdate.statusFile(), "state=done\nstep=end\npid=1\nupdated=" + now + "\n");
+                check("... once it has ended the change passes", through("/php_config_api", "POST", save).status == 200 && REACHED.size() == 1);
+            } finally {
+                Files.deleteIfExists(JavaUpdate.statusFile());
+                Files.deleteIfExists(JavaUpdate.dir);
+                JavaUpdate.dir = realDir;
+            }
         } finally {
             lock(RestartLock.State.NONE);
             RestartLock.reader = RestartLock::read;

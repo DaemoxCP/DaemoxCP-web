@@ -197,7 +197,7 @@ public class GuidedSetupTest {
             step(t("console.guide.name.title"), t("server.outside.notFound.fix", "name", NAME, "addresses", "198.51.100.7, 2001:db8:1:2::7"),
                     t("console.guide.again"), t("console.guide.back"), t("console.guide.goOn"));
             key(KeyType.Enter);
-            step(t("console.guide.name.title"), t("server.outside.dnsOnly.fix", "name", NAME),
+            step(t("console.guide.name.title"), t("server.outside.dnsOnly.fix", "name", NAME, "port", "2096"),
                     t("console.guide.again"), t("console.guide.back"), t("console.guide.goOn"));
             key(KeyType.Enter);
             step(t("console.guide.cert.title"), t("console.guide.cert.text", "name", NAME), pemButtons);

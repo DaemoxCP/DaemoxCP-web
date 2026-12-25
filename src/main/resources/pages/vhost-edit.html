@@ -201,6 +201,17 @@
             </div>
         </div>
 
+        <!-- Who may upload its files from outside: the FTP users page, opened on this site (24/12/2026) -->
+        <div class="card mb-4">
+            <div class="card-header">
+                <h2 class="card-heading"><i class="fas fa-right-left me-2" aria-hidden="true"></i>{{t:vhostMod.ftp.title}}</h2>
+            </div>
+            <div class="card-body">
+                <p class="text-muted small mb-2">{{t:vhostMod.ftp.intro}}</p>
+                <a class="btn btn-outline-primary" href="/ftp?domain={vhost}"><i class="fas fa-users me-1" aria-hidden="true"></i>{{t:vhostMod.ftp.open}}</a>
+            </div>
+        </div>
+
         <!-- Domain Info Section -->
         <form id="editVirtualHostForm">
             <input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">

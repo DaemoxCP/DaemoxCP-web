@@ -191,14 +191,14 @@ public class WorkPartTest {
                 && WorkPart.recognisedSupervisor(42, "root", "daemon: daemoxcp-web-work[43]") == -1
                 && WorkPart.recognisedSupervisor(42, "daemoxcp_work", "daemon: daemoxcp-web-part[43]") == -1);
         check("the work routes: Cloudflare, the ten of the database pages (a user's site since MYSQL-ACCOUNT-CERTS.md), the ten of SQL import"
-                        + " and export, the fifteen of the sites' pages (SITES-OUT-OF-ROOT.md stage 6c), the file manager (stage 6d) ("
+                        + " and export, the fifteen of the sites' pages (SITES-OUT-OF-ROOT.md stage 6c), the file manager (stage 6d), the FTP users ("
                         + WorkPart.ROUTES.size() + ")",
-                WorkPart.ROUTES.size() == 40 && WorkPart.ROUTES.contains("/cloudflare_api") && WorkPart.ROUTES.contains("/delete_mysql_user")
+                WorkPart.ROUTES.size() == 41 && WorkPart.ROUTES.contains("/cloudflare_api") && WorkPart.ROUTES.contains("/delete_mysql_user")
                 && WorkPart.ROUTES.contains("/mysql_user_site")
                 && WorkPart.ROUTES.contains("/files_api")
                 && WorkPart.ROUTES.contains("/api/sql/import/start") && WorkPart.ROUTES.containsAll(java.util.Set.of("/api/vhost_caching",
                         "/get_vhosts", "/api/vhost_key", "/api/nginx_health", "/api/vhost_users", "/api/vhost_certificate",
-                        "/insert_vhost", "/modify_virtualhost", "/delete_vhost"))
+                        "/insert_vhost", "/modify_virtualhost", "/delete_vhost", "/api/ftp"))
                 && !WorkPart.ROUTES.contains("/system_api") && !WorkPart.ROUTES.contains("/api/website_backups/create"));
 
         check("the Kafka page split by action: Connect's API, topics, presets, MySQL lists, the connectors' deletion, the snapshot's"

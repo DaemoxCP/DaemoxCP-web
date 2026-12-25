@@ -226,13 +226,12 @@ final class PackageUpdates {
 
     /** Warning for a package, or null if it has no specific one. */
     static JSONObject advisoryFor(String name, boolean majorJump) {
-        // The panel's JDK must not be updated while the panel is running: replacing its files
-        // underneath breaks ProcessBuilder (jspawnhelper no longer matches the JVM in memory) and
-        // from that moment every command launched by the panel fails silently - including
-        // the re-locking of the packages. It happened on 30/08/2026: 0 out of 34 re-protected.
+        // The panel's JDK is not updated while the panel runs: replacing its files underneath breaks ProcessBuilder
+        // (jspawnhelper no longer matches the JVM in memory) and from that moment every command launched by the panel
+        // fails silently, including the re-locking of the packages. It happened on 30/08/2026: 0 out of 34
+        // re-protected. It has a step of its own, the last of "Update everything", with the panel stopped (JavaUpdate).
         if (SystemPackages.isPanelJdk(name)) {
-            return new JSONObject().put("level", "wait")
-                    .put("text", I18n.tr("server.w.advisoryFor.1"));
+            return new JSONObject().put("level", "check").put("text", I18n.tr("server.java.own"));
         }
         for (String[] a : UPGRADE_ADVISORIES) {
             boolean match = a[0].equals(name)
@@ -374,6 +373,13 @@ final class PackageUpdates {
                 job.write("  " + job.errorMessage);
                 return;
             }
+            String panelJava = SystemPackages.changesPanelJava(plan);
+            if (panelJava != null) {
+                job.write("  " + panelJava);
+                job.status = "error";
+                job.errorMessage = panelJava;
+                return;
+            }
             String refused = org.daemoxcp.web.system.SignedPlans.approvedPlanMismatch(job, plan, approvedSignature);
             if (refused != null) {
                 job.status = "error";
@@ -465,6 +471,8 @@ final class PackageUpdates {
         } finally {
             // Locked again ALWAYS, whatever went wrong above.
             java.util.List<String> notRelocked = org.daemoxcp.web.system.PackageJobs.relock(job, toProtectAgain);
+            // The sites' FTP server runs from copies of the packages' files: made again from the new ones.
+            org.daemoxcp.web.system.FtpServer.afterUpdate(line -> job.write("  " + line));
             if (!notRelocked.isEmpty()) {
                 job.status = "error";
                 job.errorMessage = I18n.tr("server.w.guided.notRelocked", java.util.Map.of("list", String.join(", ", notRelocked)));

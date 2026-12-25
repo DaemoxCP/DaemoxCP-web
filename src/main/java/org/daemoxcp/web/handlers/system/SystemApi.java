@@ -54,6 +54,7 @@ public class SystemApi implements HttpHandler {
         {"python3",        "server.w.pkgRole.python3"},
         {"zip",            "server.w.pkgRole.zip"},
         {"pv",             "server.w.pkgRole.pv"},
+        {"pure-ftpd",      "server.w.pkgRole.ftp"},
     };
 
     /**

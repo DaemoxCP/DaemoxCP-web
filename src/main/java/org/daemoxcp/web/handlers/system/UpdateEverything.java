@@ -4,6 +4,7 @@ import org.daemoxcp.web.i18n.I18n;
 import org.daemoxcp.web.system.InterruptedJobNotice;
 import org.daemoxcp.web.system.JailSteps;
 import org.daemoxcp.web.system.JailUpdates;
+import org.daemoxcp.web.system.JavaUpdate;
 import org.daemoxcp.web.system.JobResume;
 import org.daemoxcp.web.system.OsPatchSteps;
 import org.daemoxcp.web.system.PackageJobs;
@@ -26,9 +27,10 @@ import java.util.regex.Pattern;
 /**
  * "Update everything" (UPDATES-LIKE-MAIL.md, stage 4; DaemoxCP Mail's EverythingUpdate): everything there is to update,
  * in one job, in this order: FreeBSD's patches, the packages nobody protects (one plan), each protected family (a
- * package with its own, php84 with its extensions, the MySQL server with its client), and each PHP version's jail,
- * after the server, since a jail is never patched beyond it. A protected package the others' new versions depend on
- * (sqlite3 for PHP and Python) goes before them (PackageOrder).
+ * package with its own, php84 with its extensions, the MySQL server with its client), each PHP version's jail, after the
+ * server, since a jail is never patched beyond it, and last the Java this panel runs on, which stops the panel
+ * (JavaStep). A protected package the others' new versions depend on (sqlite3 for PHP and Python) goes before them
+ * (PackageOrder).
  *
  * <p>Each step is the usual step (the same checks, the same locks put back, the same services checked), and it runs if
  * its plan is the one that was read (the fingerprint) or, when an earlier step already changed something it shared,
@@ -40,10 +42,11 @@ final class UpdateEverything {
     private UpdateEverything() {}
 
     /**
-     * The kinds of step, with their place: FreeBSD first, the jails last, the server's packages between. A protected
-     * family can come before the packages nobody protects: when they need its new version (PackageOrder).
+     * The kinds of step, with their place: FreeBSD first, the server's packages, the jails; the panel's own Java the very
+     * last, since nothing can follow it. A protected family can come before the packages nobody protects: when they need
+     * its new version (PackageOrder).
      */
-    static final Map<String, Integer> PLACE = Map.of("os", 0, "plain", 1, "package", 1, "jail", 2);
+    static final Map<String, Integer> PLACE = Map.of("os", 0, "plain", 1, "package", 1, "jail", 2, "java", 3);
     /** At most this many steps, and this many approved changes: a request beyond them is not the page's. */
     static final int MAX_STEPS = 40, MAX_APPROVED = 2000;
     private static final Pattern VERSION = Pattern.compile("[A-Za-z0-9._,+-]{1,64}");
@@ -89,10 +92,15 @@ final class UpdateEverything {
     /** The action "package_turn": who holds the package turn now, and its job if the page can follow it. */
     static JSONObject actionPackageTurn(SystemCall call) {
         JSONObject r = new JSONObject().put("success", true);
+        String id = PackageQueue.holderId();
+        // The update of the panel's Java, which works outside the panel: while it runs, once the job that asked for it has
+        // ended, and afterwards how it went; the page asks after the panel has started again.
+        JSONObject java = id == null ? JavaUpdate.last() : null;
+        if (java != null) r.put("java", java);
+        if (java != null && java.optBoolean("running")) return r.put("running", true).put("who", I18n.tr("server.everything.java"));
         String who = PackageQueue.holder();
         if (who == null) return r.put("running", false);
         r.put("running", true).put("who", who);
-        String id = PackageQueue.holderId();
         if (id != null && UpdateJob.get(id) != null) r.put("jobId", id);
         return r;
     }
@@ -243,12 +251,16 @@ final class UpdateEverything {
                     // The empty fingerprint: a step held only by a package an earlier step updates. It is checked when
                     // its turn comes, and runs only if its plan stays among the changes shown.
                     if (!SystemApi.validPkg(st.name()) || !(st.signature().isEmpty() || SignedPlans.validSignature(st.signature()))) return bad;
-                    if (!seen.add("package " + PackageUpgrade.familyOf(st.name()))) return bad;
+                    if (SystemPackages.isPanelJdk(st.name()) || !seen.add("package " + PackageUpgrade.familyOf(st.name()))) return bad;
                 }
                 case "jail" -> {
                     if (!PHP_VERSION.matcher(st.name()).matches() || !st.signature().isEmpty()) return bad;
                     if (jails == null || !jails.contains(st.name())) return I18n.tr("server.jailUpdates.noJail", Map.of("v", st.name()));
                     if (!seen.add("jail " + st.name())) return bad;
+                }
+                case "java" -> {
+                    // The empty fingerprint as for a package: its plan is checked at its turn, after the others' steps.
+                    if (!SystemPackages.isPanelJdk(st.name()) || !(st.signature().isEmpty() || SignedPlans.validSignature(st.signature()))) return bad;
                 }
                 default -> { return bad; }
             }
@@ -298,6 +310,12 @@ final class UpdateEverything {
                         } else PackageUpgrade.guidedSteps(job, st.name(), st.signature());
                     }
                     case "jail" -> JailSteps.step(job, st.name());
+                    case "java" -> {
+                        if ((i > 0 || resumed) && PackageUpgrade.nothingNewer(st.name())) {
+                            job.write(I18n.tr("server.everything.already", Map.of("name", label)));
+                            job.status = "completed";
+                        } else JavaStep.steps(job, st.name(), st.signature());
+                    }
                     default -> job.fail(I18n.tr("server.everything.bad"));
                 }
                 if (!"completed".equals(job.status)) {
@@ -314,7 +332,8 @@ final class UpdateEverything {
                     return;
                 }
             }
-            job.complete(counted(total, "server.everything.done.one", "server.everything.done.other") + (osNote.isEmpty() ? "" : " " + osNote));
+            job.complete((job.handedOver ? counted(total, "server.everything.doneJava.one", "server.everything.doneJava.other")
+                    : counted(total, "server.everything.done.one", "server.everything.done.other")) + (osNote.isEmpty() ? "" : " " + osNote));
             job.write("");
             job.write("=== " + job.outcome + " ===");
         } finally {
@@ -331,7 +350,7 @@ final class UpdateEverything {
         if (!packages || !"os".equals(steps.get(0).kind()) || !oldLibrariesInUse.getAsBoolean()) return steps;
         List<Step> out = new ArrayList<>(steps.subList(1, steps.size()));
         int at = 0;
-        while (at < out.size() && !"jail".equals(out.get(at).kind())) at++;
+        while (at < out.size() && !"jail".equals(out.get(at).kind()) && !"java".equals(out.get(at).kind())) at++;
         out.add(at, steps.get(0));
         return out;
     }
@@ -350,6 +369,7 @@ final class UpdateEverything {
             case "os" -> I18n.tr("server.everything.os");
             case "plain" -> I18n.tr("server.everything.plain");
             case "jail" -> I18n.tr("server.jailStep.title", Map.of("v", st.name()));
+            case "java" -> I18n.tr("server.everything.java");
             default -> st.name();
         };
     }

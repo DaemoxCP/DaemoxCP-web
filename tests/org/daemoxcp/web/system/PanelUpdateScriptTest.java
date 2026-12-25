@@ -1241,7 +1241,8 @@ public class PanelUpdateScriptTest {
                 {"rollback", "--own-cert-after", "x"}, {"install", "--own-cert-after", "x"}, {"status", "--own-cert-after", "x"},
                 {"check", "--own-cert-after"}, {"check", "--own-cert-after", "../x"}, {"check", "--own-cert-after", ".x"},
                 {"check", "--own-cert-after", "a/b"}, {"check", "--own-cert-after", ""}, {"upgrade", "--own-cert-after", "a b"},
-                {"upgrade", "--own-cert-after", "x*"}, {"check", "--own-cert-after", "x".repeat(129)}};
+                {"upgrade", "--own-cert-after", "x*"}, {"check", "--own-cert-after", "x".repeat(129)},
+                {"rollback", "--account-after", "x"}, {"status", "--account-after", "x"}, {"check", "--account-after"}};
         boolean all = true;
         for (String[] words : bad) {
             r = update(words);
@@ -1780,7 +1781,22 @@ public class PanelUpdateScriptTest {
         String refuse = text.substring(text.indexOf("# The panel of before, still under its old names"), text.indexOf("\nSTAMP=$(date"));
         r = run(false, "detect_old_names() { :; }\nOLD_NAMES=no; AFTER_NAMES=prog\n" + refuse + "\necho GOES ON\n");
         check("  no panel of before: stopped, nothing done (" + r.out().strip() + ")", r.code() == 1
-                && r.out().contains("STOPPED (checks): --own-cert-after is only for the update from FreeBSD Web Panel") && !r.out().contains("GOES ON"));
+                && r.out().contains("STOPPED (checks): --own-cert-after and --account-after are only for the update from FreeBSD Web Panel")
+                && !r.out().contains("GOES ON"));
+        r = run(false, "detect_old_names() { :; }\nOLD_NAMES=no; ACCOUNT_NAMES=u_a\n" + refuse + "\necho GOES ON\n");
+        check("  the same for an account named", r.code() == 1 && !r.out().contains("GOES ON"));
+        // --account-after: the jar's flag, an account's name only.
+        check("--account-after is SitesBeforeUpdate's flag", text.contains("--account-after) ") && SitesBeforeUpdate.ACCOUNT_AFTER.equals("--account-after"));
+        String parseAccounts = parse.replace("NAMES[$AFTER_NAMES]", "NAMES[$AFTER_NAMES] ACCOUNTS[$ACCOUNT_NAMES]");
+        r = run(false, parseAccounts, "upgrade", "--source", "/x", "--account-after", "u_a", "--own-cert-after", "prog", "--account-after", "_b.c-1");
+        check("  two accounts and a folder: in order for the jar, each in its own list (" + r.out().strip() + ")", r.out().contains(
+                "ARGS[ --account-after u_a --own-cert-after prog --account-after _b.c-1] NAMES[prog] ACCOUNTS[u_a, _b.c-1]"));
+        boolean refusedAccounts = run(false, parseAccounts, "check", "--source", "/x", "--account-after", "x".repeat(32)).out().contains("ACCOUNTS[");
+        for (String w : List.of("", "-x", ".x", "a b", "a/b", "x$y", "x;y", "x\ny", "x*", "x".repeat(33))) {
+            Result q = run(false, parseAccounts, "check", "--source", "/x", "--account-after", w);
+            if (q.code() != 64) { refusedAccounts = false; System.out.println("    taken: " + w.replace("\n", "\\n")); }
+        }
+        check("  32 characters taken; none, a dash or a dot first, a space, a slash, a dollar, a semicolon, a new line, a star, 33: the usage", refusedAccounts);
         r = run(false, "detect_old_names() { OLD_NAMES=yes; }\nOLD_NAMES=no; AFTER_NAMES=prog\n" + refuse + "\necho GOES ON\n");
         Result none = run(false, "detect_old_names() { :; }\nOLD_NAMES=no; AFTER_NAMES=\n" + refuse + "\necho GOES ON\n");
         check("  the panel of before, or no folder named: on", r.out().contains("GOES ON") && none.out().contains("GOES ON"));

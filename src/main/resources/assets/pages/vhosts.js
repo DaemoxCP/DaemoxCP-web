@@ -296,6 +296,9 @@ panelActions({
                 const userName = document.getElementById('delUser');
                 userName.textContent = data.siteUser ? t('vhosts.del.userRemoved', { user: data.siteUser }) : '';
                 userName.classList.toggle('d-none', !data.siteUser);
+                const ftpUsers = document.getElementById('delFtp'), ftpNames = data.ftpUsers || [];
+                ftpUsers.textContent = ftpNames.length ? t('vhosts.del.ftpUsers', { names: ftpNames.join(', ') }) : '';
+                ftpUsers.classList.toggle('d-none', !ftpNames.length);
                 document.getElementById('delSync').checked = !!data.cloudflareSync;
                 document.getElementById('delDnsItem').textContent = data.cloudflareSync
                     ? t('vhosts.del.dnsItem')

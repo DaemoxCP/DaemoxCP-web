@@ -159,6 +159,12 @@ final class SystemPackages {
                     row.put("advisory", ad);
                     if ("wait".equals(ad.optString("level"))) why = ad.optString("text");
                 }
+                // The Java the panel runs on: a step of its own, the last, with the panel stopped.
+                if (isPanelJdk(n)) {
+                    row.put("javaFlow", true);
+                    String notNow = org.daemoxcp.web.system.JavaUpdate.notNow();
+                    if (notNow != null) why = notNow;
+                }
             }
             if (leftover) why = I18n.tr("server.w.ov.leftover");
             row.put("canUpdate", !available.isEmpty() && why.isEmpty()).put("whyNot", why);
@@ -280,11 +286,26 @@ final class SystemPackages {
      */
     static String reasonNotToUnlock(JSONObject locked) {
         String n = locked.optString("name"), da = locked.optString("version"), a = locked.optString("to");
+        // Never with the others: it changes in its own step, with the panel stopped (JavaUpdate).
+        if (isPanelJdk(n)) return I18n.tr("server.w.heldBack", java.util.Map.of("text", I18n.tr("server.java.own")));
         // If pkg does not say which version it would go to, the worst case is
         // assumed.
         JSONObject ad = PackageUpdates.advisoryFor(n, a.isEmpty() || PackageUpdates.significantJump(n, da, a));
         if (ad != null && "wait".equals(ad.optString("level")))
             return I18n.tr("server.w.heldBack", java.util.Map.of("text", String.valueOf(ad.optString("text"))));
+        return null;
+    }
+
+    /**
+     * Why a plan carried out while the panel runs must not start: it would change the Java under it (not protected, pkg
+     * takes it along with the others). Null when it does not touch it.
+     */
+    static String changesPanelJava(JSONObject plan) {
+        JSONArray changes = plan == null ? null : plan.optJSONArray("changes");
+        for (int i = 0; changes != null && i < changes.length(); i++) {
+            String n = changes.getJSONObject(i).optString("name");
+            if (isPanelJdk(n)) return I18n.tr("server.java.inAnotherPlan", java.util.Map.of("name", n));
+        }
         return null;
     }
 

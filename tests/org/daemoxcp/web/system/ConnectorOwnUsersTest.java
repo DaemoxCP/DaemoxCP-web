@@ -366,7 +366,9 @@ public class ConnectorOwnUsersTest {
         String move = tls.substring(tls.indexOf("public static void migrateTls()"), tls.indexOf("public static JSONObject keystore()"));
         check("the keystore's move: no thread of its own, no wait when Connect's service is stopped",
                 !move.contains("new Thread(") && move.indexOf("\"kafka_connect\", \"status\"") > 0
-                && move.indexOf("\"kafka_connect\", \"status\"") < move.indexOf("KafkaConnect.connectors()"));
+                && move.indexOf("\"kafka_connect\", \"status\"") < move.indexOf("KafkaConnectAtBoot.connectorsWithTurn("));
+        check("  and it waits only with the wait that starts a Connect which gives up (24/12/2026: it holds the Kafka turn)",
+                !move.contains("Thread.sleep(") && !move.contains("KafkaConnect.connectors()"));
         check("KafkaAuth.awaitStart without a start work (the terminal menu): true at once", KafkaAuth.awaitStart(Duration.ZERO));
 
         accountChecks();

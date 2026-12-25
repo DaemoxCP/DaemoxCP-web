@@ -232,6 +232,10 @@ public final class PanelContent {
         return Pages.html("site-backups");
     }
 
+    public static String getFtpHtml() {
+        return Pages.html("ftp");
+    }
+
     public static String getCloudflareHtml() {
         return Pages.html("cloudflare");
     }
