@@ -59,6 +59,7 @@ public class MysqlLocalTest {
     public static void main(String[] args) throws Exception {
         url();
         fakeListener();
+        ready();
         try {
             realMysql();
         } catch (Exception e) {
@@ -269,6 +270,61 @@ public class MysqlLocalTest {
     static String one(Connection c, String sql) throws SQLException {
         try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery(sql)) {
             return rs.next() ? rs.getString(rs.getMetaData().getColumnCount()) : null;
+        }
+    }
+
+    /** MySQL waited for: nobody there and nobody starting, starting for ever, there after a while, there and refusing root. */
+    static void ready() throws Exception {
+        System.out.println("\n== ready(): MySQL just restarted is waited for ==");
+        Path was = MysqlLocal.socketOverride;
+        java.util.function.BooleanSupplier work = MysqlLocal.atWork;
+        java.time.Duration wait = MysqlLocal.coming;
+        String user = MysqlLocal.expectedUser;
+        Path dir = Files.createTempDirectory(Path.of("/tmp"), "rdy.");
+        Path sock = dir.resolve("s");
+        try {
+            MysqlLocal.socketOverride = sock;
+            MysqlLocal.expectedUser = System.getProperty("user.name");
+            MysqlLocal.coming = java.time.Duration.ofSeconds(3);
+            MysqlLocal.atWork = () -> false;
+            long t = System.nanoTime();
+            check("nobody there, nobody starting: no at once", !MysqlLocal.ready("x") && System.nanoTime() - t < 2_000_000_000L);
+            MysqlLocal.atWork = () -> true;
+            t = System.nanoTime();
+            boolean never = MysqlLocal.ready("x");
+            long ms = (System.nanoTime() - t) / 1_000_000;
+            check("starting and never there: no after the wait (" + ms + " ms)", !never && ms >= 2900 && ms < 9000);
+            // A MySQL that refuses root (error 1045, in the greeting's place): an answer
+            Thread late = new Thread(() -> {
+                try {
+                    Thread.sleep(1200);
+                    try (java.nio.channels.ServerSocketChannel s = java.nio.channels.ServerSocketChannel.open(java.net.StandardProtocolFamily.UNIX)) {
+                        s.bind(java.net.UnixDomainSocketAddress.of(sock));
+                        try (java.nio.channels.SocketChannel c = s.accept()) {
+                            byte[] text = "#28000Access denied".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+                            java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(7 + text.length);
+                            b.put((byte) (3 + text.length)).put((byte) 0).put((byte) 0).put((byte) 0).put((byte) 0xff).put((byte) 0x15).put((byte) 0x04).put(text).flip();
+                            c.write(b);
+                            Thread.sleep(500);
+                        }
+                    }
+                } catch (Exception e) {
+                    System.out.println("  the late MySQL: " + e);
+                }
+            });
+            late.start();
+            t = System.nanoTime();
+            boolean came = MysqlLocal.ready("x");
+            ms = (System.nanoTime() - t) / 1_000_000;
+            check("there after a while, and refusing root: yes, waited for (" + ms + " ms)", came && ms >= 1100);
+            late.join(5000);
+        } finally {
+            MysqlLocal.socketOverride = was;
+            MysqlLocal.atWork = work;
+            MysqlLocal.coming = wait;
+            MysqlLocal.expectedUser = user;
+            Files.deleteIfExists(sock);
+            Files.deleteIfExists(dir);
         }
     }
 

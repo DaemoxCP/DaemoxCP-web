@@ -692,11 +692,16 @@ public final class VirtualHost {
 
     private static final class RealNginx implements Nginx {
         @Override public Outcome probe() { return run("/usr/local/sbin/nginx", "-t"); }
-        @Override public Outcome reload() { return run("/usr/sbin/service", "nginx", "reload"); }
+        @Override public Outcome reload() {
+            return outcome(NginxReload.run(java.time.Duration.ofSeconds(60), "reload"), "/usr/sbin/service", "nginx", "reload");
+        }
 
         private static Outcome run(String... command) {
             // Shell reads the output while the command runs: a full buffer would stall it.
-            org.daemoxcp.web.util.Shell.Result r = org.daemoxcp.web.util.Shell.run(java.time.Duration.ofSeconds(60), command);
+            return outcome(org.daemoxcp.web.util.Shell.run(java.time.Duration.ofSeconds(60), command), command);
+        }
+
+        private static Outcome outcome(org.daemoxcp.web.util.Shell.Result r, String... command) {
             if (r.timedOut()) return new Outcome(false, I18n.tr("server.vhost.cmdTimeout", Map.of("command", String.join(" ", command))));
             if (r.exitCode() == -3) return new Outcome(false, I18n.tr("server.vhost.cmdInterrupted", Map.of("command", String.join(" ", command))));
             if (r.exitCode() == -2) {

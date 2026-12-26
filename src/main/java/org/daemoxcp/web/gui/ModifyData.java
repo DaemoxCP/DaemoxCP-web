@@ -1,15 +1,14 @@
 package org.daemoxcp.web.gui;
 
-import com.googlecode.lanterna.TerminalSize;
 import com.googlecode.lanterna.gui2.*;
 import com.googlecode.lanterna.gui2.dialogs.MessageDialogButton;
 import org.daemoxcp.web.i18n.I18n;
 import org.daemoxcp.web.security.PemTls;
 import org.daemoxcp.web.db.DatabaseManager;
+import org.daemoxcp.web.system.OwnPorts;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.Arrays;
 import java.util.Map;
 import java.util.regex.Pattern;
 
@@ -30,20 +29,22 @@ import java.util.regex.Pattern;
  * <p>The same data one question at a time: {@link GuidedSetup}, which the option proposes first (23/12/2026).
  */
 public class ModifyData {
-    private TextBox panelPort;
-    private TextBox panelHost;
-    private TextBox panelSslCert;
-    private TextBox panelSslCertKey;
-    private TextBox panelSslChain;
-    private TextBox panelSessionPrefix;
-    private TextBox panelUsername;
-    private TextBox panelAdminEmail;
-    private TextBox panelMysqlRootPassword;
+    private FormLayout.Box panelPort;
+    private FormLayout.Box panelHost;
+    private FormLayout.Box panelSslCert;
+    private FormLayout.Box panelSslCertKey;
+    private FormLayout.Box panelSslChain;
+    private FormLayout.Box panelSessionPrefix;
+    private FormLayout.Box panelUsername;
+    private FormLayout.Box panelAdminEmail;
+    private FormLayout.Box panelMysqlRootPassword;
     private Button submitButton;
     private Button exitButton;
     private final DatabaseManager database_manager;
     private WindowBasedTextGUI gui;
     private Window window;
+    /** The port saved now: it is not asked again whose it is (OwnPorts). */
+    private int savedPort = -1;
 
     private static final Pattern PASSWORD_PATTERN = Pattern.compile("^[a-zA-Z0-9!@#$%^&*()_+\\-=\\[\\]{}|;:,.?]{4,128}$");
     // While an address is typed: printable ASCII without spaces. The address itself is checked whole by rule r4's
@@ -65,10 +66,7 @@ public class ModifyData {
     }
     private static final Pattern PREFIX_PATTERN = Pattern.compile("^[a-zA-Z0-9_-]{1,20}$");
 
-    /** The hints wrap here: the form is then no wider than its fields. */
-    private static final int HINT_WIDTH = 78;
 
-    private static final String PORT_HINT = "[0-9] (1-65535)";
     // Rule r4's profile username (InputProfiles.USERNAME): a letter first.
     private static final String USERNAME_HINT = "[A-Z a-z] [A-Z a-z 0-9 _ -] (3-32)";
     private static final String PASSWORD_HINT = "[a-z A-Z 0-9 ! @ # $ % ^ & * ( ) _ + - = [ ] { } | ; : , . ?] (4-128)";
@@ -81,15 +79,15 @@ public class ModifyData {
     }
 
     private void initializeComponents() {
-        this.panelPort = new TextBox(new TerminalSize(40, 1));
-        this.panelHost = new TextBox(new TerminalSize(40, 1));
-        this.panelSslCert = new TextBox(new TerminalSize(40, 3));
-        this.panelSslCertKey = new TextBox(new TerminalSize(40, 3));
-        this.panelSslChain = new TextBox(new TerminalSize(40, 2));
-        this.panelSessionPrefix = new TextBox(new TerminalSize(40, 1));
-        this.panelUsername = new TextBox(new TerminalSize(40, 1));
-        this.panelAdminEmail = new TextBox(new TerminalSize(40, 1));
-        this.panelMysqlRootPassword = new TextBox(new TerminalSize(40, 1));
+        this.panelPort = new FormLayout.Box(1);
+        this.panelHost = new FormLayout.Box(1);
+        this.panelSslCert = new FormLayout.Box(3);
+        this.panelSslCertKey = new FormLayout.Box(3);
+        this.panelSslChain = new FormLayout.Box(2);
+        this.panelSessionPrefix = new FormLayout.Box(1);
+        this.panelUsername = new FormLayout.Box(1);
+        this.panelAdminEmail = new FormLayout.Box(1);
+        this.panelMysqlRootPassword = new FormLayout.Box(1);
         panelMysqlRootPassword.setMask('*');
 
         // While typing only the allowed characters get through; the real check is in validateInputs
@@ -109,6 +107,7 @@ public class ModifyData {
         try (ResultSet result = this.database_manager.get_data_config()) {
             if (result.next()) {
                 setTextSafe(panelPort, result.getString("panel_port"));
+                savedPort = OwnPorts.number(result.getString("panel_port"));
                 setTextSafe(panelHost, result.getString("panel_ip"));
                 setTextSafe(panelSslCert, result.getString("panel_ssl_cert"));
                 setTextSafe(panelSslCertKey, database_manager.panelTlsKey());
@@ -169,73 +168,20 @@ public class ModifyData {
     }
 
     public void show(MultiWindowTextGUI gui) {
-        this.window = new BasicWindow(I18n.tr("console.cfg.title"));
-
-        Panel mainPanel = new Panel(new GridLayout(1).setVerticalSpacing(0));
-        mainPanel.addComponent(createFormPanel().withBorder(Borders.singleLine(I18n.tr("console.cfg.settings"))));
-        mainPanel.addComponent(createHintsPanel().withBorder(Borders.singleLine(I18n.tr("console.allowedChars"))));
-
-        Panel buttonPanel = new Panel(new LinearLayout(Direction.HORIZONTAL));
-        buttonPanel.addComponent(submitButton);
-        buttonPanel.addComponent(new EmptySpace(new TerminalSize(1, 0)));
-        buttonPanel.addComponent(exitButton);
-        mainPanel.addComponent(buttonPanel);
-
-        window.setComponent(mainPanel.withBorder(Borders.doubleLine()));
-        window.setHints(Arrays.asList(Window.Hint.CENTERED));
         this.gui = gui;
-        // Esc does what "Exit" does: the form asks before it leaves what was typed.
-        window.addWindowListener(new WindowListenerAdapter() {
-            @Override
-            public void onUnhandledInput(Window w, com.googlecode.lanterna.input.KeyStroke key, java.util.concurrent.atomic.AtomicBoolean handled) {
-                if (key.getKeyType() != com.googlecode.lanterna.input.KeyType.Escape) return;
-                handled.set(true);
-                onExit();
-            }
-        });
+        FormLayout form = new FormLayout()
+                .add(I18n.tr("console.cfg.port"), panelPort, I18n.tr("console.cfg.portHint"))
+                .add(I18n.tr("console.cfg.host"), panelHost, I18n.tr("console.cfg.hostHint"))
+                .add(I18n.tr("console.cfg.cert"), panelSslCert, I18n.tr("console.cfg.pemHint"))
+                .add(I18n.tr("console.cfg.key"), panelSslCertKey, I18n.tr("console.cfg.pemHint"))
+                .add(I18n.tr("console.cfg.chain"), panelSslChain, I18n.tr("console.cfg.pemHint"))
+                .add(I18n.tr("console.cfg.prefix"), panelSessionPrefix, PREFIX_HINT)
+                .add(I18n.tr("console.cfg.username"), panelUsername, USERNAME_HINT)
+                .add(I18n.tr("console.cfg.email"), panelAdminEmail, I18n.tr("console.cfg.emailHint"))
+                .add(I18n.tr("console.cfg.mysql"), panelMysqlRootPassword, I18n.tr("console.cfg.mysqlHint", Map.of("chars", PASSWORD_HINT)));
+        this.window = form.window(gui.getScreen().getTerminalSize(), I18n.tr("console.cfg.title"), "",
+                I18n.tr("console.cfg.settings"), I18n.tr("console.allowedChars"), this::onExit, submitButton, exitButton);
         gui.addWindowAndWait(window);
-    }
-
-    private Panel createHintsPanel() {
-        Panel hintsPanel = new Panel(new GridLayout(2).setHorizontalSpacing(2).setVerticalSpacing(0));
-        addHint(hintsPanel, "console.hint.port", PORT_HINT);
-        addHint(hintsPanel, "console.hint.host", I18n.tr("console.cfg.hostHint"));
-        addHint(hintsPanel, "console.hint.certKey", I18n.tr("console.cfg.pemHint"));
-        addHint(hintsPanel, "console.hint.prefix", PREFIX_HINT);
-        addHint(hintsPanel, "console.hint.username", USERNAME_HINT);
-        addHint(hintsPanel, "console.hint.email", I18n.tr("console.cfg.emailHint"));
-        addHint(hintsPanel, "console.hint.mysql", PASSWORD_HINT);
-        return hintsPanel;
-    }
-
-    private static void addHint(Panel panel, String labelKey, String hint) {
-        panel.addComponent(new Label(I18n.tr(labelKey)));
-        panel.addComponent(new Label(Welcome.wrap(hint, HINT_WIDTH)));
-    }
-
-    private Panel createFormPanel() {
-        Panel formPanel = new Panel(new GridLayout(2).setHorizontalSpacing(3).setVerticalSpacing(0));
-        addLabelAndTextBox(formPanel, I18n.tr("console.cfg.port"), panelPort);
-        addLabelAndTextBox(formPanel, I18n.tr("console.cfg.host"), panelHost);
-        addLabelAndTextBox(formPanel, I18n.tr("console.cfg.cert"), panelSslCert);
-        addLabelAndTextBox(formPanel, I18n.tr("console.cfg.key"), panelSslCertKey);
-        addLabelAndTextBox(formPanel, I18n.tr("console.cfg.chain"), panelSslChain);
-        addLabelAndTextBox(formPanel, I18n.tr("console.cfg.prefix"), panelSessionPrefix);
-        addLabelAndTextBox(formPanel, I18n.tr("console.cfg.username"), panelUsername);
-        addLabelAndTextBox(formPanel, I18n.tr("console.cfg.email"), panelAdminEmail);
-        addLabelAndTextBox(formPanel, I18n.tr("console.cfg.mysql"), panelMysqlRootPassword);
-        return formPanel;
-    }
-
-    private void addLabelAndTextBox(Panel panel, String labelText, TextBox textBox) {
-        panel.addComponent(new Label(labelText));
-        panel.addComponent(
-                Panels.horizontal(
-                        textBox,
-                        new EmptySpace(new TerminalSize(1, 1)),
-                        new Button(I18n.tr("console.clear"), () -> textBox.setText(""))
-                )
-        );
     }
 
     private String resolvedCert = "", resolvedKey = "", resolvedChain = "";
@@ -332,6 +278,9 @@ public class ModifyData {
         StringBuilder errors = new StringBuilder();
         Typed t = typed();
         for (String p : problems(t)) line(errors, p);
+        int port = OwnPorts.number(t.port());
+        String taken = port < 1 ? null : OwnPorts.problem(port, savedPort, OwnPorts::listening);
+        if (taken != null) line(errors, taken);
         resolvedCert = resolve(t.cert().strip(), I18n.tr("console.cfg.certName"), errors);
         resolvedKey = resolve(t.key().strip(), I18n.tr("console.cfg.keyName"), errors);
         resolvedChain = resolve(t.chain().strip(), I18n.tr("console.cfg.chainName"), errors);

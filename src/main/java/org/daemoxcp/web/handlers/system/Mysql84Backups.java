@@ -88,6 +88,15 @@ final class Mysql84Backups {
         return resp;
     }
 
+    /**
+     * How many copies to go back to 8.0 are there, by their folders alone (whether each is good is the list's job): while
+     * there is one, the Updates page keeps MySQL's row, or its "Back to 8.0" could not be reached after the move.
+     */
+    static int count(String root) {
+        String[] names = new java.io.File(root).list((d, n) -> n.matches("[0-9]{8}-[0-9]{6}"));
+        return names == null ? 0 : names.length;
+    }
+
     /** Copies available for going back to 8.0 under {@code root} (MYSQL84_BACKUP_ROOT; a test's folder), most recent first. */
     static JSONObject mysql84Backups(String root) {
         JSONArray arr = new JSONArray();

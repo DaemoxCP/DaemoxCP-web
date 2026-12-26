@@ -117,7 +117,7 @@ refused the connection failed with a NullPointerException, which said nothing.
 | `set_remote_connections` | `enable` true or false only; MySQL not back 500; line `MYSQL_REMOTE_SET`. |
 | `fix_kafka` | Only Kafka's parameters, each by its name; line `MYSQL_KAFKA_FIXED`. |
 | `kill_processes` | Every id a number (at most 1000), or the request refused; line `MYSQL_PROCESSES_KILLED` (how many of how many, which), the work part's only line on this route. |
-| `clear_slow_log`, `restore_backup`, `restart`, `reload` | Lines `MYSQL_SLOW_LOG_CLEARED`, `MYSQL_MYCNF_RESTORED` (from which, the backup of the text before, the restart), `MYSQL_RESTARTED`, `MYSQL_RELOADED` (whether it worked); a backup that is not one 404; a reload refused said (it had no text). |
+| `clear_slow_log`, `restore_backup`, `restart` | Lines `MYSQL_SLOW_LOG_CLEARED`, `MYSQL_MYCNF_RESTORED` (from which, the backup of the text before, the restart), `MYSQL_RESTARTED` (whether it worked); a backup that is not one 404. There was a `reload` until 27/12/2026: MySQL reads my.cnf only at its start, so it could not work. |
 
 my.cnf's backups are named by the time in UTC (rule r13), `-2` and so on for a second one in the same second. The page's
 script sends the token in the header and shows the server's `error`.
@@ -126,7 +126,7 @@ work part had answered it with no copy at all (found by the closing run on the V
 out of the work part's actions).
 
 Tests: `tests/org/daemoxcp/web/handlers/mysql/MysqlConfigApiTest.java` (the real handler, the VM's MySQL for the
-readings and a connection of its own to kill, my.cnf in a temporary folder, the restart, the reload and pf replaced so
+readings and a connection of its own to kill, my.cnf in a temporary folder, the restart and pf replaced so
 that MySQL is never restarted), `WorkOpsTest` (the kill's line only from its route and from a change), `InputWhitelistTest`,
 `StoredNamesTest`, and in Chrome `mysql-config-browser-test.js`.
 

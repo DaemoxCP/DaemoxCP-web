@@ -7,3 +7,6 @@ target/
 # The panel's database, made next to the jar: never in git. It holds administrators, passkeys and encrypted secrets.
 database/
 *.db
+
+# The test classes built next to their sources
+tests/**/*.class

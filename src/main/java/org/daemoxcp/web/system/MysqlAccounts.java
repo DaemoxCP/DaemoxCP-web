@@ -397,6 +397,8 @@ public final class MysqlAccounts {
      * since logs in with its own user, so the set only shrinks until the next start.
      */
     static volatile java.util.Set<String> connectorsUse = java.util.Set.of();
+    /** Whether the start has known those users: the daily renewal (MysqlAccountRenewal) waits for it. */
+    static volatile boolean lookedAtStart = false;
 
     /**
      * At every start, in SiteUserGrants' thread once the work part and the start's Kafka work have answered, with the
@@ -410,6 +412,7 @@ public final class MysqlAccounts {
                 return;
             }
             connectorsUse = java.util.Set.copyOf(used);
+            lookedAtStart = true;
             // The first start after the move from FreeBSD Web Panel: its accounts given their sites before they are
             // written, so that each site's copy is placed with its certificate.
             SitesBeforeUpdate.giveSites();

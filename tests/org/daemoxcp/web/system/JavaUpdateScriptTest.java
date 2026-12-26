@@ -214,6 +214,7 @@ public class JavaUpdateScriptTest {
             try (var l = Files.list(t.resolve("var/tmp"))) { if (l.findAny().isPresent()) wrong.add("a temporary folder left"); }
             try (var l = Files.list(dir)) { l.map(p -> p.getFileName().toString()).filter(n -> n.startsWith(".")).forEach(n -> wrong.add(n + " left")); }
             if (Files.exists(t.resolve("jdk/.pkgtemp.x"))) wrong.add("a file pkg had unpacked left");
+            if (Files.exists(dir.resolve("stopping.lock"))) wrong.add("the stop's lock left");
             if (!"no_java".equals(reason) && Files.exists(t.resolve("jdk/half"))) wrong.add("Java is not whole");
             if (!read("unforeseen").isEmpty()) wrong.add(read("unforeseen"));
             check("  protected, " + (up.isEmpty() ? "nothing" : up) + " running, nothing left behind" + (wrong.isEmpty() ? "" : "  -> " + wrong + "\n" + log()), wrong.isEmpty());
@@ -356,6 +357,17 @@ public class JavaUpdateScriptTest {
                 check("  and it starts nothing: the server's start does", !s.read("calls").contains("onestart"));
             });
         }
+        // The stop goes on after who asked for it was killed: a panel started before it ends would be stopped by it.
+        CASES.put("52 a stop that lasts", s -> {
+            Process p = s.plant("hold-stop").begin("update");
+            s.until("at-stop");
+            sh("kill -KILL " + stepsOf(p));
+            Thread.sleep(1500);
+            boolean waited = p.isAlive() && s.read("started").isEmpty();
+            s.free("hold-stop");
+            s.ends("its steps killed while the panel stops, and the stop goes on", s.end(p), 3, "back", "interrupted", "", OLD, ALL);
+            check("  nothing is started before that stop has ended", waited);
+        });
         CASES.put("53 pkg killed", s -> {
             Process p = s.plant("hold-install").begin("update");
             s.until("at-install");

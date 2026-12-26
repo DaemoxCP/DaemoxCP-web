@@ -100,6 +100,7 @@ public class InstallCheckTest {
         mistake("nginxNone LOOK", f -> f.nginx = f.php = false);
         mistake("nginx WRONG", f -> f.nginxRuns = false);
         mistake("phpNone LOOK", f -> f.php = false);
+        mistake("phpPatches LOOK", f -> { f.php = false; f.patchesFirst = true; });
         mistake("php WRONG", f -> f.phpRuns = false);
         // PHP on the server itself (a server that comes from FreeBSD Web Panel): its own words, and the jails' never.
         mistake("phpOnServer WRONG", f -> { f.phpInJails = f.phpRuns = false; f.phpOnServer = true; });

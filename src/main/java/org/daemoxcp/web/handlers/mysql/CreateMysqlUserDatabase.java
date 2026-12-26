@@ -68,7 +68,8 @@ public class CreateMysqlUserDatabase implements HttpHandler {
                 ExchangeHelpers.fail(exchange, 400, "server.db.badDbName");
                 return;
             }
-            if (!SecurityUtils.isValidDbName(safeUsername)) {
+            // MySQL takes 32 characters at most for a user, 64 for a database.
+            if (!SecurityUtils.isValidDbName(safeUsername) || safeUsername.length() > 32) {
                 ExchangeHelpers.fail(exchange, 400, "server.db.badUserName");
                 return;
             }

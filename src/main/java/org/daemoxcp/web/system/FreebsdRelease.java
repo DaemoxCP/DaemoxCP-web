@@ -378,12 +378,15 @@ public final class FreebsdRelease {
             String mux = run("command -v tmux 2>/dev/null", 10).output().trim();
             if (mux.isEmpty()) mux = run("command -v screen 2>/dev/null", 10).output().trim();
             String muxName = mux.isEmpty() ? "" : mux.substring(mux.lastIndexOf('/') + 1);
+            // The two do not take the same words: "screen new -s jump" starts a program called "new".
+            boolean screen = "screen".equals(muxName);
+            String open = screen ? "screen -S jump" : "tmux new -s jump", again = screen ? "screen -r jump" : "tmux attach -t jump";
             String muxAdvice = muxName.isEmpty()
                 ? I18n.tr("server.os.instructions.1", java.util.Map.of("target", String.valueOf(target)))
-                : I18n.tr("server.os.instructions.2", java.util.Map.of("muxName", String.valueOf(muxName), "muxName2", String.valueOf(muxName), "muxName3", String.valueOf(muxName)));
+                : I18n.tr("server.os.instructions.2", java.util.Map.of("muxName", muxName, "open", open, "again", again));
             steps.put(new JSONObject().put("n", 1)
                 .put("title", I18n.tr("server.os.instructions.3"))
-                .put("cmd", (muxName.isEmpty() ? "" : muxName + " new -s jump\n")
+                .put("cmd", (muxName.isEmpty() ? "" : open + "\n")
                     + "freebsd-update -r " + target + "-RELEASE upgrade")
                 .put("note", I18n.tr("server.os.instructions.4", java.util.Map.of("muxAdvice", String.valueOf(muxAdvice)))));
             steps.put(new JSONObject().put("n", 2)

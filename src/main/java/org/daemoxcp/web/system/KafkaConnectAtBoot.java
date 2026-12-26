@@ -53,8 +53,8 @@ public final class KafkaConnectAtBoot {
     /** The system as this class sees it; a test answers for it. */
     static BooleanSupplier installed = () -> org.daemoxcp.web.Main.dbManager != null
             && org.daemoxcp.web.Main.dbManager.isServiceInstalled("kafka");
-    static BooleanSupplier enabled = () -> "YES".equalsIgnoreCase(
-            Shell.run(Duration.ofSeconds(10), "/usr/sbin/sysrc", "-n", "kafka_connect_enable").outputTrim());
+    static BooleanSupplier enabled = () -> org.daemoxcp.web.util.RcValue.on(
+            Shell.run(Duration.ofSeconds(10), "/usr/sbin/sysrc", "-n", "kafka_connect_enable").output());
     static BooleanSupplier running = () -> Shell.run(Duration.ofSeconds(15), "/usr/sbin/service", "kafka_connect", "status").success();
     static BooleanSupplier kafkaListens = () -> {
         String[] hp = KafkaAuth.BOOTSTRAP.split(":");

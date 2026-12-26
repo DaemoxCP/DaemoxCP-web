@@ -1,14 +1,12 @@
 /* The tables with and without a primary key (what Debezium needs). */
-.status-ok { color: #146c43; }
-.status-error { color: #dc3545; }
-[data-theme="dark"] .status-ok { color: #75d9a3; }
-[data-theme="dark"] .status-error { color: #f1aeb5; }
-.table-row-ok { border-left: 3px solid #28a745; }
-.table-row-error { border-left: 3px solid #dc3545; }
+.status-ok { color: var(--kind-success); }
+.status-error { color: var(--kind-danger); }
+.table-row-ok { border-left: 3px solid var(--kind-success); }
+.table-row-error { border-left: 3px solid var(--kind-danger); }
 .stats-card { background: var(--bg-card); border-radius: 10px; padding: 20px; text-align: center; border: 1px solid var(--border-color); }
 .stats-number { font-size: 2.5rem; font-weight: bold; }
 .stats-label { font-size: 0.9rem; color: var(--text-muted); }
-.filter-btn.active { background-color: #0d6efd; color: white; }
+.filter-btn.active { background-color: var(--main-bg); color: var(--main-text); }
 pre { background-color: var(--table-stripe); padding: 1rem; border-radius: 0.5rem; color: var(--text-primary); }
 #database-select, #search-input { background-color: var(--bg-input); color: var(--text-primary); border-color: var(--border-color); }
 #search-input { width: 250px; }

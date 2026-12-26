@@ -241,6 +241,43 @@ public class MysqlSslDirTest {
                 "sh", keys.toString());
         check("  the old way under the same umask: 0644, readable by the group mysql (" + describe(caKey) + ")",
                 describe(caKey).endsWith(" rw-r--r--"));
+        // The certificate's names (27/12/2026): the installation's had none, and a site that follows the databases page's
+        // lines (127.0.0.1, the server's certificate checked) was refused by PHP. The script's own lines, run here.
+        int from = script.indexOf("# The CA's private key"), to = script.indexOf("# Root's files: mysqld reads");
+        check("the script's lines that make the certificates found", from > 0 && to > from);
+        Files.delete(caKey);
+        Shell.Result all = Shell.run(java.time.Duration.ofSeconds(180), "/bin/sh", "-c", "umask 022; SSL_DIR=\"$1\"; " + script.substring(from, to),
+                "sh", keys.toString());
+        String ca = keys.resolve("ca-cert.pem").toString(), server = keys.resolve("server-cert.pem").toString();
+        check("  run: a CA and a server certificate, the request and its names removed", all.success() && Files.exists(Path.of(server))
+                && !Files.exists(keys.resolve("server-req.pem")) && !Files.exists(keys.resolve("server-ext.cnf")));
+        for (String[] name : new String[][]{{"-verify_ip", "127.0.0.1"}, {"-verify_ip", "::1"}, {"-verify_hostname", "localhost"}})
+            check("  a client that checks " + name[1] + " takes it", Shell.run(java.time.Duration.ofSeconds(20), "/usr/bin/openssl", "verify",
+                    "-CAfile", ca, name[0], name[1], server).success());
+        check("  one that checks another address does not (the control)", !Shell.run(java.time.Duration.ofSeconds(20), "/usr/bin/openssl", "verify",
+                "-CAfile", ca, "-verify_ip", "198.51.100.7", server).success());
+        var made0 = MysqlCerts.read(Path.of(server));
+        check("  names(): it has all the names asked for", MysqlSslDir.names(made0, ""));
+        check("  names(): not a public address set later, IPv4, IPv6 or a name", !MysqlSslDir.names(made0, "198.51.100.7")
+                && !MysqlSslDir.names(made0, "2001:db8::10") && !MysqlSslDir.names(made0, "db.bench.test"));
+        // As the installation made it until then: the same request, no names
+        String noNames = "openssl req -new -key \"$1\"/server-key.pem -out \"$1\"/r.pem -subj /CN=DaemoxCP-Web-Server && openssl x509 -req -in \"$1\"/r.pem"
+                + " -days 30 -CA \"$1\"/ca-cert.pem -CAkey \"$1\"/ca-key.pem -set_serial 01 -out \"$1\"/server-cert.pem";
+        Shell.run(java.time.Duration.ofSeconds(60), "/bin/sh", "-c", noNames, "sh", keys.toString());
+        check("  one without names, as until 27/12/2026: checked by its CA, refused by its name, names() false",
+                Shell.run(java.time.Duration.ofSeconds(20), "/usr/bin/openssl", "verify", "-CAfile", ca, server).success()
+                        && !Shell.run(java.time.Duration.ofSeconds(20), "/usr/bin/openssl", "verify", "-CAfile", ca, "-verify_ip", "127.0.0.1", server).success()
+                        && !MysqlSslDir.names(MysqlCerts.read(Path.of(server)), ""));
+        for (String host : List.of("198.51.100.7", "2001:DB8:0:0::10", "db.bench.test", "127.0.0.1", "::1", "")) {
+            Files.writeString(keys.resolve("ext.cnf"), MysqlSslDir.subjectAltName(host) + "\n");
+            Shell.run(java.time.Duration.ofSeconds(60), "/bin/sh", "-c", noNames + " -extfile \"$1\"/ext.cnf", "sh", keys.toString());
+            check("  made for the public address «" + host + "»: names() true, so the next start has nothing to do",
+                    MysqlSslDir.names(MysqlCerts.read(Path.of(server)), host));
+        }
+        check("  names(): no certificate, false", !MysqlSslDir.names(null, ""));
+        String connect = Files.readString(Path.of("src/main/resources/assets/pages/databases.js"));
+        check("the databases page's lines check the server's certificate, so its names are needed",
+                connect.contains("SSL_VERIFY_SERVER_CERT => true") && connect.contains("MYSQLI_OPT_SSL_VERIFY_SERVER_CERT, true"));
         try (Stream<Path> w = Files.walk(keyBase)) {
             for (Path p : w.sorted(Comparator.reverseOrder()).toList()) Files.delete(p);
         }

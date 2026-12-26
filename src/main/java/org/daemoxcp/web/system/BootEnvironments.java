@@ -81,6 +81,12 @@ public final class BootEnvironments {
                 if (name.startsWith("before-jump-") || name.startsWith("prima-di-")) {
                     origin = I18n.tr("server.os.bootEnvironments.2");
                     explanation = I18n.tr("server.os.bootEnvironments.3");
+                } else if (name.startsWith("before-patches-")) {   // OsPatchSteps
+                    origin = I18n.tr("server.os.bootEnvironments.2");
+                    explanation = I18n.tr("server.os.bootEnvironments.patches");
+                } else if (PackageWayBack.OWN.matcher(name).matches()) {
+                    origin = I18n.tr("server.os.bootEnvironments.2");
+                    explanation = I18n.tr("server.os.bootEnvironments.packages", java.util.Map.of("keep", String.valueOf(PackageWayBack.KEEP)));
                 } else if (name.matches("^[0-9]+\\.[0-9].*_[0-9]{4}-[0-9]{2}-[0-9]{2}.*")) {
                     origin = I18n.tr("server.os.bootEnvironments.4");
                     explanation = I18n.tr("server.os.bootEnvironments.5");
@@ -115,11 +121,13 @@ public final class BootEnvironments {
                             : I18n.tr("server.os.bootEnvironments.17"))
                         .put("output", e.output());
             }
+            // Kafka is named only where it is (NotInstalledTest)
+            boolean kafka = org.daemoxcp.web.Main.dbManager != null && org.daemoxcp.web.Main.dbManager.isServiceInstalled("kafka");
             return r.put("success", true).put("environments", out)
                     .put("linesDiscarded", linesDiscarded)
-                    .put("whatTheyAre", I18n.tr("server.os.bootEnvironments.18"))
+                    .put("whatTheyAre", I18n.tr(kafka ? "server.os.bootEnvironments.18" : "server.os.bootEnvironments.18NoKafka"))
                     .put("howBack", I18n.tr("server.os.bootEnvironments.19"))
-                    .put("whenToDelete", I18n.tr("server.os.bootEnvironments.20"));
+                    .put("whenToDelete", I18n.tr(kafka ? "server.os.bootEnvironments.20" : "server.os.bootEnvironments.20NoKafka"));
         } catch (Exception ex) {
             return new JSONObject().put("success", false).put("error", String.valueOf(ex.getMessage()));
         }
@@ -155,17 +163,21 @@ public final class BootEnvironments {
                 return new JSONObject().put("success", false)
                         .put("error", I18n.tr("server.os.be.notDeleting", java.util.Map.of("name", String.valueOf(name), "state", String.valueOf(found.getString("state")), "why", String.valueOf(found.getString("why")))));
 
-            Result d = run("bectl destroy -F " + name + " 2>&1", 300);
+            // The space it holds, read before: the list's column says almost nothing right after a creation, and what
+            // comes back is that only if the snapshot it was born from goes too.
+            long held = PackageWayBack.heldBytes(name);
+            String space = held < 0 ? found.getString("space") : PackageWayBack.mb(held) + " MB";
+            String failed = PackageWayBack.remove(name), output = failed == null ? "" : failed;
             // Gone from the list, the name compared whole (listed), and only if bectl could list them.
             Result after = run("bectl list -H 2>/dev/null", 30);
             boolean cleared = after.succeeded() && !listed(after.output(), name);
             return new JSONObject().put("success", cleared).put("name", name)
-                    .put("space", found.getString("space"))
-                    .put("output", d.output())
+                    .put("space", space)
+                    .put("output", output)
                     .put("note", cleared
-                        ? I18n.tr("server.os.be.deleted", java.util.Map.of("name", String.valueOf(name), "space", String.valueOf(found.getString("space"))))
+                        ? I18n.tr("server.os.be.deleted", java.util.Map.of("name", String.valueOf(name), "space", space))
                         : I18n.tr("server.os.deleteBootEnvironment.3"))
-                    .put("error", cleared ? "" : I18n.tr("server.os.deleteBootEnvironment.4", java.util.Map.of("output", String.valueOf(d.output()))));
+                    .put("error", cleared ? "" : I18n.tr("server.os.deleteBootEnvironment.4", java.util.Map.of("output", output)));
         } catch (Exception e) {
             return new JSONObject().put("success", false).put("error", String.valueOf(e.getMessage()));
         }

@@ -12,9 +12,9 @@
         <div class="page-head">
             {{TITLE}}
         </div>
-        <p class="page-lead">{{t:pk.intro}}</p>
+        <p class="page-lead">{{WITH:kafka}}{{t:pk.intro}}{{END}}{{WITHOUT:kafka}}{{t:pk.introNoKafka}}{{END}}</p>
 
-        <div class="row mb-4">
+        <div class="row gy-4 mb-4">
             <div class="col-md-6">
                 <div class="card">
                     <div class="card-header"><h2 class="card-heading"><label for="database-select" class="mb-0"><i class="fas fa-database me-2" aria-hidden="true"></i>{{t:sqlImport.selectDb}}</label></h2></div>
@@ -78,10 +78,10 @@
                     <table class="table table-cards table-hover mb-0" id="pk-table">
                         <caption class="visually-hidden">{{t:pk.tables}}</caption>
                         <thead class="table-light">
-                            <tr><th scope="col">#</th><th scope="col">{{t:pk.col.table}}</th><th scope="col">Primary Key</th><th scope="col">{{t:pk.col.pkColumns}}</th><th scope="col">{{t:pk.col.rows}}</th><th scope="col">Engine</th><th scope="col">Debezium</th></tr>
+                            <tr><th scope="col">#</th><th scope="col">{{t:pk.col.table}}</th><th scope="col">Primary Key</th><th scope="col">{{t:pk.col.pkColumns}}</th><th scope="col">{{t:pk.col.rows}}</th><th scope="col">Engine</th>{{WITH:kafka}}<th scope="col">Debezium</th>{{END}}</tr>
                         </thead>
                         <tbody id="tables-body">
-                            <tr><td colspan="7" class="text-center text-muted py-4"><i class="fas fa-info-circle" aria-hidden="true"></i> {{t:pk.hint}}</td></tr>
+                            <tr><td colspan="{{WITH:kafka}}7{{END}}{{WITHOUT:kafka}}6{{END}}" class="text-center text-muted py-4"><i class="fas fa-info-circle" aria-hidden="true"></i> {{t:pk.hint}}</td></tr>
                         </tbody>
                     </table>
                 </div>

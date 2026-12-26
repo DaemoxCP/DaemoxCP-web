@@ -171,6 +171,13 @@ function panelTr(key, params) { return typeof window.t === 'function' ? window.t
 // An English browser with the panel in Italian read "12/1/2027" (12 January to an Italian) for a certificate ending on
 // 1 December: every page writes them here, with the panel's language (window.I18N_LANG), as DaemoxCP Mail does. A date
 // alone ("2027-12-21") is that day where the reader is, not midnight UTC (a day earlier west of Greenwich).
+// Whether this server has a service (nginx, php, mysql, kafka): the frame says it (Layout.sidebar). A page's text about
+// one that is not installed is not shown.
+function panelHas(service) {
+    const frame = document.getElementById('sidebar');
+    return !!frame && (frame.dataset.installed || '').split(' ').includes(service);
+}
+
 function panelLang() { return window.I18N_LANG || document.documentElement.lang || 'en'; }
 function panelDateOf(value) {
     if (value instanceof Date) return value;
@@ -781,19 +788,19 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 });
 
-// ---------- The language buttons ----------
+// ---------- The language: the menu behind the globe ----------
 document.addEventListener('DOMContentLoaded', function () {
-    document.querySelectorAll('[data-set-lang]').forEach(function (button) {
-        button.addEventListener('click', function () {
-            var lang = button.getAttribute('data-set-lang');
-            if (lang === document.documentElement.lang) return;
-            // The session's token, or before login the sign-in page's, in the X-CSRF-Token header (panelPost)
-            panelAnswer(panelPost('/api/language', { language: lang })).then(function (d) {
-                // Refused: the server's words when it gave them, the language's own otherwise.
-                if (d.success) location.reload();
-                else panelSay('danger', panelTr('common.error', { message: panelError(d, panelTr('layout.languageError')) }));
-            });
+    var change = function (lang) {
+        if (lang === document.documentElement.lang) return;
+        // The session's token, or before login the sign-in page's, in the X-CSRF-Token header (panelPost)
+        panelAnswer(panelPost('/api/language', { language: lang })).then(function (d) {
+            // Refused: the server's words when it gave them, the language's own otherwise.
+            if (d.success) location.reload();
+            else panelSay('danger', panelTr('common.error', { message: panelError(d, panelTr('layout.languageError')) }));
         });
+    };
+    document.querySelectorAll('[data-set-lang]').forEach(function (button) {
+        button.addEventListener('click', function () { change(button.getAttribute('data-set-lang')); });
     });
 });
 

@@ -23,18 +23,17 @@
                     <div class="col-md-2"><strong>Uptime:</strong> <span id="mysqlUptime" class="badge bg-info">-</span></div>
                     <div class="col-md-2"><strong>{{t:mysqlConf.connectionsLabel}}</strong> <span id="mysqlConnections" class="badge bg-info">-</span></div>
                     <div class="col-md-4 text-end">
-                        <button class="btn btn-sm btn-outline-primary me-1" id="btnReloadMysql" title="{{t:mysqlConf.reloadTitle}}"><i class="fas fa-sync-alt me-1" aria-hidden="true"></i>{{t:php.reload}}</button>
                         <button class="btn btn-sm btn-warning" id="btnRestartMysql"><i class="fas fa-redo me-1" aria-hidden="true"></i>{{t:php.restart}}</button>
                     </div>
                 </div>
             </div>
         </div>
 
-        <!-- Kafka Compatibility Warning -->
+        {{WITH:kafka}}<!-- Kafka Compatibility Warning -->
         <div class="alert alert-info d-none" id="kafkaCompatAlert">
             <i class="fas fa-broadcast-tower me-2" aria-hidden="true"></i><strong>Kafka/Debezium:</strong>
             <span id="kafkaCompatMessage">{{t:mysqlConf.checking}}</span>
-        </div>
+        </div>{{END}}
 
         <!-- Main Tabs -->
         <ul class="nav nav-pills mb-4" id="mysqlTabs">
@@ -113,7 +112,7 @@
                     </div>
                 </div>
 
-                <!-- Kafka Critical Parameters -->
+                {{WITH:kafka}}<!-- Kafka Critical Parameters -->
                 <div class="card mb-4" id="kafkaParamsCard">
                     <div class="card-header"><h2 class="card-heading"><i class="fas fa-broadcast-tower me-2" aria-hidden="true"></i>{{t:mysqlConf.kafka.title}}</h2></div>
                     <div class="card-body">
@@ -124,7 +123,7 @@
                             <!-- Kafka params will be populated here -->
                         </div>
                     </div>
-                </div>
+                </div>{{END}}
 
                 <div class="row">
                     <div class="col-md-4">
@@ -260,9 +259,9 @@
                 </div>
                 <textarea id="mycnfEditor" aria-labelledby="mycnfTitle"></textarea>
                 <div id="mycnfValidationResult" class="mt-2"></div>
-                <div class="alert alert-warning mt-3">
+                {{WITH:kafka}}<div class="alert alert-warning mt-3">
                     <i class="fas fa-exclamation-triangle me-2" aria-hidden="true"></i>{{t:mysqlConf.protectedNote.html}}
-                </div>
+                </div>{{END}}
             </div>
 
             <!-- Variables Tab -->
@@ -397,7 +396,7 @@
 <div class="modal fade" id="restoreModal" tabindex="-1" aria-labelledby="restoreModalTitle">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
-            <div class="modal-header bg-warning"><h2 class="modal-title h5" id="restoreModalTitle"><i class="fas fa-exclamation-triangle me-2" aria-hidden="true"></i>{{t:mysqlConf.restoreTitle}}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button></div>
+            <div class="modal-header modal-caution"><h2 class="modal-title h5" id="restoreModalTitle"><i class="fas fa-exclamation-triangle me-2" aria-hidden="true"></i>{{t:mysqlConf.restoreTitle}}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button></div>
             <div class="modal-body">
                 <p>{{t:mysqlConf.restoreQuestion}}</p>
                 <p><strong>{{t:mysqlConf.fileLabel}}</strong> <span id="restoreFileName"></span></p>
@@ -415,7 +414,7 @@
 <div class="modal fade" id="killProcessModal" tabindex="-1" aria-labelledby="killProcessModalTitle">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
-            <div class="modal-header bg-danger text-white"><h2 class="modal-title h5" id="killProcessModalTitle"><i class="fas fa-skull me-2" aria-hidden="true"></i>{{t:mysqlConf.killTitle}}</h2><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button></div>
+            <div class="modal-header modal-danger"><h2 class="modal-title h5" id="killProcessModalTitle"><i class="fas fa-skull me-2" aria-hidden="true"></i>{{t:mysqlConf.killTitle}}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button></div>
             <div class="modal-body">
                 <p>{{t:mysqlConf.killQuestion}}</p>
                 <p><strong>Process IDs:</strong> <span id="killProcessIds"></span></p>
@@ -428,11 +427,11 @@
     </div>
 </div>
 
-<!-- Fix Kafka Modal -->
+{{WITH:kafka}}<!-- Fix Kafka Modal -->
 <div class="modal fade" id="fixKafkaModal" tabindex="-1" aria-labelledby="fixKafkaModalTitle">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
-            <div class="modal-header bg-success text-white"><h2 class="modal-title h5" id="fixKafkaModalTitle"><i class="fas fa-broadcast-tower me-2" aria-hidden="true"></i>{{t:mysqlConf.kafka.configure}}</h2><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button></div>
+            <div class="modal-header"><h2 class="modal-title h5" id="fixKafkaModalTitle"><i class="fas fa-broadcast-tower me-2" aria-hidden="true"></i>{{t:mysqlConf.kafka.configure}}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button></div>
             <div class="modal-body">
                 <p>{{t:mysqlConf.kafka.intro}}</p>
                 <ul id="kafkaFixList"></ul>
@@ -444,7 +443,7 @@
             </div>
         </div>
     </div>
-</div>
+</div>{{END}}
 
 {{FOOTER}}
 <input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">

@@ -41,9 +41,10 @@ public class SentenceCaseTest {
         if (!ok) failed++;
     }
 
-    /** Names of the software the panel drives and English day names: written with a capital in every language. */
+    /** Names of the software the panel drives, English day names and the oceans' (the zone list): a capital in every language. */
     static final Set<String> NAMES = Set.of("Kafka", "Web", "Connect", "Cloudflare", "Debezium", "Encrypt", "Let's",
-            "Apache", "Python", "Java", "Nginx", "Passkey", "Connector", "Topic", "Admin", "Col", "Monday", "Friday");
+            "Apache", "Python", "Java", "Nginx", "Passkey", "Connector", "Topic", "Admin", "Col", "Monday", "Friday",
+            "Ocean", "Atlantico", "Pacifico", "Indiano");
 
     static final Pattern NOT_SHORT = Pattern.compile("[.!?;\\n]|:\\s");
     static final Pattern OPENS = Pattern.compile("^[(«\"'“]+");
@@ -83,9 +84,10 @@ public class SentenceCaseTest {
 
     public static void main(String[] args) throws Exception {
         System.out.println("== 1. Every label in sentence case ==");
+        // Italian and English, the two complete ones: another language has its own rule (German capitalises every noun).
         int languages = 0;
         try (var files = Files.list(Path.of("src/main/resources/lang"))) {
-            for (Path file : files.filter(f -> f.getFileName().toString().matches("[a-z]{2}\\.json")).sorted().toList()) {
+            for (Path file : files.filter(f -> f.getFileName().toString().matches("(en|it)\\.json")).sorted().toList()) {
                 languages++;
                 JSONObject lang = new JSONObject(Files.readString(file, StandardCharsets.UTF_8));
                 Set<String> pages = pageNames(lang);
@@ -103,7 +105,7 @@ public class SentenceCaseTest {
                         labels > 500 && wrong.isEmpty());
             }
         }
-        check("the language files read (" + languages + ")", languages >= 2);
+        check("the language files read (" + languages + ")", languages == 2);
 
         System.out.println("\n== 2. The rule fails where it should ==");
         Set<String> none = Set.of();

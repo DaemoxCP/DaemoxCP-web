@@ -30,7 +30,6 @@ final class KafkaServices {
 
     private KafkaServices() {}
 
-    private static final String KAFKA_STORAGE = "/usr/local/share/java/kafka/bin/kafka-storage.sh";
     static final String SERVICE = "/usr/sbin/service", SYSRC = "/usr/sbin/sysrc", PKG = "/usr/sbin/pkg";
 
     /** The services whose state is asked for, by the port each one answers on (KafkaApi.checkServiceStatus). */
@@ -106,8 +105,6 @@ final class KafkaServices {
                     ? I18n.tr("server.kafka.repair.metaMissing")
                     : I18n.tr("server.kafka.repair.metaVersion", Map.of("version", metaVer))).append("\n");
             out.append(I18n.tr("server.kafka.repair.mustFormat")).append("\n");
-            out.append("    " + KAFKA_STORAGE + " format --standalone -t $(" + KAFKA_STORAGE
-                    + " random-uuid) -c /usr/local/etc/kafka/server.properties\n\n");
             out.append(I18n.tr("server.kafka.repair.formatWarning")).append("\n\n");
         }
         out.append(step(I18n.tr("server.kafka.repair.enableBoot"), SYSRC, "kafka_enable=YES", "kafka_connect_enable=YES"));
@@ -377,9 +374,9 @@ final class KafkaServices {
 
         // --- sysrc (boot enable + Connect mode) ---
         String kEn = said(SYSRC, "-n", "kafka_enable");
-        KafkaApi.addCheck(c, "sysrc kafka_enable", "YES".equalsIgnoreCase(kEn) ? "ok" : "warn", "= " + (kEn.isEmpty() ? I18n.tr("server.kafka.check.notSet") : kEn));
+        KafkaApi.addCheck(c, "sysrc kafka_enable", org.daemoxcp.web.util.RcValue.on(kEn) ? "ok" : "warn", "= " + (kEn.isEmpty() ? I18n.tr("server.kafka.check.notSet") : kEn));
         String cEn = said(SYSRC, "-n", "kafka_connect_enable");
-        KafkaApi.addCheck(c, "sysrc kafka_connect_enable", "YES".equalsIgnoreCase(cEn) ? "ok" : "warn", "= " + (cEn.isEmpty() ? I18n.tr("server.kafka.check.notSet") : cEn));
+        KafkaApi.addCheck(c, "sysrc kafka_connect_enable", org.daemoxcp.web.util.RcValue.on(cEn) ? "ok" : "warn", "= " + (cEn.isEmpty() ? I18n.tr("server.kafka.check.notSet") : cEn));
         String cCfg = said(SYSRC, "-n", "kafka_connect_config");
         KafkaApi.addCheck(c, I18n.tr("server.kafka.check.connectConfig"), cCfg.contains("connect-distributed") ? "ok" : "warn",
                 "= " + (cCfg.isEmpty() ? "(default: connect.properties standalone)" : cCfg));
@@ -398,7 +395,7 @@ final class KafkaServices {
         KafkaApi.addCheck(c, I18n.tr("server.kafka.check.storage"), "1".equals(metaVer) ? "ok" : "fail",
                 "1".equals(metaVer)
                         ? "version=1, cluster.id " + (clusterId == null ? "" : clusterId)
-                        : (metaVer == null || metaVer.isEmpty() ? I18n.tr("server.kafka.check.metaMissing", Map.of("tool", KAFKA_STORAGE))
+                        : (metaVer == null || metaVer.isEmpty() ? I18n.tr("server.kafka.check.metaMissing")
                                                                 : I18n.tr("server.kafka.check.metaBad", Map.of("version", metaVer))));
         KafkaApi.addCheck(c, "connect-distributed.properties", Files.isRegularFile(file("/usr/local/etc/kafka/connect-distributed.properties")) ? "ok" : "fail",
                 I18n.tr("server.kafka.check.connectFile"));

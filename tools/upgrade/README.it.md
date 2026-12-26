@@ -2,6 +2,8 @@
 
 [English](README.md) · **Italiano**
 
+Scritta: 26 novembre 2026 · Ultima modifica: 27 dicembre 2026
+
 Come sostituire il pannello che gira su un server con una release più nuova, e come tornare indietro. Fa tutto un
 solo programma, `daemoxcp-web-update.sh` (nel repository: `src/main/resources/upgrade/`; nella pagina della release,
 accanto al jar):
@@ -10,7 +12,7 @@ accanto al jar):
   pannello di prima;
 - `rollback` rimette il pannello di prima (i suoi dati e il suo jar), coi siti accesi;
 - `rollback --full` riporta tutto il sistema com'era prima dell'aggiornamento, senza perdere quello che i siti hanno
-  scritto nel frattempo;
+  scritto nel frattempo nei loro file e in MySQL (i topic di Kafka tornano a quel momento);
 - `status` dice a che punto è l'ultimo aggiornamento, o com'è finito;
 - `check` dice se una release è più nuova del pannello in uso, e se la sua firma è valida.
 
@@ -179,9 +181,17 @@ rifiuta, perché un secondo pannello accanto a quello in funzione gli rinominere
   come per ogni aggiornamento.
 - **MySQL da fuori si chiude.** L'installatore di FreeBSD Web Panel scriveva `bind-address = 0.0.0.0` sotto una riga
   `# Network`: MySQL rispondeva su ogni indirizzo IPv4. Il primo avvio trasforma esattamente quelle due righe in
-  `127.0.0.1`, come lo installa DaemoxCP Web, e fa ripartire MySQL una volta: per quei secondi i siti non raggiungono
-  i loro database. Se dei programmi su altre macchine usano questo MySQL, scegli nella pagina MySQL chi lo raggiunge
+  `127.0.0.1`, come lo installa DaemoxCP Web, e fa ripartire MySQL una volta (spegne anche il protocollo X e non lascia
+  più leggere né scrivere file all'SQL, impostazioni che MySQL legge solo quando parte): per quei secondi (11 su una
+  copia di prova di un server vero, 20/12/2026) i siti non raggiungono i loro database; `check` e `upgrade` lo dicono
+  prima di cambiare qualsiasi cosa. Se dei programmi su altre macchine usano questo MySQL, scegli nella pagina MySQL chi lo raggiunge
   da fuori, subito dopo l'aggiornamento. Un `bind-address` scritto in qualunque altro modo è una scelta, e resta.
+- **PHP-FPM lascia finire le richieste quando si ricarica.** Il pacchetto di PHP-FPM chiude ogni richiesta in corso quando
+  si ricarica (`process_control_timeout = 0`), e l'isolamento di ogni sito lo ricarica. Il primo avvio scrive
+  `process_control_timeout = 10s` nella sezione [global] di php-fpm.conf e ricarica PHP-FPM una volta: quella ricarica
+  usa ancora l'impostazione vecchia, quindi una richiesta in corso in quel momento può ricevere un 502, una volta. Ogni
+  ricarica dopo, comprese quelle degli isolamenti, lascia finire le richieste in corso, fino a 10 s, e quelle che
+  arrivano intanto aspettano invece di fallire. Un valore scritto da te resta.
 - **pf si accende.** Un server senza `/etc/pf.conf` e con pf spento riceve al primo avvio le regole pf del pannello,
   e pf si accende (`pf_enable=YES`): SSH come lo ha sshd, i siti (443), il pannello (2096), MySQL solo come dice la
   pagina MySQL. Se `/etc/pf.conf` c'è, resta com'è, e il pannello lo scrive nel suo registro. Un firewall del tuo
@@ -326,6 +336,9 @@ Non riavvia da solo, così scegli tu il momento. Cosa fa:
   che non è di `mysql`. In quel caso non cambia niente.
 - **Attiva il boot environment** creato dall'aggiornamento, per il prossimo avvio: pacchetti, configurazioni, utenti,
   crontab e il registro del pannello tornano a quel momento.
+- **Torna indietro anche Kafka.** I suoi dati (`/var/db/kafka`) sono nel boot environment e non vengono copiati: i topic,
+  gli offset e i connettori tornano al momento dell'aggiornamento, e quello che è stato scritto nei topic dopo è perso.
+  Un connettore rilegge poi da MySQL quello che è venuto dopo, finché MySQL conserva quei log binari.
 - **Rimette i dati del pannello e il suo jar** dalle loro copie. I dati di dopo l'aggiornamento restano nella cartella
   dell'aggiornamento.
 - **I file dei siti non vengono toccati.** Sono fuori dal boot environment. Tornando a FreeBSD Web Panel cambia solo il

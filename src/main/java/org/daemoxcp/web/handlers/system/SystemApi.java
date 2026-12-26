@@ -133,7 +133,7 @@ public class SystemApi implements HttpHandler {
             if (n.matches("php[0-9].*") && !all.containsKey(n)) all.put(n, "server.w.pkgRole.phpExt");
             // openjdk does not appear in any pkg install of the panel: it comes as a dependency
             // of the kafka port. But Kafka and the panel itself run on it, so it must be protected.
-            if (n.matches("openjdk[0-9]*") && !all.containsKey(n)) all.put(n, "server.w.pkgRole.java");
+            if (n.matches("openjdk[0-9]*") && !all.containsKey(n)) all.put(n, PackageUpgrade.withKafka() ? "server.w.pkgRole.java" : "server.w.pkgRole.javaNoKafka");
             // MySQL is discovered too: hardwiring "mysql80" would mean redoing this change
             // at every version change, and that is exactly the problem we are solving.
             if (n.matches("mysql[0-9]+-(server|client)") && !all.containsKey(n)) {

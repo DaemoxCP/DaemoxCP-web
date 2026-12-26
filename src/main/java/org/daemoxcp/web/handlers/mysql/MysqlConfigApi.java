@@ -30,11 +30,11 @@ public class MysqlConfigApi implements HttpHandler {
     static volatile String backupFolder = "/usr/local/etc/mysql/backups";
     /**
      * MySQL restarted by its rc.d script, true once MySQL answers (the script answers 0 also when mysqld did not start:
-     * MysqlConfigChange.answers), and reloaded, true when it answered 0; pf following my.cnf (PfPolicy); a
-     * test gives its own, so that MySQL, which other tests use at the same time, is never restarted by this one.
+     * MysqlConfigChange.answers); pf following my.cnf (PfPolicy); a test gives its own, so that MySQL, which other
+     * tests use at the same time, is never restarted by this one. There is no reload: MySQL's rc.d script knows none and
+     * MySQL reads my.cnf only when it starts (the page had a button for it until 27/12/2026, and it always failed).
      */
     static volatile java.util.function.BooleanSupplier restarter = () -> mysqlService("restart") && MysqlConfigChange.answers();
-    static volatile java.util.function.BooleanSupplier reloader = () -> mysqlService("reload");
     static volatile Runnable pfFollows = org.daemoxcp.web.security.PfPolicy::ensure;
     /** The choice "everyone" of the list (MysqlClients), read and set; others in the tests, which never touch the real list or pf. */
     static volatile java.util.function.BooleanSupplier everyoneNow = org.daemoxcp.web.system.MysqlClients::everyone;
@@ -185,13 +185,6 @@ public class MysqlConfigApi implements HttpHandler {
                     if (done) response.put("success", true);
                     else refuse(response, 500, I18n.tr("server.mysqlConf.restartFailed"));
                     ExchangeHelpers.audit(exchange, sessionId, "MYSQL_RESTARTED", "success=" + done);
-                    break;
-                }
-                case "reload": {
-                    boolean done = reloadMysql();
-                    if (done) response.put("success", true);
-                    else refuse(response, 500, I18n.tr("server.mysqlConf.reloadFailed"));
-                    ExchangeHelpers.audit(exchange, sessionId, "MYSQL_RELOADED", "success=" + done);
                     break;
                 }
                 case "save_params":
@@ -614,14 +607,10 @@ public class MysqlConfigApi implements HttpHandler {
         return restarter.getAsBoolean();
     }
 
-    private static boolean reloadMysql() {
-        return reloader.getAsBoolean();
-    }
-
     /** How long "service mysql-server restart" may take: a big buffer pool takes minutes to write out. */
     static final java.time.Duration MYSQL_SERVICE_LIMIT = java.time.Duration.ofMinutes(10);
 
-    /** "service mysql-server restart" or "reload": true when it answered 0 within {@link #MYSQL_SERVICE_LIMIT}. */
+    /** "service mysql-server restart": true when it answered 0 within {@link #MYSQL_SERVICE_LIMIT}. */
     private static boolean mysqlService(String what) {
         org.daemoxcp.web.util.Shell.Result r = org.daemoxcp.web.util.Shell.run(MYSQL_SERVICE_LIMIT, "service", "mysql-server", what);
         if (!r.success()) LOGGER.severe("MySQL not " + what + "ed: " + (r.timedOut() ? "no answer in "

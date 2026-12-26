@@ -255,7 +255,7 @@ final class Mysql84Preflight {
 
         // --- 9. CDC: what will be paused and resumed ---
         java.util.List<String> conn = Mysql84Upgrade.activeConnectors();
-        SystemApi.addCheck(checks, "cdc", I18n.tr("server.w.my84.cdc"), "ok",
+        if (PackageUpgrade.withKafka()) SystemApi.addCheck(checks, "cdc", I18n.tr("server.w.my84.cdc"), "ok",
                 conn.isEmpty() ? (alreadyDone ? I18n.tr("server.w.mysql84Preflight.24")
                                            : I18n.tr("server.w.mysql84Preflight.25"))
                 : alreadyDone ? I18n.tr("server.w.my84.cdcDone", java.util.Map.of("n", String.valueOf(conn.size()), "list", String.valueOf(String.join(", ", conn))))

@@ -708,7 +708,7 @@ public class SiteHttpsTest {
                 && main.indexOf("NginxRealIp.ensureAtBoot();") < main.indexOf("DefaultTlsServer.ensureAtBoot();"));
         String cf = read(SRC.resolve("system/CloudflareRanges.java"));
         check("Cloudflare's list changed: nginx's file follows, after pf, wherever the list changes (check and accept)",
-                count(cf, "pf += touchSystem ? NginxRealIp.afterRangesChanged() : \"\";") == 2 && !cf.contains("touchPf"));
+                cf.contains("CloudflareRanges.touchSystem ? reloadPfTable() + NginxRealIp.afterRangesChanged() : \"\";") && count(cf, "String pf = handOver(after, state);") == 2 && !cf.contains("touchPf"));
         String health = read(SRC.resolve("system/NginxHealth.java")) + read(SRC.resolve("system/NginxRepair.java")),
                 script = read(SRC.resolve("scripts/NginxScript.java"));
         check("nginx.conf in one place: the installer and the health page's repair (NginxRepair) write NginxScript.NGINX_CONF",

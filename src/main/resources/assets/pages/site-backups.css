@@ -3,7 +3,7 @@
 .backup-card:hover { transform: translateY(-2px); box-shadow: 0 4px 15px var(--shadow-color); }
 .domain-select { cursor: pointer; }
 .domain-select:hover { background-color: var(--table-hover); }
-.backup-item { border-left: 3px solid #198754; }
+.backup-item { border-left: 3px solid var(--kind-success); }
 .backup-size { font-family: monospace; }
 .progress-container { display: none; }
 .progress-container.active { display: block; }

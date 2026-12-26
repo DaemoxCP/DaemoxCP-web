@@ -388,14 +388,14 @@ async function loadSslDiagnostics() {
         }).join('');
         const srv = g.server || {};
         box.innerHTML =
-            (anyBad ? '<div class="alert alert-warning py-2 mb-2"><i class="fas fa-exclamation-triangle me-1" aria-hidden="true"></i>' + escHtml(t('sslPage.certProblem')) + '</div>'
+            (anyBad ? '<div class="alert alert-warning py-2 mb-2"><i class="fas fa-exclamation-triangle me-1" aria-hidden="true"></i>' + escHtml(t(panelHas('kafka') ? 'sslPage.certProblem' : 'sslPage.certProblemNoKafka')) + '</div>'
                     : '<div class="alert alert-success py-2 mb-2"><i class="fas fa-check-circle me-1" aria-hidden="true"></i>' + escHtml(t('sslPage.allValid')) + '</div>')
             + '<div class="table-responsive"><table class="table table-cards table-sm table-striped align-middle mb-2"><caption class="visually-hidden">' + escHtml(t('sslPage.diag')) + '</caption>'
             + '<thead class="table-light"><tr><th scope="col">' + escHtml(t('sslPage.colCert')) + '</th><th scope="col">' + escHtml(t('sslPage.colFile')) + '</th><th scope="col">' + escHtml(t('sslPage.colExpiry')) + '</th><th scope="col">' + escHtml(t('sslPage.colState')) + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
             + '<div class="mb-1"><strong>' + escHtml(t('sslPage.mysqlServer')) + '</strong> have_ssl=<code>' + escHtml(srv.have_ssl || '?') + '</code> · require_secure_transport=<code>' + escHtml(srv.require_secure_transport || '?') + '</code></div>'
             + '<div class="small text-muted">' + escHtml(t('sslPage.serverUses')) + ' CA=<code>' + escHtml(srv.ssl_ca || '?') + '</code> · cert=<code>' + escHtml(srv.ssl_cert || '?') + '</code></div>'
-            + '<div class="small text-muted mt-1">' + escHtml(t('sslPage.debeziumJks', { keystore: t(g.debeziumKeystore ? 'sslPage.yes' : 'sslPage.no'),
-                truststore: t(g.debeziumTruststore ? 'sslPage.yes' : 'sslPage.no') })) + '</div>';
+            + (!panelHas('kafka') ? '' : '<div class="small text-muted mt-1">' + escHtml(t('sslPage.debeziumJks', { keystore: t(g.debeziumKeystore ? 'sslPage.yes' : 'sslPage.no'),
+                truststore: t(g.debeziumTruststore ? 'sslPage.yes' : 'sslPage.no') })) + '</div>');
     } catch (e) {
         box.innerHTML = '<div class="alert alert-danger py-2 mb-0" role="alert">' + escHtml(t('sslPage.errorPrefix', { error: e.message })) + '</div>';
     }

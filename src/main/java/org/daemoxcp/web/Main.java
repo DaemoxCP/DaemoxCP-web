@@ -501,9 +501,12 @@ public class Main {
                         if (executeScriptWithSecretsFirst("./install_scripts/install_mysql.sh", I18n.tr("console.job.mysql"),
                                 java.util.Map.of(org.daemoxcp.web.scripts.MysqlScript.ROOT_PASSWORD_VARIABLE, mysqlPassword))) {
                             dbManager.setServiceInstalled("mysql", true);
-                            // Sites already in the PHP jails (PHP-JAILS.md stage 7): MySQL's socket reaches them.
-                            String sockWhy = org.daemoxcp.web.system.SitePhp.mysqlToJails(line -> System.out.println("  | " + line));
-                            if (sockWhy != null) System.out.println(I18n.tr("console.mysql.jailsNot", java.util.Map.of("why", sockWhy)));
+                            // Its TLS settings in the panel's own file, with the list of revoked certificates (MysqlTlsConf).
+                            org.daemoxcp.web.system.MysqlTlsConf.afterInstallation(() -> {
+                                // Sites already in the PHP jails (PHP-JAILS.md stage 7): MySQL's socket reaches them.
+                                String sockWhy = org.daemoxcp.web.system.SitePhp.mysqlToJails(line -> System.out.println("  | " + line));
+                                if (sockWhy != null) System.out.println(I18n.tr("console.mysql.jailsNot", java.util.Map.of("why", sockWhy)));
+                            });
                         }
                         waitForEnter();
                         try {
@@ -533,7 +536,9 @@ public class Main {
                             System.out.println("\n" + I18n.tr("console.php.jail"));
                             String phpWhy = org.daemoxcp.web.system.SitesToJails.fresh(line -> System.out.println("  | " + line));
                             if (phpWhy == null) dbManager.setServiceInstalled("php", true);
-                            System.out.println(phpWhy == null ? I18n.tr("console.php.jailDone") : I18n.tr("console.php.jailNot", java.util.Map.of("why", phpWhy)));
+                            System.out.println(phpWhy == null ? I18n.tr("console.php.jailDone")
+                                    : org.daemoxcp.web.system.PhpJails.serverBehind() ? I18n.tr("console.php.patches")
+                                    : I18n.tr("console.php.jailNot", java.util.Map.of("why", phpWhy)));
                             // The sites apart from the first moment: the shared OPcache closed, nginx's logs root's.
                             org.daemoxcp.web.system.PhpIsolation.ensureAtBoot();
                             org.daemoxcp.web.system.NginxRealIp.ensureAtBoot();
@@ -586,18 +591,12 @@ public class Main {
                         break;
                     case 6: {
                         // Time zone, NTP and DNS. The time zone is chosen by whoever installs, as in the mail panel:
-                        // before it was always Europe/Rome. The one the system already has is proposed, and a wrong
-                        // name does not go on.
-                        String zone = showTextInputDialogWithDefault(gui, org.daemoxcp.web.i18n.I18n.tr("console.tz.title"),
-                                org.daemoxcp.web.i18n.I18n.tr("console.tz.ask"),
-                                org.daemoxcp.web.system.SystemTimeZone.current());
-                        // Checked as typed: a name with a space at its edge is refused, never trimmed (rule r4).
+                        // before it was always Europe/Rome. Chosen from the list of them all (ZoneList),
+                        // with the one the system already has selected.
+                        String zone = org.daemoxcp.web.gui.ZoneList.choose(gui, org.daemoxcp.web.system.SystemTimeZone.current(),
+                                was -> showTextInputDialogWithDefault(gui, org.daemoxcp.web.i18n.I18n.tr("console.tz.title"),
+                                        org.daemoxcp.web.i18n.I18n.tr("console.tz.ask"), was));
                         if (zone == null) break;
-                        String zoneProblem = org.daemoxcp.web.system.SystemTimeZone.problem(zone);
-                        if (zoneProblem != null) {
-                            new Welcome(org.daemoxcp.web.i18n.I18n.tr("console.tz.title"), zoneProblem, MessageDialogButton.OK).show(gui);
-                            break;
-                        }
                         try {
                             screen.stopScreen();
                         } catch (IOException e) {

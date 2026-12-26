@@ -204,6 +204,7 @@ let selectedProcesses = new Set();
 
     // Load Kafka compatibility
     async function loadKafkaCompat() {
+        if (!panelHas('kafka')) return;
         const data = await apiCall('/mysql_config_api?action=kafka_check');
         if (panelRefused(data)) return;
         if (data.success) {
@@ -598,11 +599,6 @@ let selectedProcesses = new Set();
         loadMysqlInfo();
     });
 
-    document.getElementById('btnReloadMysql').addEventListener('click', async () => {
-        const r = await apiCall('/mysql_config_api', 'POST', { action: 'reload' });
-        panelSayResult(r.success, t('mysqlConf.reloaded'), t('common.error', { message: r.message }));
-    });
-
     document.getElementById('btnSaveQuickMysql').addEventListener('click', saveQuickParams);
     document.getElementById('btnSaveMycnf').addEventListener('click', saveMycnf);
     for (const r of document.querySelectorAll('input[name="remoteAccess"]')) r.addEventListener('change', chooseRemoteAccess);
@@ -611,7 +607,7 @@ let selectedProcesses = new Set();
         const btn = e.target.closest('button[data-address]');
         if (btn) removeClient(btn.dataset.address);
     });
-    document.getElementById('confirmFixKafka').addEventListener('click', fixKafkaParams);
+    if (panelHas('kafka')) document.getElementById('confirmFixKafka').addEventListener('click', fixKafkaParams);
 
     document.getElementById('btnRefreshVariables').addEventListener('click', loadVariables);
     document.getElementById('variablesFilter').addEventListener('input', () => loadVariables());

@@ -108,7 +108,7 @@ public class MenuTest {
         for (String lang : new String[]{"en", "it"}) {
             System.out.println("== " + lang + " ==");
             whole(lang, "everything done", "", null);
-            for (String k : new String[]{"name", "nginx", "mysql", "start", "boot"})
+            for (String k : new String[]{"name", "nginx", "php", "patches", "mysql", "start", "boot"})
                 whole(lang, "next step " + k, I18n.t(lang, "console.next." + k, java.util.Map.of()), null);
             whole(lang, "the work part down", I18n.t(lang, "console.next.start", java.util.Map.of()),
                     "the work part did not answer on /var/run/daemoxcp-web-work/work.sock within 60 seconds: see /var/log/daemoxcp-web-work.log");

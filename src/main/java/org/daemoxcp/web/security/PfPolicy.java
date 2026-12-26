@@ -24,7 +24,8 @@ import java.util.regex.Pattern;
  * fail2ban anchor. pf without a pass or block rule lets everything in, so every listening port was reachable from
  * anyone: MySQL (3306, and 33060 of the X protocol), ntpd as a server (123/udp), syslogd (514/udp).
  *
- * <p>Now only this list gets in, the rest is dropped; outgoing, everything passes:
+ * <p>Now only this list gets in, the rest is dropped; outgoing, everything passes but port 25 for the sites' users and
+ * the provider's metadata service (below):
  * <ul>
  *   <li>SSH: the ports sshd listens on now, and 22 in any case, open to everyone exactly as before. SSH is not
  *       touched: its rule is stateless, as SSH was before pf had rules, so a session already open when this file
@@ -278,7 +279,9 @@ public final class PfPolicy {
         StringBuilder b = new StringBuilder();
         b.append(HEADER).append('\n');
         b.append("#\n");
-        b.append("# Incoming, only the list at the bottom passes, the rest is dropped; outgoing, everything passes.\n");
+        b.append("# Incoming, only the list at the bottom passes, the rest is dropped; outgoing, everything passes but what\n");
+        b.append("# the lines before the list refuse: the provider's metadata to who is not root, and to the sites' users\n");
+        b.append("# port 25 and what of this machine is not for them.\n");
         b.append("# Before the list, fail2ban's blocks, which decide at once (quick). The panel rewrites this file at\n");
         b.append("# every start from its configuration (PfPolicy); if you add rules of your own, it no longer\n");
         b.append("# touches it and says so in the log.\n\n");

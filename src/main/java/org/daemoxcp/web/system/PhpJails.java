@@ -415,6 +415,15 @@ public final class PhpJails {
         return h != null && o != null && release(host).equals(release(other)) && o > h;
     }
 
+    /**
+     * No new jail until the server has FreeBSD's newest patches, as the last look for them found, a jail's making included
+     * (it leaves its list there). The menu and the check of the installation say it: to repeat the step is not enough.
+     */
+    public static boolean serverBehind() {
+        return newerThanHost(run(Duration.ofSeconds(10), "/bin/freebsd-version", "-u").outputTrim(),
+                OsPatch.target(OsPatchSteps.read(OsPatchSteps.workDir.resolve("tag"))));
+    }
+
     /** A reason of make() for the page: the one a person can do something about, in the page's language. */
     public static String said(String why) {
         return PATCHES_FIRST.equals(why) ? org.daemoxcp.web.i18n.I18n.tr("server.php.jails.patchesFirst") : why;
@@ -721,9 +730,21 @@ public final class PhpJails {
      * came out rw-------, and measured on the VM a site's PHP could not read /etc/resolv.conf (no name resolved) nor
      * php.ini and the panel's PHP file (PHP from the command line, a site's cron, ran without them). Only regular files
      * of root's; what was changed, as paths.
+     *
+     * <p>And the folders on the way to them, rwxr-xr-x (28/12/2026): on a server with repositories of its own the panel
+     * makes the jail's usr/local/etc before any package does, and it came out rwx------ (found on a real server: a site's
+     * PHP from the command line had no php.ini and no extension, and the PHP page said each one was not loaded).
      */
     static List<String> readable(Path jail) throws IOException {
         List<String> changed = new ArrayList<>();
+        for (String f : PASSABLE) {
+            Path x = jail.resolve(f);
+            try {
+                if (JailFiles.folderPermissions(jail, x, "rwxr-xr-x")) changed.add(x + "/");
+            } catch (IOException e) {
+                LOGGER.warning("[PhpJails] " + x + " not checked: " + e.getMessage());
+            }
+        }
         for (String f : READABLE) {
             Path x = jail.resolve(f);
             // Through JailFiles: a link (on the way or in the file's place) is left alone, never followed.
@@ -857,6 +878,12 @@ public final class PhpJails {
         }
         return changed;
     }
+
+    /**
+     * The jail's folders every user passes through, as on any FreeBSD: the ones the panel makes (its umask is 077), each
+     * before what is in it. A folder the panel makes in a jail is here, or made with its rights (PhpJailsTest reads the source).
+     */
+    static final List<String> PASSABLE = List.of("usr/local/etc", "usr/local/etc/pkg", "usr/local/etc/pkg/repos", "usr/local/etc/php");
 
     /** The jail's files every user reads, as on any FreeBSD. */
     static final List<String> READABLE = List.of("etc/resolv.conf", "etc/localtime", "etc/rc.conf", "usr/local/etc/php.ini",
@@ -1052,7 +1079,7 @@ public final class PhpJails {
         for (String v : present()) {
             try {
                 List<String> c = readable(path(v));
-                if (!c.isEmpty()) LOGGER.info("[PhpJails] DONE: readable by the sites' PHP again (rw-r--r--): " + String.join(", ", c));
+                if (!c.isEmpty()) LOGGER.info("[PhpJails] DONE: readable by the sites' PHP again: " + String.join(", ", c));
                 List<String> m = mountPoints(v);
                 if (!m.isEmpty()) LOGGER.info("[PhpJails] DONE: the folders on the way to the mounted folders as the host's again: " + String.join(", ", m));
             } catch (IOException e) {

@@ -41,7 +41,9 @@ import java.util.regex.Pattern;
  *    files the folder's group, so the files created by PHP also stay in group www;
  *  - public_html and errors: owned by the user, group www, u+rwX,g+rX, nothing for others;
  *  - tmp: owned by the user, 700. Uploads, sessions and temporary files of its PHP live there;
- *  - logs: root:esempio_it, nginx's logs, the site reads them but does not change them; php_errors.log and
+ *  - logs: root:esempio_it 751, nginx's logs, the site reads them but does not change them; nginx's workers (www) pass
+ *    through the x bit for others to open them again after each night's rotation (28/12/2026: with 750 they could not,
+ *    and went on writing in the file just taken away; the logs are www:esempio_it 640); php_errors.log and
  *    cron.log there are links into site_logs (jobs written with the old path keep writing);
  *  - site_logs: the user's, 750, its own two logs (640): PHP's errors and the site's cron's output, rotated every
  *    night by newsyslog run as the site's user (SiteLogs), never by root (SITE-JAIL-BOUNDARY.md stage 2);
@@ -414,13 +416,34 @@ public final class SiteUser {
      * site_logs/ with the two links in logs/ (siteLogs). Before the pools are written again with their errors there.
      */
     static void siteLogsAll() {
+        List<String> opened = new ArrayList<>();
         for (String d : VirtualHost.inventory()) {
             if (!VirtualHost.acceptableName(d)) continue;
             Optional<User> u = siteUserOf(d);
             if (u.isEmpty() || !isolationDone(d, u.get())) continue;
             List<String> errors = guard(d);
+            boolean closed = logsClosed(d);
             errors.addAll(siteLogs(u.get().name(), sites.resolve(d)));
+            if (closed && !logsClosed(d)) opened.add(d);
             if (!errors.isEmpty()) LOGGER.warning("[SiteUser] " + d + "'s own logs: " + errors);
+        }
+        if (opened.isEmpty()) return;
+        // nginx's workers may be writing in files taken away on an earlier night: they open the logs again now.
+        String not = NginxReload.reopenLogs();
+        LOGGER.info("[SiteUser] DONE: nginx writes in the logs of " + String.join(", ", opened) + " again after each night's rotation (logs/ "
+                + LOGS_MODE + ")" + (not == null ? "" : "; from its next reload, now " + not));
+    }
+
+    /** The mode of a site's logs/: www's workers pass through it, its files (640) tell nobody else anything. */
+    static final String LOGS_MODE = "751";
+
+    /** True when nginx's workers cannot enter the site's logs/ (as every site's was until 28/12/2026). */
+    private static boolean logsClosed(String domain) {
+        try {
+            return !Files.getPosixFilePermissions(sites.resolve(domain).resolve("logs"), LinkOption.NOFOLLOW_LINKS)
+                    .contains(java.nio.file.attribute.PosixFilePermission.OTHERS_EXECUTE);
+        } catch (IOException e) {
+            return false;
         }
     }
 
@@ -811,6 +834,8 @@ public final class SiteUser {
             files(errors, "entry", List.of(site, SITE_LOGS, logName), name + ":" + name, "640");
         }
         files(errors, "folder", List.of(site, "logs"), null, null);
+        // The folder only, not what is in it: nginx's workers must reach its logs by name (LOGS_MODE).
+        files(errors, "entry", List.of(site, "logs"), "root:" + name, LOGS_MODE);
         for (String logName : SITE_LOG_NAMES) files(errors, "link", List.of(site, "logs", logName), LOG_LINKS.get(logName), null);
         return errors;
     }

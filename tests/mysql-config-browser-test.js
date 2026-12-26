@@ -1,6 +1,6 @@
 // The MySQL settings page in Chromium, in the pages' shape (PAGES-SHAPE.md), with the server simulated: every change goes
 // with the session's token in the X-CSRF-Token header and never in its body, and the server's refusal
-// ({"success": false, "error": text}, with its status) reaches the page as its own text in a red notice: a reload refused,
+// ({"success": false, "error": text}, with its status) reaches the page as its own text in a red notice: a restart refused,
 // a restart that did not come back after my.cnf was saved, a value refused, a process id refused. Until 06/12/2026 the
 // token went in the body, and a restart that failed after a save showed "saved and restarted".
 // Who reaches MySQL from outside (19/12/2026): three choices (this machine, the list, everyone), each confirmed, MySQL's
@@ -117,14 +117,20 @@ async function openTab(page, id) {
     const connections = await page.$eval('#mysqlConnections', e => [e.textContent, e.className]);
     check('the connections as a figure, never as a warning (' + connections.join(' | ') + ')', connections[0] === '3/151' && !/warning|danger/.test(connections[1]));
 
-    console.log('\n== Reload and restart ==');
-    const reloadFailed = 'MySQL failed to reload its configuration.';
-    replies.reload = { status: 500, body: { success: false, error: reloadFailed } };
+    console.log('\n== Restart ==');
+    // MySQL reads my.cnf only at its start: the "Reload" button that was here until 27/12/2026 always ended in an error.
+    check('no button promises to reload MySQL', await page.locator('#btnReloadMysql').count() === 0 && await page.locator('main button').filter({ hasText: /reload/i }).count() === 0);
+    const restartFailed = 'MySQL did not restart.';
+    replies.restart = { status: 500, body: { success: false, error: restartFailed } };
     let n = await notices(page);
-    await page.click('#btnReloadMysql');
+    await page.click('#btnRestartMysql');
+    await page.waitForSelector('#panelAskModal.show');
+    await page.click('#panelAskGo');
     let said = await notice(page, n);
-    check('a reload refused (500): the token in the header, never in the body, and the server\'s text in a red notice ('
-        + (said && said.text) + ')', lastRequest('reload') && said && said.kind === 'danger' && said.role === 'alert' && said.text.includes(reloadFailed));
+    check('a restart refused (500): the token in the header, never in the body, and the server\'s text in a red notice ('
+        + (said && said.text) + ')', lastRequest('restart') && said && said.kind === 'danger' && said.role === 'alert' && said.text.includes(restartFailed));
+    await page.waitForFunction(() => !document.querySelector('#panelAskModal.show') && !document.querySelector('.modal-backdrop'), null, { timeout: 5000 }).catch(() => { });
+    delete replies.restart;
     n = await notices(page);
     await page.click('#btnRestartMysql');
     await page.waitForSelector('#panelAskModal.show');

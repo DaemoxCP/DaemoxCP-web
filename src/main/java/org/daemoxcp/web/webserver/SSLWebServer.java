@@ -393,6 +393,13 @@ public class SSLWebServer {
             sendJsonStatus(exchange, 404, org.daemoxcp.web.i18n.I18n.inLanguage(lang, () -> Responses.jsonError("server.routeNotFound")));
             return;
         }
+        pageNotFound(exchange);
+    }
+
+    /** The not-found page, 404, in the request's language. */
+    static void pageNotFound(HttpExchange exchange) throws IOException {
+        String lang = org.daemoxcp.web.i18n.I18n.languageOf(exchange, null);
+        exchange.getResponseHeaders().set("Cache-Control", "no-store");
         byte[] body = org.daemoxcp.web.i18n.I18n.render(org.daemoxcp.web.content.PanelContent.getNotFoundHtml(), lang)
                 .getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().set("Content-Type", "text/html; charset=UTF-8");

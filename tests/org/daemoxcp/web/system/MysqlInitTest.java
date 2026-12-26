@@ -58,7 +58,10 @@ public class MysqlInitTest {
         check("  the file in a folder of a random name, with umask 077, mysql's only, removed after",
                 block.contains("mktemp -d /var/tmp/mysql-init.XXXXXX") && block.indexOf("umask 077") > 0 && block.indexOf("umask 077") < sql
                         && block.indexOf("chown mysql:mysql \"$MYSQL_INIT_DIR\" \"$MYSQL_INIT_DIR/init.sql\"") > sql
-                        && block.indexOf("rm -rf \"$MYSQL_INIT_DIR\"") > init);
+                        && block.lastIndexOf("rm -rf \"$MYSQL_INIT_DIR\"") > init);
+        int trap = block.indexOf("trap 'rm -rf \"$MYSQL_INIT_DIR\"' EXIT");
+        check("  and removed however the script ends, stopped too: the trap set before the password is written",
+                trap > block.indexOf("mktemp") && trap < sql && block.indexOf("trap 'exit 1' HUP INT TERM") > trap && block.indexOf("trap 'exit 1' HUP INT TERM") < sql);
         check("  a failed initialization stops the script", block.indexOf("exit 1", init) > init);
         int start = script.indexOf("service mysql-server start");
         check("  MySQL starts only after", start > script.indexOf(block) + block.length() - 4);

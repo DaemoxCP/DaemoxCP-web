@@ -191,6 +191,23 @@ async function serve(route) {
     c = await counts();
     check('counts read: as they are (' + c + ')', c[0] === total(3) && c[1] === total(2) && c[2] === total(4));
 
+    // What is not installed yet: named as the terminal menu names it (27/12/2026: until then the paths of two scripts
+    // that are not on a server).
+    const missing = () => page.evaluate(() => [document.getElementById('notInstalledSection').style.display !== 'none',
+        [...document.querySelectorAll('#notInstalledList li')].map(l => l.textContent.trim()).join('|')]);
+    check('MySQL and NGINX there: no list of what is missing', !(await missing())[0]);
+    const installed = statsReply;
+    statsReply = { status: 200, body: { ...installed.body, services: { mysql: false, nginx: false } } };
+    await load();
+    let m = await missing();
+    check('neither there: the two entries of the terminal menu (' + m[1] + ')', m[0] && m[1] === EN['console.menu.mysql'] + '|' + EN['console.menu.nginx']);
+    statsReply = { status: 200, body: { ...installed.body, services: { mysql: false, nginx: true } } };
+    await load();
+    m = await missing();
+    check('only MySQL missing: only its entry', m[0] && m[1] === EN['console.menu.mysql']);
+    statsReply = installed;
+    await load();
+
     // A Kafka connector stopped for some minutes (22/12/2026): said on the Home, with a link to the page that says why.
     const connectorsNotice = () => page.evaluate(() => { const n = document.getElementById('connectorsAlert');
         return [getComputedStyle(n).display !== 'none', n.innerText.replace(/\s+/g, ' ').trim(), n.querySelector('a').getAttribute('href')]; });

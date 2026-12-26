@@ -298,8 +298,10 @@ public final class MysqlCrl {
 
     /** The running server: ssl_crl to the file (DEFAULT when null) and RELOAD TLS; on failure DEFAULT again. */
     static boolean apply(Path crl) {
-        if (!Shell.run(Duration.ofSeconds(15), "service", "mysql-server", "status").success()) return true;   // read at its start
-        try (Connection c = org.daemoxcp.web.db.MysqlLocal.connect("root", org.daemoxcp.web.security.PanelSecrets.mysqlRootPassword(), "mysql", 5000);
+        if (!PackageServices.runsOrStarts("mysql-server")) return true;   // read at its start
+        String root = org.daemoxcp.web.security.PanelSecrets.mysqlRootPassword();
+        org.daemoxcp.web.db.MysqlLocal.ready(root);   // just restarted by the step before: waited for
+        try (Connection c = org.daemoxcp.web.db.MysqlLocal.connect("root", root, "mysql", 5000);
              Statement st = c.createStatement()) {
             try {
                 if (crl == null) st.execute("SET GLOBAL ssl_crl = DEFAULT");

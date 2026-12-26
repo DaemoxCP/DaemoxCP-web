@@ -1,8 +1,8 @@
 /* Editing a virtual host: the PHP presets, the caching, the configuration regenerated. */
 /* The card shows a profile; its button chooses it (rule r9: an action is a button, reached and used from the keyboard). */
 .preset-card { transition: all 0.2s; border: 2px solid transparent; }
-.preset-card.active { border-color: #0d6efd; background-color: rgba(13, 110, 253, 0.1); }
+.preset-card.active { border-color: var(--kind-info); background-color: var(--wash-info); }
 .preset-icon { font-size: 2rem; margin-bottom: 10px; }
-.preset-production .preset-icon { color: #198754; }
-.preset-development .preset-icon { color: #ffc107; }
-.preset-debug .preset-icon { color: #dc3545; }
+.preset-production .preset-icon { color: var(--kind-success); }
+.preset-development .preset-icon { color: var(--kind-warning); }
+.preset-debug .preset-icon { color: var(--kind-danger); }

@@ -36,7 +36,8 @@ import java.util.stream.Stream;
  *    back to its own value (0 if it has none) and "ip_version" to the global one: if pkg -vv
  *    shows other values, the panel's file writes them again unchanged.
  *  - pkg, src/update.c: "pkg update" is strict, if a repository does not update it exits with an error;
- *    libpkg/repo/binary/update.c puts the previous catalog back.
+ *    libpkg/repo/binary/update.c puts the previous catalog back, but only while the address stays the same: with
+ *    another one it has already thrown it away (CatalogAside keeps it).
  *
  * Changing branch here means: writing a panel file, the last one in the folder
  * /usr/local/etc/pkg/repos, which changes only the address of the official repositories; checking
@@ -72,6 +73,8 @@ public final class PkgBranch {
         /** "pkg version -U -vRL=": the packages that differ from the catalog, without downloading anything. */
         String pkgVersions();
         Instant now();
+        /** The catalogs of now, kept while the new ones are downloaded. */
+        CatalogAside catalogs();
     }
 
     public record Result(int exitCode, String output) {}
@@ -345,12 +348,17 @@ public final class PkgBranch {
                         + " " + I18n.tr("server.branch.restored"));
             }
             log.line(I18n.tr("server.branch.log.downloading", Map.of("branch", to)));
+            CatalogAside catalogs = s.catalogs();
+            catalogs.put();
             Result u = s.pkgUpdate(log);
             if (u.exitCode() != 0) {
+                boolean kept = catalogs.back();
                 restore(s, before);
                 String back = effective(s);
-                return error(log, I18n.tr("server.branch.err.download", Map.of("branch", to, "code", u.exitCode(), "seen", back)));
+                return error(log, I18n.tr("server.branch.err.download", Map.of("branch", to, "code", u.exitCode(), "seen", back)) + " "
+                        + I18n.tr(kept ? "server.branch.err.catalogBack" : "server.branch.err.catalogGone"));
             }
+            catalogs.drop();
         } catch (IOException e) {
             try { restore(s, before); } catch (IOException ignored) { /* reported below */ }
             LOGGER.log(java.util.logging.Level.WARNING, "the repositories' folder not written", e);
@@ -394,6 +402,11 @@ public final class PkgBranch {
     private static JSONObject error(LineLog log, String text) {
         log.line(I18n.tr("server.branch.log.error", Map.of("message", text)));
         return new JSONObject().put("success", false).put("error", text);
+    }
+
+    /** At the panel's start (CatalogAside is this package's). */
+    public static void dropCatalogsLeft() {
+        CatalogAside.dropLeft();
     }
 
     // ===== The real system =====
@@ -461,6 +474,7 @@ public final class PkgBranch {
                 return e.exitCode() == 0 ? e.output() : null;
             }
             public Instant now() { return Instant.now(); }
+            public CatalogAside catalogs() { return CatalogAside.real(); }
         };
     }
 

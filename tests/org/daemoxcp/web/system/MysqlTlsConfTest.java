@@ -12,8 +12,10 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.stream.Stream;
@@ -41,7 +43,12 @@ import java.util.stream.Stream;
  *     not applied and the TLS it had stays; nothing to do the second time. Then my.cnf root's alone and MySQL restarted
  *     on it, as a restore did until 05/12/2026: it does not start ("Failed to open required defaults file", the
  *     control); the start's repair makes my.cnf readable and starts it; a real restore and a
- *     restart leave it running.
+ *     restart leave it running;
+ *  6. the installation's TLS lines moved from my.cnf to the panel's own file (27/12/2026): on a server where nobody had
+ *     saved the SSL page the file was not there, and the list of revoked certificates never reached MySQL. In folders of
+ *     this test, each state a power cut can leave included; then on the real MySQL put back as the installation leaves
+ *     it: a revoked certificate opens a connection (the control), after the start's steps MySQL refuses it, the same
+ *     mysqld running.
  *
  * On the VM, as root, from the project's folder (it reads src/ and starts su, openssl and service). Part 5 restarts
  * MySQL four times and leaves it running, serving the panel's certificate, both files readable:
@@ -97,7 +104,9 @@ public class MysqlTlsConfTest {
             repair(work);
             settings();
             sources();
+            moved(work);
             realMysql();
+            realMoved();
         } finally {
             try (Stream<Path> all = Files.walk(work)) {
                 for (Path p : all.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(p);
@@ -235,6 +244,193 @@ public class MysqlTlsConfTest {
         int dir = start.indexOf("MysqlSslDir.ensureAtBoot();"), conf = start.indexOf("MysqlTlsConf.ensureAtBoot();"),
                 crl = start.indexOf("MysqlCrl.ensureAtBoot();");
         check("every start repairs it, after MysqlSslDir and before MysqlCrl", dir > 0 && conf > dir && crl > conf);
+    }
+
+    /** The [mysqld] section and the TLS lines of the installation's my.cnf (MysqlScript), for the folder given. */
+    static String installed(Path ssl, String secure) {
+        String script = new org.daemoxcp.web.scripts.MysqlScript().getScriptContent();
+        int from = script.indexOf("[mysqld]\n"), to = script.indexOf("MYCNF\n", from);
+        return script.substring(from, to).replace("/home/panel/configurations_files/mysql/ssl", ssl.toString())
+                .replace("require_secure_transport = OFF", "require_secure_transport = " + secure);
+    }
+
+    static final List<String> FILES = List.of("ssl-ca", "ssl-cert", "ssl-key", "ssl-crl", "require-secure-transport");
+
+    static void moved(Path work) throws Exception {
+        System.out.println("\n== 6. The installation's TLS lines in the panel's own file ==");
+        Path etc = Files.createDirectory(work.resolve("moved")), cnf = etc.resolve("my.cnf"), dir = etc.resolve("conf.d"), own = dir.resolve("panel-ssl.cnf");
+        Files.setPosixFilePermissions(etc, PosixFilePermissions.fromString("rwxr-xr-x"));
+        Path ssl = work.resolve("ssl");
+        List<String> dirs = MysqlSocket.confDirs, cnfs = MysqlSocket.myCnfs;
+        Path realSsl = MysqlSslDir.dir;
+        MysqlSocket.confDirs = List.of(dir.toString());
+        MysqlSocket.myCnfs = List.of(cnf.toString());
+        MysqlSslDir.dir = ssl;
+        try {
+            for (String secure : List.of("OFF", "ON")) {
+                MysqlTlsConf.write(cnf, installed(ssl, secure));
+                Map<String, String> had = MysqlTlsConf.settings(Files.readString(cnf));
+                check("the control: the installation's my.cnf names the panel's certificates, and no list (" + had.size() + " lines)",
+                        had.size() == 4 && had.get("ssl-cert").equals(ssl + "/server-cert.pem") && !had.containsKey("ssl-crl"));
+                String said = MysqlTlsConf.ownFile();
+                String left = Files.readString(cnf);
+                check("moved, require_secure_transport " + secure + " kept, said (" + said + ")", said != null && said.contains("MySQL not restarted")
+                        && MysqlTlsConf.settings(Files.readString(own)).equals(had));
+                check("  my.cnf without them, everything else as it was, the folder included, its comment says where they are",
+                        MysqlTlsConf.settings(left).isEmpty() && left.contains("!includedir " + dir + "/\n") && left.contains(MysqlTlsConf.MOVED_COMMENT)
+                                && !left.contains(MysqlTlsConf.INSTALLED_COMMENT) && left.contains("bind-address = 127.0.0.1\n")
+                                && left.contains("binlog_expire_logs_seconds = 604800\n") && left.contains("[client]\n"));
+                check("  both read by mysql (" + mode(cnf) + " " + mode(own) + ")", !asMysql(cnf).isEmpty() && !asMysql(own).isEmpty());
+                check("  the next start: nothing to do", MysqlTlsConf.ownFile() == null && Files.readString(cnf).equals(left));
+                Files.delete(own);
+                Files.delete(dir);
+            }
+
+            // What a power cut leaves: the folder included alone; the panel's file written, my.cnf not yet changed.
+            MysqlTlsConf.write(cnf, installed(ssl, "ON"));
+            MysqlSocket.confDirMade(line -> { });
+            check("cut after the folder was included: ended at the next start", MysqlTlsConf.ownFile() != null
+                    && MysqlTlsConf.settings(Files.readString(own)).size() == 4 && MysqlTlsConf.settings(Files.readString(cnf)).isEmpty()
+                    && Files.readString(cnf).split("!includedir", -1).length == 2);
+            MysqlTlsConf.write(cnf, installed(ssl, "ON"));
+            String withList = MysqlCrl.withCrl(Files.readString(own), ssl.resolve("ca-crl.pem"));
+            MysqlTlsConf.write(own, withList);
+            check("cut with the panel's file written already: my.cnf ended, the file kept as it is (its list too)", MysqlTlsConf.ownFile() != null
+                    && Files.readString(own).equals(withList) && MysqlTlsConf.settings(Files.readString(cnf)).isEmpty());
+            Files.delete(own);
+
+            String others = installed(ssl, "ON").replace(ssl.toString(), "/usr/local/etc/someone");
+            MysqlTlsConf.write(cnf, others);
+            check("certificates that are not the panel's: left as they are", MysqlTlsConf.ownFile() == null && Files.readString(cnf).equals(others)
+                    && !Files.exists(own));
+            MysqlTlsConf.write(cnf, "[mysqld]\nport = 3306\n");
+            check("no TLS lines: left as it is", MysqlTlsConf.ownFile() == null && Files.readString(cnf).equals("[mysqld]\nport = 3306\n"));
+            MysqlTlsConf.write(cnf, installed(ssl, "ON"));
+            Files.createDirectories(dir);
+            Files.createSymbolicLink(own, work.resolve("elsewhere.cnf"));
+            String why = null;
+            try { MysqlTlsConf.ownFile(); } catch (java.io.IOException e) { why = e.getMessage(); }
+            check("a link in place of the panel's file: refused, my.cnf keeps its lines (" + why + ")", why != null && why.contains("is a link")
+                    && MysqlTlsConf.settings(Files.readString(cnf)).size() == 4 && !Files.exists(work.resolve("elsewhere.cnf")));
+        } finally {
+            MysqlSocket.confDirs = dirs;
+            MysqlSocket.myCnfs = cnfs;
+            MysqlSslDir.dir = realSsl;
+        }
+        String main = Files.readString(Path.of("src/main/java/org/daemoxcp/web/Main.java"));
+        int run = main.indexOf("install_mysql.sh"), after = main.indexOf("MysqlTlsConf.afterInstallation(() -> {");
+        check("done right after the installation from the menu too", run > 0 && after > run && after < main.indexOf("waitForEnter();", run));
+        check("  with the socket's move given to it, so that the list comes after", main.indexOf("SitePhp.mysqlToJails(", after) > after
+                && main.indexOf("SitePhp.mysqlToJails(", after) < main.indexOf("});", after));
+        check("  the start's repair does it before it looks for the panel's file", order(Files.readString(
+                Path.of("src/main/java/org/daemoxcp/web/system/MysqlTlsConf.java")), "public static void ensureAtBoot()", "ownFile()", "MysqlCrl.conf()"));
+    }
+
+    static boolean order(String text, String... parts) {
+        int at = 0;
+        for (String p : parts) if ((at = text.indexOf(p, at)) < 0) return false;
+        return true;
+    }
+
+    /**
+     * The real MySQL as an installation leaves it (its TLS lines in my.cnf, no file of the panel's), a client certificate
+     * revoked: it opens a connection. The start's steps: refused, without a restart. Everything put back.
+     */
+    static void realMoved() throws Exception {
+        String secrets = secrets();
+        Path conf = MysqlCrl.conf(), cnf = MysqlSocket.myCnf();
+        if (secrets == null || secrets.isEmpty() || conf == null || cnf == null) return;
+        System.out.println("\n== 6b. The same on the real MySQL ==");
+        String confWas = Files.readString(conf), cnfWas = Files.readString(cnf);
+        Map<String, String> want = MysqlTlsConf.settings(confWas);
+        Path ssl = MysqlSslDir.path(), w = Files.createTempDirectory(Path.of("/var/tmp"), "revoked.");
+        String user = "tlsconf_t";
+        Properties p = new Properties();
+        try (InputStream in = Files.newInputStream(Path.of(secrets))) { p.load(in); }
+        String pw = p.getProperty(org.daemoxcp.web.security.PanelSecrets.MYSQL_ROOT_PASSWORD, "");
+        try {
+            Shell.Result made = Shell.run(Duration.ofSeconds(60), "/bin/sh", "-c", "umask 077; cd \"$1\" && openssl req -newkey rsa:2048 -nodes -keyout k.pem"
+                    + " -out r.pem -subj /CN=" + user + " && openssl x509 -req -in r.pem -days 30 -CA \"$2\"/ca-cert.pem -CAkey \"$2\"/ca-key.pem"
+                    + " -set_serial " + MysqlCerts.newSerial() + " -out c.pem && printf '[client]\\nuser=" + user + "\\npassword=Tls-Conf-1\\n' > my.cnf",
+                    "sh", w.toString(), ssl.toString());
+            try (Connection c = org.daemoxcp.web.db.MysqlLocal.root(pw, "mysql"); Statement st = c.createStatement()) {
+                st.execute("CREATE USER '" + user + "'@'127.0.0.1' IDENTIFIED BY 'Tls-Conf-1' REQUIRE X509");
+                // As the installation leaves it.
+                MysqlTlsConf.write(cnf, cnfWas.stripTrailing() + "\n\n[mysqld]\n" + MysqlTlsConf.INSTALLED_COMMENT + "\nssl-ca=" + want.get("ssl-ca") + "\nssl-cert="
+                        + want.get("ssl-cert") + "\nssl-key=" + want.get("ssl-key") + "\nrequire_secure_transport = " + want.get("require-secure-transport") + "\n");
+                Files.delete(conf);
+                st.execute("SET GLOBAL ssl_crl = DEFAULT");
+                st.execute("ALTER INSTANCE RELOAD TLS");
+            }
+            check("a client certificate of the panel's CA, and MySQL as the installation leaves it", made.success() && opens(w));
+            MysqlCrl.revoke(Files.readString(w.resolve("c.pem")));
+            String now = MysqlCrl.applyNow();
+            check("  the control: revoked, and it still opens a connection (" + now + ")", now != null && opens(w));
+            String pid = mysqldPid();
+            MysqlTlsConf.ensureAtBoot();
+            MysqlCrl.ensureAtBoot();
+            check("the start's steps: the panel's file there again, with the list; my.cnf without the lines", MysqlCrl.conf() != null
+                    && MysqlTlsConf.settings(Files.readString(MysqlCrl.conf())).keySet().containsAll(FILES)
+                    && MysqlTlsConf.settings(Files.readString(cnf)).isEmpty());
+            check("  the revoked certificate refused, the same mysqld (" + pid + " -> " + mysqldPid() + ")", !opens(w) && !pid.isEmpty()
+                    && pid.equals(mysqldPid()));
+            try (Connection c = org.daemoxcp.web.db.MysqlLocal.root(pw, "mysql")) {
+                check("  MySQL answers and serves TLS with the list (" + one(c, "SELECT @@GLOBAL.ssl_crl") + ")",
+                        String.valueOf(one(c, "SELECT @@GLOBAL.ssl_crl")).endsWith("ca-crl.pem") && served().contains("Fingerprint"));
+            }
+            check("  nothing to do at the next start", MysqlTlsConf.ownFile() == null && MysqlCrl.sync() == null);
+            reinstalled(cnf, conf, want, w, pw);
+        } finally {
+            MysqlTlsConf.write(conf, confWas);
+            MysqlTlsConf.write(cnf, cnfWas);
+            try (Connection c = org.daemoxcp.web.db.MysqlLocal.root(pw, "mysql"); Statement st = c.createStatement()) {
+                st.execute("DROP USER IF EXISTS '" + user + "'@'127.0.0.1'");
+            }
+            MysqlTlsConf.ensureAtBoot();
+            MysqlCrl.ensureAtBoot();
+            try (Stream<Path> all = Files.walk(w)) {
+                for (Path f : all.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(f);
+            }
+        }
+    }
+
+    /**
+     * MySQL installed again from the terminal menu, as its script leaves it: my.cnf with the TLS lines and without the
+     * panel's folder, the panel's file for the socket there from before, so MySQL is on its own socket and the panel
+     * looks for it on the other until the step that moves it.
+     */
+    static void reinstalled(Path cnf, Path conf, Map<String, String> want, Path w, String pw) throws Exception {
+        if (!MysqlSocket.moved()) { System.out.println("  (the socket not moved here: the steps after a reinstallation not tried)"); return; }
+        String text = Files.readString(cnf).lines().filter(l -> !l.startsWith("!includedir")).collect(java.util.stream.Collectors.joining("\n"));
+        MysqlTlsConf.write(cnf, text.stripTrailing() + "\n\n[mysqld]\n" + MysqlTlsConf.INSTALLED_COMMENT + "\nssl-ca=" + want.get("ssl-ca") + "\nssl-cert="
+                + want.get("ssl-cert") + "\nssl-key=" + want.get("ssl-key") + "\nrequire_secure_transport = " + want.get("require-secure-transport") + "\n");
+        Files.delete(conf);
+        Shell.run(Duration.ofMinutes(3), "service", "mysql-server", "restart");
+        MysqlSocket.waitFor(Path.of("/tmp/mysql.sock"));
+        check("MySQL installed again: on its own socket, not on the one the panel's file names, and the revoked certificate opens",
+                MysqlSocket.isSocket(Path.of("/tmp/mysql.sock")) && !MysqlSocket.isSocket(Path.of(MysqlSocket.socket())) && opens(w));
+        List<String> said = new ArrayList<>();
+        Runnable after = MysqlSocket.afterMove;
+        try {
+            MysqlSocket.afterMove = null;   // PHP's pools are not this test's
+            MysqlTlsConf.afterInstallation(() -> said.add(String.valueOf(MysqlSocket.ensure(line -> { }))));
+        } finally {
+            MysqlSocket.afterMove = after;
+        }
+        try (Connection c = org.daemoxcp.web.db.MysqlLocal.root(pw, "mysql")) {
+            check("  the steps after it: MySQL on the panel's socket (" + (said.equals(List.of("null")) ? "moved" : said) + "), with the list (" + one(c, "SELECT @@GLOBAL.ssl_crl") + ")",
+                    said.equals(List.of("null")) && String.valueOf(one(c, "SELECT @@GLOBAL.ssl_crl")).endsWith("ca-crl.pem"));
+        }
+        check("  the revoked certificate refused, nothing left for the next start", !opens(w) && MysqlTlsConf.ownFile() == null && MysqlCrl.sync() == null);
+        // MySQL restarted and spoken to at once: waited for, the list given again
+        Shell.run(Duration.ofMinutes(3), "service", "mysql-server", "restart");
+        check("  MySQL just restarted: the list given to it all the same", MysqlCrl.apply(MysqlCrl.crlFile()));
+    }
+
+    /** A connection to MySQL on 127.0.0.1 with the certificate in the folder given. */
+    static boolean opens(Path w) {
+        return Shell.run(Duration.ofSeconds(20), "/usr/local/bin/mysql", "--defaults-extra-file=" + w.resolve("my.cnf"), "-h", "127.0.0.1", "--protocol=TCP",
+                "--ssl-mode=REQUIRED", "--ssl-cert=" + w.resolve("c.pem"), "--ssl-key=" + w.resolve("k.pem"), "-N", "-e", "SELECT 1").outputTrim().endsWith("1");
     }
 
     /** The certificate MySQL serves on 3306, by its SHA-256 (openssl's STARTTLS for MySQL). */

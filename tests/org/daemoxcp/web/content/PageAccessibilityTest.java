@@ -1,5 +1,6 @@
 package org.daemoxcp.web.content;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -44,6 +45,21 @@ public class PageAccessibilityTest {
         return n;
     }
 
+    /**
+     * A source as it is read here. A page: with the field and the card of a new password in it (Pages.newPassword), whose
+     * id and label are the page's; in Pages.java that field, which has no page around it, is left out.
+     */
+    static String source(Path f) throws IOException {
+        String text = Files.readString(f);
+        if (f.toString().endsWith(".html"))
+            return Pattern.compile("\\{\\{NEW_PASSWORD:([A-Za-z]+)\\}\\}").matcher(text.replace("{{NEW_PASSWORD_SAVED}}", Pages.newPasswordSaved()))
+                    .replaceAll(m -> Matcher.quoteReplacement(Pages.newPassword(m.group(1))));
+        if (!f.endsWith("content/Pages.java")) return text;
+        int from = text.indexOf("static String newPassword("), to = text.indexOf("\n    }\n", from);
+        if (from < 0 || to < 0) throw new IllegalStateException("Pages.newPassword is no more where it was");
+        return text.substring(0, from) + text.substring(from, to).replaceAll("[^\n]", "") + text.substring(to);
+    }
+
     /** A line that is a comment: "<table>" or "<th>" there is not one. */
     static boolean comment(String text, int at) {
         String start = text.substring(text.lastIndexOf('\n', at) + 1, at).trim();
@@ -79,7 +95,7 @@ public class PageAccessibilityTest {
         List<String> unnamed = new ArrayList<>();
         Pattern button = Pattern.compile("<button\\b([^>]*)>(.*?)</button>", Pattern.DOTALL);
         for (Path f : all) {
-            String text = Files.readString(f);
+            String text = source(f);
             Matcher m = button.matcher(text);
             while (m.find()) {
                 String rest = m.group(2).replaceAll("<i [^>]*></i>", "").replaceAll("\\\\\"", "\"")
@@ -96,7 +112,7 @@ public class PageAccessibilityTest {
         Set<String> labelled = new HashSet<>();
         Pattern labelFor = Pattern.compile("<label[^>]*\\bfor=\\\\?\"([^\"\\\\]+)\\\\?\"|htmlFor\\s*=\\s*'([^']+)'");
         for (Path f : all) {
-            Matcher m = labelFor.matcher(Files.readString(f));
+            Matcher m = labelFor.matcher(source(f));
             while (m.find()) labelled.add(m.group(1) != null ? m.group(1) : m.group(2));
         }
         Pattern field = Pattern.compile("<(input|select|textarea)\\b([^>]*)>");
@@ -105,7 +121,7 @@ public class PageAccessibilityTest {
         int fields = 0;
         List<String> bareFields = new ArrayList<>();
         for (Path f : all) {
-            String text = Files.readString(f);
+            String text = source(f);
             Matcher m = field.matcher(text);
             while (m.find()) {
                 if (comment(text, m.start())) continue;
@@ -133,7 +149,7 @@ public class PageAccessibilityTest {
         // A field a script makes (cEl('input'), createElement('select')...) gets a label for it or its own name.
         Pattern madeField = Pattern.compile("createElement\\(['\"](input|select|textarea)['\"]\\)|\\w+El\\(['\"](input|select|textarea)['\"]");
         for (Path f : pages) {
-            String text = Files.readString(f);
+            String text = source(f);
             Matcher m = madeField.matcher(text);
             while (m.find()) {
                 fields++;
@@ -148,7 +164,7 @@ public class PageAccessibilityTest {
         List<String> lostLabels = new ArrayList<>();
         Set<String> ids = new HashSet<>();
         for (Path f : all) {
-            Matcher i = Pattern.compile("\\bid=\\\\?\"([^\"\\\\]+)|\\.id\\s*=\\s*'([^']+)'").matcher(Files.readString(f));
+            Matcher i = Pattern.compile("\\bid=\\\\?\"([^\"\\\\]+)|\\.id\\s*=\\s*'([^']+)'").matcher(source(f));
             while (i.find()) ids.add(i.group(1) != null ? i.group(1) : i.group(2));
         }
         for (String target : labelled)
@@ -161,7 +177,7 @@ public class PageAccessibilityTest {
         Pattern th = Pattern.compile("<th\\b([^>]*)>");
         Pattern madeTh = Pattern.compile("createElement\\(['\"]th['\"]\\)|\\w+El\\(['\"]th['\"]");
         for (Path f : all) {
-            String text = Files.readString(f);
+            String text = source(f);
             Matcher m = th.matcher(text);
             while (m.find()) {
                 if (comment(text, m.start())) continue;
@@ -185,7 +201,7 @@ public class PageAccessibilityTest {
         Pattern table = Pattern.compile("<table\\b([^>]*)>");
         Pattern madeTable = Pattern.compile("createElement\\(['\"]table['\"]\\)|\\w+El\\(['\"]table['\"]");
         for (Path f : all) {
-            String text = Files.readString(f);
+            String text = source(f);
             Matcher m = table.matcher(text);
             while (m.find()) {
                 String tag = m.group(1).replace("\\\"", "\"");
@@ -216,7 +232,7 @@ public class PageAccessibilityTest {
         List<String> boldCells = new ArrayList<>();
         int rowHeaders = 0;
         for (Path f : all) {
-            String text = Files.readString(f);
+            String text = source(f);
             Matcher m = boldFirst.matcher(text);
             while (m.find()) boldCells.add(f.getFileName() + ":" + line(text, m.start()));
             rowHeaders += text.split("<th scope=\\\\?\"row\\\\?\"", -1).length - 1;
@@ -230,7 +246,7 @@ public class PageAccessibilityTest {
         Pattern hashLink = Pattern.compile("href=\\\\?\"#\\\\?\"|<a\\b[^>]*\\bdata-action=");
         List<String> hashLinks = new ArrayList<>();
         for (Path f : all) {
-            String text = Files.readString(f);
+            String text = source(f);
             Matcher m = hashLink.matcher(text);
             while (m.find()) if (!comment(text, m.start())) hashLinks.add(f.getFileName() + ":" + line(text, m.start()));
         }
@@ -243,13 +259,13 @@ public class PageAccessibilityTest {
         Pattern idOf = Pattern.compile("\\bid=\\\\?\"([\\w-]+)");
         StringBuilder described = new StringBuilder();
         for (Path f : all) {
-            Matcher d = Pattern.compile("aria-describedby=\\\\?\"([^\"\\\\]+)|'aria-describedby',\\s*'([^']+)'").matcher(Files.readString(f));
+            Matcher d = Pattern.compile("aria-describedby=\\\\?\"([^\"\\\\]+)|'aria-describedby',\\s*'([^']+)'").matcher(source(f));
             while (d.find()) described.append(' ').append(d.group(1) != null ? d.group(1) : d.group(2)).append(' ');
         }
         int helps = 0;
         List<String> untied = new ArrayList<>();
         for (Path f : all) {
-            String text = Files.readString(f);
+            String text = source(f);
             Matcher m = help.matcher(text);
             while (m.find()) {
                 helps++;

@@ -70,6 +70,8 @@ public class LoginE2EServer {
         try (Statement st = Main.dbManager.get_connection().createStatement()) {
             st.executeUpdate("UPDATE config SET panel_ip = 'panel.localhost', panel_port = '" + port + "'");
         }
+        // A server with what the pages of this test are for: the page of a service that is not installed is not there.
+        for (String service : List.of("nginx", "php", "mysql")) Main.dbManager.setServiceInstalled(service, true);
         Main.dbManager.insertMysqlUser("u_shop", "Shop-Pw-9", "db_shop", "Shop");
         Main.sessionsManager = new WebSessions();
         DeleteDatabase.mysql = new MemoryMysql();

@@ -2,6 +2,8 @@
 
 **English** · [Italiano](README.it.md)
 
+Written: 26 November 2026 · Last changed: 27 December 2026
+
 How to replace the panel running on a server with a newer release, and how to go back. One program does it all,
 `daemoxcp-web-update.sh` (in the repository: `src/main/resources/upgrade/`; on the release page, next to the jar):
 
@@ -9,7 +11,7 @@ How to replace the panel running on a server with a newer release, and how to go
   to the panel from before;
 - `rollback` puts the panel from before back (its data and its jar), with the sites up;
 - `rollback --full` puts the whole system back as it was before the update, without losing what the sites wrote in
-  the meantime;
+  their files and in MySQL in the meantime (Kafka's topics go back to that moment);
 - `status` says where the last update is, or how it ended;
 - `check` says whether a release is newer than the running panel, and whether its signature is valid.
 
@@ -328,6 +330,9 @@ It does not reboot by itself, so that you choose the moment. What it does:
   changed in that case.
 - **It activates the boot environment** created by the update, for the next start: packages, configurations, users,
   crontabs and the panel's log go back to that moment.
+- **Kafka goes back too.** Its data (`/var/db/kafka`) is in the boot environment and is not copied: the topics, the
+  offsets and the connectors go back to the moment of the update, and what was written into the topics since is lost. A
+  connector then reads again from MySQL what came after, as long as MySQL still keeps those binary logs.
 - **It puts the panel's data and its jar back** from their copies. The data from after the update stays in the update
   folder.
 - **The sites' files are not touched.** They are outside the boot environment. Back to FreeBSD Web Panel, only the

@@ -197,6 +197,11 @@ version" card (on `/api/vhost_users`: `GET ?action=php&site=`, `php_version`, `p
     another server would work), and PHP from the command line ran without `php.ini` and the panel's settings. They are
     now rw-r--r-- when written, and every start makes them so in a jail made before (`PhpJails.readable`). The tests run
     in a JVM with umask 077, the panel's, or a file left to the umask would pass there.
+    *The folders too, since 28/12/2026.* On a server with repositories of its own (`/usr/local/etc/pkg/repos`) the panel
+    copies them into the jail before any package, and made `usr/local/etc` with its umask: rwx------, so no site's user
+    could reach `php.ini`, nor the files that load PHP's extensions: a site's command line PHP had none of them, and the
+    page said they were off. Each folder the panel makes in a jail is now opened (`PhpJails.PASSABLE`), in the jails made
+    before too, at the start; a test reads the source for a folder made and not in that list.
   - *The jail's `php.ini` was PHP's production template*, so a site moved into it lost the panel's and the owner's
     settings (memory 128M instead of 256M, uploads 2 MB instead of 64 MB, no time zone, OPcache and sessions as PHP's
     defaults). It is now a copy of the host's when the jail is made; measured, a site in the jail has 256M, 64M,
@@ -334,6 +339,8 @@ server's allow file (`CronAllow`), and the move of a site (`SitePhp.place`):
   scans would also walk the sites' folders mounted in the jail and mail a root with no mail server, nor `adjkerntz`,
   which a jail cannot use; and a `/var/cron/allow` of its own with root and the users of its sites. The server's allow
   file no longer lists the users whose cron is in a jail (least privilege: they have nothing to run there).
+  Since 28/12/2026 the jail's PHP-FPM log is rotated too, by the jail's own newsyslog, in a file of the panel's
+  (`etc/newsyslog.conf.d/daemoxcp-php-fpm.conf`: every night, fourteen kept).
 - **At every start**, once the jails are up (PhpJails' start thread): each running jail's cron brought to that, and
   every site's crontab put where its PHP runs (the sites moved before this stage, a move whose crontab did not
   follow). Silent when nothing is to do.

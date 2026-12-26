@@ -26,6 +26,14 @@ public class PhpJailsTest {
 
     static int failed = 0;
 
+    static String rights(Path p) {
+        try {
+            return java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(p));
+        } catch (java.io.IOException e) {
+            return e.toString();
+        }
+    }
+
     static void check(String what, boolean ok) {
         System.out.println((ok ? "  OK     " : "  FAILED ") + what);
         if (!ok) failed++;
@@ -401,10 +409,12 @@ public class PhpJailsTest {
             r = PhpJails.make("8.5", log::add);
             check("  known from the last check for patches: said before anything is made or downloaded", PhpJails.PATCHES_FIRST.equals(r)
                     && !askedStart("/sbin/zfs create") && !askedStart("/usr/bin/fetch"));
+            check("  and the menu and the check of the installation know it", PhpJails.serverBehind());
             check("  not with the same patches, older ones or a new release only downloaded", !PhpJails.newerThanHost("15.1-RELEASE-p8", "15.1-RELEASE-p8")
                     && !PhpJails.newerThanHost("15.1-RELEASE-p8", "15.1-RELEASE") && !PhpJails.newerThanHost("15.1-RELEASE-p8", "15.2-RELEASE-p9")
                     && !PhpJails.newerThanHost("15.1-RELEASE-p8", "") && PhpJails.newerThanHost("15.1-RELEASE", "15.1-RELEASE-p1"));
             Files.delete(OsPatchSteps.workDir.resolve("tag"));
+            check("  no look for patches yet: nothing to say", !PhpJails.serverBehind());
             reset();
             hostVersion = "15.1-STABLE";
             r = PhpJails.make("8.5", log::add);
@@ -617,6 +627,32 @@ public class PhpJailsTest {
             check("its files the sites read made rw-r--r--, a link left alone: " + fixed, fixed.size() == 2
                     && java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(old.resolve("resolv.conf"))).equals("rw-r--r--"));
             check("  the second time: nothing", PhpJails.readable(root.resolve("old-jail")).isEmpty());
+            // 28/12/2026: on a server with repositories of its own the panel makes these before any package, under its 077.
+            Path etc = root.resolve("old-jail/usr/local/etc");
+            for (String f : List.of("pkg/repos", "php", "ssl")) Files.createDirectories(etc.resolve(f));
+            for (String f : List.of("", "pkg", "pkg/repos", "php", "ssl"))
+                Files.setPosixFilePermissions(etc.resolve(f), java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+            Files.writeString(etc.resolve("php.ini"), "x\n");
+            Files.setPosixFilePermissions(etc.resolve("php.ini"), java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+            fixed = PhpJails.readable(root.resolve("old-jail"));
+            check("the folders on the way to php.ini opened too (rwxr-xr-x), the others as they are: " + fixed, fixed.size() == 5
+                    && List.of("", "pkg", "pkg/repos", "php").stream().allMatch(f -> rights(etc.resolve(f)).equals("rwxr-xr-x"))
+                    && rights(etc.resolve("ssl")).equals("rwx------") && rights(etc.resolve("php.ini")).equals("rw-r--r--"));
+            check("  the second time: nothing", PhpJails.readable(root.resolve("old-jail")).isEmpty());
+            Files.move(etc.resolve("php"), root.resolve("elsewhere"));
+            Files.setPosixFilePermissions(root.resolve("elsewhere"), java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+            Files.createSymbolicLink(etc.resolve("php"), root.resolve("elsewhere"));
+            check("  a link in a folder's place: left alone, what it names too", PhpJails.readable(root.resolve("old-jail")).isEmpty()
+                    && rights(root.resolve("elsewhere")).equals("rwx------"));
+            // Every folder the panel makes in a jail by a name written in the source is one it opens.
+            var made = new java.util.TreeSet<String>();
+            for (String c : List.of("PhpJails", "SitePhp", "JailCron", "JailUpdates")) {
+                var m = java.util.regex.Pattern.compile("createDirectories\\((?:p|jail|root|PhpJails\\.path\\([^)]*\\))\\.resolve\\(\"([^\"]+)\"")
+                        .matcher(Files.readString(Path.of("src/main/java/org/daemoxcp/web/system/" + c + ".java")));
+                while (m.find()) made.add(m.group(1));
+            }
+            check("each folder the panel makes in a jail is one it opens to the sites' users: " + made,
+                    made.contains("usr/local/etc/pkg/repos") && PhpJails.PASSABLE.containsAll(made));
 
             System.out.println("\n== 9. At start ==");
             reset();

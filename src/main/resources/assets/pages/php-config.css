@@ -1,15 +1,14 @@
 .CodeMirror { height: 450px; border: 1px solid var(--border-color); border-radius: 5px; font-size: 13px; }
 .param-card { transition: all 0.2s; }
 .param-card:hover { box-shadow: 0 4px 8px rgba(0,0,0,0.1); }
-.severity-critical { background-color: #dc3545 !important; }
+.severity-critical { background-color: #b3151e !important; }
 .severity-high { background-color: #fd7e14 !important; color: #000 !important; }
 .severity-medium { background-color: #ffc107 !important; color: #212529 !important; }
 .severity-warning { background-color: #0b7285 !important; }
-.severity-low { background-color: #6c757d !important; }
+.severity-low { background-color: #465370 !important; }
 .severity-info { background-color: #0dcaf0 !important; color: #212529 !important; }
-.log-viewer { background: #1e1e1e; color: #d4d4d4; font-family: 'Consolas', 'Monaco', monospace; font-size: 12px; padding: 15px; border-radius: 5px; height: 400px; overflow-y: auto; white-space: pre-wrap; word-break: break-all; }
-.log-line { padding: 2px 0; border-bottom: 1px solid #333; }
-.log-line:hover { background: #2d2d2d; }
+.log-viewer { font-size: 12px; padding: 15px; height: 400px; overflow-y: auto; white-space: pre-wrap; word-break: break-all; }
+.log-line { padding: 2px 0; }
 .backup-item { display: flex; justify-content: space-between; align-items: center; padding: 10px 15px; border: 1px solid var(--border-color); border-radius: 5px; margin-bottom: 10px; }
 .backup-item:hover { background: var(--table-stripe); }
 .editor-toolbar { background: var(--table-stripe); padding: 10px; border-radius: 5px 5px 0 0; border: 1px solid var(--border-color); border-bottom: none; }

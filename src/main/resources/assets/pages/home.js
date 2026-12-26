@@ -32,7 +32,7 @@ function checkStatus() {
 // The connectors stopped for some minutes: how many, with a link to the page that says why. A count that did not come
 // leaves the notice as it is.
 function showConnectorsAlert(n) {
-    if (typeof n !== 'number') return;
+    if (typeof n !== 'number' || !panelHas('kafka')) return;
     if (n > 0) document.getElementById('connectorsAlertTitle').textContent = tn('home.connectors.title', n);
     document.getElementById('connectorsAlert').classList.toggle('start-hidden', n === 0);
 }
@@ -57,12 +57,12 @@ async function loadStats() {
     } else {
         document.getElementById('dbCount').textContent = t('home.notInstalled');
         document.getElementById('userCount').textContent = t('home.notInstalled');
-        notInstalled.push('<li><code>./install_scripts/install_mysql.sh</code> - MySQL</li>');
+        notInstalled.push('<li>' + escHtml(t('console.menu.mysql')) + '</li>');
     }
 
     // NGINX check
     if (!services.nginx) {
-        notInstalled.push('<li><code>./install_scripts/install_nginx_php.sh</code> - NGINX + PHP</li>');
+        notInstalled.push('<li>' + escHtml(t('console.menu.nginx')) + '</li>');
         document.getElementById('vhostCount').textContent = t('home.notInstalled');
     } else {
         document.getElementById('vhostCount').textContent = t('home.total', { n: shownCount(data.vhosts) });

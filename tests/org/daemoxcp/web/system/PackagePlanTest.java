@@ -5,6 +5,8 @@ import org.json.JSONObject;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -314,9 +316,17 @@ public class PackagePlanTest {
         if (db == null) { check("FAKE_DB set (run tests/pkg-simulation-test.sh)", false); return; }
         Path locked = Path.of(db, "locked");
         Set<String> lockedPackages = Set.of("kafka", "openjdk21", "nginx");
-        int copiesBefore = copiesLeft();
+        // What interrupted simulations left: one of a panel of before (mktemp's letters), one of this one; and one in use.
+        Path oldOne = Files.createDirectory(Path.of("/var/tmp/daemoxcp-simulation.aB3dE6")), ofOurs = Files.createDirectory(Path.of("/var/tmp/daemoxcp-simulation.1234567890123"));
+        Path inUse = Files.createDirectory(Path.of("/var/tmp/daemoxcp-simulation.9876543210987"));
+        for (Path left : List.of(oldOne, ofOurs, inUse)) Files.writeString(left.resolve("local.sqlite"), "a copy");
+        for (Path left : List.of(oldOne, ofOurs)) Files.setLastModifiedTime(left, FileTime.from(Instant.now().minus(PackagePlan.COPY_AGE).minusSeconds(60)));
+        Files.setLastModifiedTime(inUse, FileTime.from(Instant.now().minus(PackagePlan.COPY_AGE).plusSeconds(600)));
+        int copiesBefore = copiesLeft() - 2;
 
         JSONObject p = PackagePlan.planFor(List.of("kafka"), lockedPackages, x -> null);
+        check("simulation: the copies interrupted ones left are gone, one that may be in use stays",
+                !Files.exists(oldOne) && !Files.exists(ofOurs) && Files.exists(inUse.resolve("local.sqlite")));
         check("simulation: succeeded and measured", p.optBoolean("success") && p.optBoolean("measured"));
         check("simulation: pkg named openjdk21 and it was added",
             p.getJSONArray("unlockedPackages").toList().equals(List.of("kafka", "openjdk21")));
@@ -346,6 +356,8 @@ public class PackagePlanTest {
 
         JSONObject s = PackagePlan.simulate(List.of("ka fka"), List.of("kafka"));
         check("simulation: a name with a space does not reach the shell", !s.optBoolean("success"));
+        Files.delete(inUse.resolve("local.sqlite"));
+        Files.delete(inUse);
     }
 
     private static int copiesLeft() throws Exception {

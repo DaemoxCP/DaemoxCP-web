@@ -143,8 +143,7 @@ public final class Fail2ban {
             String pkg = out("pkg query %n-%v " + ORIGIN + " 2>/dev/null", 30);
             boolean installed = !pkg.isEmpty();
             String enabled = out("sysrc -n fail2ban_enable 2>/dev/null", 20);
-            boolean on = "YES".equalsIgnoreCase(enabled) || "TRUE".equalsIgnoreCase(enabled)
-                    || "ON".equalsIgnoreCase(enabled) || "1".equals(enabled);
+            boolean on = org.daemoxcp.web.util.RcValue.on(enabled);
             boolean running = ok("service fail2ban status", 20);
 
             boolean hasFilter = Files.isRegularFile(filter);

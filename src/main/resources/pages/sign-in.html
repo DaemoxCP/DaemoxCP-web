@@ -13,6 +13,7 @@
     <link href="{{ASSET:pages/sign-in.css}}" rel="stylesheet">
     <link href="{{ASSET:readable.css}}" rel="stylesheet">
     <link href="{{ASSET:frame.css}}" rel="stylesheet">
+    <link href="{{ASSET:look.css}}" rel="stylesheet">
     <link href="{{ASSET:touch-and-motion.css}}" rel="stylesheet">
     <script src="{{ASSET:panel.js}}"></script>
 </head>
@@ -67,7 +68,7 @@
                         <input type="text" class="form-control text-center code-input" id="emailCode" maxlength="6"
                                inputmode="numeric" autocomplete="one-time-code" placeholder="000000">
                         <div class="d-grid mt-3">
-                            <button type="submit" class="btn btn-panel btn-lg text-white" id="btnVerifyCode"><i class="fas fa-check me-2" aria-hidden="true"></i>{{t:login.verify}}</button>
+                            <button type="submit" class="btn btn-panel btn-lg" id="btnVerifyCode"><i class="fas fa-check me-2" aria-hidden="true"></i>{{t:login.verify}}</button>
                         </div>
                     </form>
                     <div class="login-links"><button type="button" class="login-link" data-back><i class="fas fa-arrow-left me-1" aria-hidden="true"></i>{{t:login.back}}</button><button type="button" class="login-link" id="linkResend"><i class="fas fa-rotate-right me-1" aria-hidden="true"></i>{{t:login.code.resend}}</button></div>
@@ -81,7 +82,7 @@
                         <input type="text" class="form-control text-center code-input" id="consoleCode" maxlength="14"
                                inputmode="numeric" autocomplete="one-time-code" placeholder="0000 0000 0000">
                         <div class="d-grid mt-3">
-                            <button type="submit" class="btn btn-panel btn-lg text-white" id="btnConsole"><i class="fas fa-right-to-bracket me-2" aria-hidden="true"></i>{{t:login.submit}}</button>
+                            <button type="submit" class="btn btn-panel btn-lg" id="btnConsole"><i class="fas fa-right-to-bracket me-2" aria-hidden="true"></i>{{t:login.submit}}</button>
                         </div>
                     </form>
                     <div class="login-links"><button type="button" class="login-link" data-back><i class="fas fa-arrow-left me-1" aria-hidden="true"></i>{{t:login.back}}</button></div>

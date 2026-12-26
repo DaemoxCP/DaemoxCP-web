@@ -196,6 +196,7 @@ final class SystemPackages {
         // my.cnf's options MySQL 8.4 no longer knows (read from the file, no command): the Updates page says them in
         // its MySQL row, with the fix, since the package check that showed them is a step of "Update everything" now.
         r.put("mycnfIssues", SystemApi.mycnfRemovedIn84());
+        r.put("mysql84Copies", Mysql84Backups.count(Mysql84Backups.MYSQL84_BACKUP_ROOT));
         return r.put("success", true).put("packages", rows).put("others", others)
                 .put("summary", new JSONObject().put("updates", catalogRead ? upgradableCount + others.length() : JSONObject.NULL)
                         .put("vulnerable", vulnRead ? vulnerableCount : JSONObject.NULL).put("fixable", vulnRead ? fixableCount : JSONObject.NULL)

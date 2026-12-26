@@ -127,6 +127,8 @@ const API = {
         : phpPreflight,
     update_everything: () => { turn = { success: true, running: true, who: 'Update everything (admin)', jobId: 'j-all' }; return { success: true, jobId: 'j-all' }; },
     update_job_status: b => job(b.jobId),
+    mysql84_backups: () => ({ success: true, root: '/var/backups/mysql84', backups: [
+        { id: '20261101-101500', sizeMb: 812, usable: true, pkgFiles: 9 }, { id: '20261101-093000', sizeMb: 4, usable: false, pkgFiles: 0 }] }),
     versions: () => ({ success: true }),
     branch_status: () => ({ success: true, branch: 'quarterly' }),
     panel_release: () => ({ success: true, current: '1.0.0', enabled: false }),
@@ -230,10 +232,14 @@ let slowReads = null;
 
     console.log('\n== "Update everything": the checks, ONE confirmation, cancelled, then confirmed ==');
     answerNo = true;
+    const turnsAsked = sent('package_turn').length;
     await page.click('#ucList button[data-action="ucEverything"]');
     await askedNow(1);
     await page.waitForSelector('#uc-all-detail', { state: 'hidden' });
     check('cancelled: the confirmation was asked, nothing started', asked.length === 1 && sent('update_everything').length === 0);
+    for (let i = 0; i < 20 && sent('package_turn').length === turnsAsked; i++) await page.waitForTimeout(100);
+    check('  who holds the turn asked again at once: the button does not wait seconds for a job that has ended', sent('package_turn').length > turnsAsked
+        && await page.isEnabled('#ucList button[data-action="ucEverything"]'));
     check('  each step checked first: the packages\' plan, nginx\'s and php84\'s', sent('updates_status').length === 1
         && sent('package_preflight').map(r => r.package).join() === 'nginx,php84');
     const q = asked[0] || '';
@@ -339,6 +345,24 @@ let slowReads = null;
     check('my.cnf with an option 8.4 removed: said, with the fix and the check', (await text('#uc-mysql .uc-head')).includes(trn('uc.mycnfIssues', 1, { list: 'default_authentication_plugin' }))
         && await page.locator('#uc-mysql [data-action="ucMycnfFix"]').count() === 1 && await page.locator('#uc-mysql [data-action="ucMycnfValidate"]').count() === 1);
 
+    // 27/12/2026: the row, and the way back with it, went away as soon as 8.4 was in.
+    console.log('\n== MySQL 8.4 in use, copies to go back to 8.0 kept ==');
+    reset();
+    overview.mysql84Copies = 2;
+    await page.evaluate(() => ucLoad(true));
+    await ready();
+    check('the row says there are two copies, with their button', (await text('#uc-mysql .uc-head')).includes(trn('uc.mysqlCopies', 2))
+        && await page.locator('#uc-mysql [data-action="ucMysqlCopies"]').count() === 1);
+    await page.click('#uc-mysql [data-action="ucMysqlCopies"]');
+    await page.waitForSelector('#my84-backups [data-action="my84Rollback"]');
+    check('  the button opens them: going back and deleting, each with its copy', await page.isVisible('#my84-backups [data-action="my84Rollback"]')
+        && await page.locator('#my84-backups [data-action="my84Delete"]').count() === 2 && (await text('#my84-backups')).includes('20261101-101500'));
+    reset();
+    overview.mysql84Copies = 0;
+    await page.evaluate(() => ucLoad(true));
+    await ready();
+    check('no copy: no row', await page.isHidden('#uc-mysql'));
+
     console.log('\n== A protected package the others need (sqlite3): its step before theirs, or theirs left out ==');
     // The server's order (PackageOrder, a real server's case of 22/12/2026): sqlite3 before the plain packages and PHP.
     const withSqlite = () => {
@@ -382,6 +406,26 @@ let slowReads = null;
         && leftOut.includes('sqlite3 cannot run now.') && leftOut.split(tr('uc.allNeeds', { list: 'sqlite3' })).length === 3
         && !(asked[0] || '').split(tr('uc.allLeftOut'))[0].includes('php84'), asked[0]);
 
+    console.log('\n== Only updates that cannot be done from here: not "nothing to update" ==');
+    reset();
+    os.readyExist = false;
+    jailRows = {};
+    overview.packages = [{ name: 'php84', installed: '8.4.19', available: '9.0.1', update: true, locked: true, stack: true, family: 'php84', role: 'PHP-FPM', majorJump: true,
+        canUpdate: false, whyNot: 'A new major version: not from here.' }];
+    overview.others = [];
+    Object.assign(overview.summary, { updates: 1, vulnerable: 0, fixable: 0 });
+    await page.goto(BASE + '/updates');
+    await ready();
+    const heldTop = await text('#uc-all .uc-head'), heldRow = await text('#uc-packages');
+    check('the top row says one is held back and where its reason is, with no button', heldTop.includes(trn('uc.everythingHeld', 1)) && !heldTop.includes(tr('uc.everythingNone'))
+        && await page.locator('#uc-all .uc-head button').count() === 0, heldTop);
+    check('  and the reason is there', heldRow.includes('A new major version: not from here.'), heldRow);
+    overview.packages = [];
+    overview.summary.updates = 0;
+    await page.goto(BASE + '/updates');
+    await ready();
+    check('with none waiting: nothing to update', (await text('#uc-all .uc-head')).includes(tr('uc.everythingNone')));
+
     console.log('\n== The Java the panel runs on: the last step, the panel stopped, back, how it went ==');
     const JAVA = tr('uc.allJava', { from: '25.0.1', to: '25.0.2' });
     const withJava = () => {
@@ -394,9 +438,10 @@ let slowReads = null;
     };
     const javaTurn = more => ({ success: true, running: !!more.running, who: more.running ? 'the panel\'s Java' : undefined,
         java: Object.assign({ running: false, state: 'running', step: '', reason: '', detail: '', package: 'openjdk25', from: '25.0.1', to: '25.0.2', updatedUtc: '2026-12-24T20:00:00Z' }, more) });
-    const cancelled = async () => {
+    const cancelled = async before => {
         await page.goto(BASE + '/updates');
         await ready();
+        if (before) await before();
         answerNo = true;
         await page.click('#ucList button[data-action="ucEverything"]');
         await askedNow(1);
@@ -412,6 +457,9 @@ let slowReads = null;
     check('the confirmation: last, what stops with it, the sites that do not, the new sign-in', ask.includes(last.length + '. ' + JAVA + ' — ' + tr('uc.allRestarts', { list: 'kafka, daemoxcp_ftp' }))
         && ask.includes(tr('uc.everythingJavaNote')), ask);
     check('  cancelled: nothing sent', sent('update_everything').length === 0);
+    withJava();
+    ask = await cancelled(() => page.$eval('#sidebar', e => { e.dataset.installed = (e.dataset.installed || '').split(' ').filter(x => x !== 'kafka').join(' '); }));
+    check('  on a server without Kafka the same words without it', ask.includes(tr('uc.everythingJavaNoteNoKafka')) && !ask.includes(tr('uc.everythingJavaNote')), ask);
     withJava();
     preflights.openjdk25.others = ['expat', 'alsa-lib'];
     ask = await cancelled();

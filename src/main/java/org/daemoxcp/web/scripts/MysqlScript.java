@@ -73,7 +73,8 @@ public class MysqlScript {
                 org.daemoxcp.web.system.MysqlListen.MYSQLX_COMMENT + "\n" +
                 "mysqlx = OFF\n" +
                 "\n" +
-                "# SSL Configuration\n" +
+                // Moved to conf.d/panel-ssl.cnf as soon as the installation ends (MysqlTlsConf.afterInstallation).
+                org.daemoxcp.web.system.MysqlTlsConf.INSTALLED_COMMENT + "\n" +
                 "ssl-ca=/home/panel/configurations_files/mysql/ssl/ca-cert.pem\n" +
                 "ssl-cert=/home/panel/configurations_files/mysql/ssl/server-cert.pem\n" +
                 "ssl-key=/home/panel/configurations_files/mysql/ssl/server-key.pem\n" +
@@ -160,18 +161,21 @@ public class MysqlScript {
                 "    -subj \"/C=IT/ST=Lazio/L=Roma/O=MySQL/OU=IT/CN=DaemoxCP-Web-Server\"\n" +
                 "if [ $? -ne 0 ]; then echo \"ERROR: Failed to generate server key\"; exit 1; fi\n" +
                 "\n" +
-                "# Generate server certificate signed by CA\n" +
+                "# Generate server certificate signed by CA, with the names clients check it by: a site connects to\n" +
+                "# 127.0.0.1 and checks that name (the databases page's lines); without them PHP refuses the server\n" +
+                "echo '" + org.daemoxcp.web.system.MysqlSslDir.subjectAltName("") + "' > $SSL_DIR/server-ext.cnf\n" +
                 "openssl x509 -req \\\n" +
                 "    -in $SSL_DIR/server-req.pem \\\n" +
                 "    -days 7300 \\\n" +
                 "    -CA $SSL_DIR/ca-cert.pem \\\n" +
                 "    -CAkey $SSL_DIR/ca-key.pem \\\n" +
                 "    -set_serial 01 \\\n" +
+                "    -extfile $SSL_DIR/server-ext.cnf \\\n" +
                 "    -out $SSL_DIR/server-cert.pem\n" +
                 "if [ $? -ne 0 ]; then echo \"ERROR: Failed to generate server cert\"; exit 1; fi\n" +
                 "\n" +
-                "# Clean up CSR file\n" +
-                "rm -f $SSL_DIR/server-req.pem\n" +
+                "# Clean up the request and its names\n" +
+                "rm -f $SSL_DIR/server-req.pem $SSL_DIR/server-ext.cnf\n" +
                 "\n" +
                 "# Root's files: mysqld reads the certificates and its key through the group mysql; the CA's key\n" +
                 "# signs client certificates and only root uses it (the panel's MysqlSslDir keeps them so at every start)\n" +
@@ -202,6 +206,9 @@ public class MysqlScript {
                 "    # start, and anyone could log in as root meanwhile). The file in a folder of a random name, readable by\n" +
                 "    # mysql only, removed at once.\n" +
                 "    MYSQL_INIT_DIR=$(mktemp -d /var/tmp/mysql-init.XXXXXX) || exit 1\n" +
+                "    # It holds root's password: gone however the script ends, stopped too.\n" +
+                "    trap 'rm -rf \"$MYSQL_INIT_DIR\"' EXIT\n" +
+                "    trap 'exit 1' HUP INT TERM\n" +
                 "    MYSQL_OLD_UMASK=$(umask)\n" +
                 "    umask 077\n" +
                 "    cat > \"$MYSQL_INIT_DIR/init.sql\" <<EOF\n" +

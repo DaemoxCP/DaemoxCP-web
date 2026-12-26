@@ -281,6 +281,8 @@ public class KafkaSafetyTest {
         check("errors end the script (download, checksum, Kafka too old, Kafka not answering, failed checks)", allEnd);
         check("the kafka user without a login shell", s.contains("-s /usr/sbin/nologin") && !s.contains("-s /bin/sh"));
         check("the pkg lock put back on every exit (trap)", s.contains("trap relock EXIT"));
+        check("  and the plugin's download folder gone, whichever step failed",
+                s.indexOf("if [ -n \"${WORK}\" ]; then rm -rf \"${WORK}\"; fi") > s.indexOf("relock() {") && s.indexOf("WORK=\"\"") < s.indexOf("relock() {"));
         check("Kafka older than 3.9 refused", s.contains("older than 3.9"));
         check("Kafka's rolled logs removed after 14 days", s.contains("-mtime +14 -delete"));
     }

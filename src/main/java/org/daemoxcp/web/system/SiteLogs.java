@@ -15,9 +15,12 @@ import java.util.logging.Logger;
  * log grew for ever. One file of the panel's for newsyslog ({@code /usr/local/etc/newsyslog.conf.d/daemoxcp-sites.conf},
  * included by FreeBSD's newsyslog.conf), an entry for each log of each site with its own user: every night, fourteen kept,
  * compressed. nginx's two logs with a USR1 to nginx's master, which reopens them and gives them to its workers' user
- * (measured on the VM: {@code www}, the group and 640 kept; its workers reopen them too), so newsyslog makes the new
- * one {@code www:<site's user>} 640 at once, as nginx leaves it. logs/ is root's and not the site's to write in, and since
- * stage 2 of SITE-JAIL-BOUNDARY.md (security review of 01/12/2026, F16, F46) no jail sees it any more.
+ * ({@code www}, the group and 640 kept), so newsyslog makes the new one {@code www:<site's user>} 640 at once, as nginx
+ * leaves it. Its workers open them again too, each by its name and as www: they must be able to enter logs/
+ * (SiteUser.LOGS_MODE). Until 28/12/2026 they could not ("Permission denied" at every rotation, found on a real server):
+ * they went on writing in the file just taken away, and a site's visits were lost from midnight to nginx's next reload
+ * (NightRotationTest). logs/ is root's and not the site's to write in, and since stage 2 of SITE-JAIL-BOUNDARY.md
+ * (security review of 01/12/2026, F16, F46) no jail sees it any more. nginx's own logs and PHP-FPM's: ServiceLogs.
  *
  * <p>The site's own two logs, {@code site_logs/php_errors.log} and {@code site_logs/cron.log}, are rotated by newsyslog
  * run as the site's user (its {@code -r}: measured on the VM, it rotates and compresses as that user), never as root:

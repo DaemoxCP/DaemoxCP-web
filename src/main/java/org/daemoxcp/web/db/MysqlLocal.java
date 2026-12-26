@@ -111,6 +111,34 @@ public final class MysqlLocal {
         return connect("root", password, database);
     }
 
+    /** How long {@link #ready} waits for a MySQL that runs, or is starting, and does not answer yet. */
+    static volatile java.time.Duration coming = java.time.Duration.ofSeconds(20);
+    /** MySQL runs, or is starting; tests say it themselves. */
+    static volatile java.util.function.BooleanSupplier atWork = () -> org.daemoxcp.web.system.PackageServices.runsOrStarts("mysql-server");
+
+    /**
+     * MySQL waited for, by the steps that speak to it right after a restart or at the start of the server: true as soon
+     * as it answers (a refused account is an answer), false when it neither runs nor starts, or after {@link #coming}.
+     */
+    public static boolean ready(String password) {
+        long end = System.nanoTime() + coming.toNanos();
+        while (true) {
+            try (Connection c = connect("root", password, "", 5000)) {
+                return true;
+            } catch (SQLException e) {
+                // 08: nobody at the other end. Anything else was said by MySQL.
+                if (e.getSQLState() != null && !e.getSQLState().startsWith("08")) return true;
+            }
+            if (System.nanoTime() >= end || !atWork.getAsBoolean()) return false;
+            try {
+                Thread.sleep(500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+    }
+
     /**
      * The options that send the mysql and mysqldump programs to the same socket, after checking who listens there now.
      * IOException if it is not MySQL: then the program is not started, and no password leaves.

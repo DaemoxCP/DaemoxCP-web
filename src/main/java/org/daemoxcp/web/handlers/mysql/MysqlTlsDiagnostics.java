@@ -22,7 +22,7 @@ public final class MysqlTlsDiagnostics {
     /** The action "mysql_ssl_diagnostics". */
     public static JSONObject actionMysqlSslDiagnostics(KafkaCall call) throws Exception {
         JSONObject response = call.response();
-        // Full status of all the SSL certificates (CA, server, Debezium) + server vars.
+        // Full status of all the SSL certificates (CA, server, Debezium's with Kafka) + server vars.
         response.put("success", true);
         response.put("diagnostics", mysqlSslDiagnostics());
         return response;
@@ -35,11 +35,16 @@ public final class MysqlTlsDiagnostics {
         org.json.JSONArray items = new org.json.JSONArray();
         items.put(certStatus(I18n.tr("server.mysqlSsl.cert.ca"), caPath, caPath, I18n.tr("server.mysqlSsl.cert.caRole")));
         items.put(certStatus(I18n.tr("server.mysqlSsl.cert.server"), MysqlTlsFiles.sslDir() + "/server-cert.pem", caPath, I18n.tr("server.mysqlSsl.cert.serverRole")));
-        items.put(certStatus(I18n.tr("server.mysqlSsl.cert.debezium"), MysqlTlsFiles.sslDir() + "/clients/debezium/debezium-cert.pem", caPath, I18n.tr("server.mysqlSsl.cert.debeziumRole")));
+        // Debezium's only with Kafka: on a server without it (26/12/2026) its certificate, which nobody makes there, was
+        // said to be missing, and the whole answer was "a certificate has problems".
+        boolean kafka = org.daemoxcp.web.Main.dbManager != null && org.daemoxcp.web.Main.dbManager.isServiceInstalled("kafka");
+        if (kafka) items.put(certStatus(I18n.tr("server.mysqlSsl.cert.debezium"), MysqlTlsFiles.sslDir() + "/clients/debezium/debezium-cert.pem", caPath, I18n.tr("server.mysqlSsl.cert.debeziumRole")));
         out.put("items", items);
         out.put("sslDir", MysqlTlsFiles.sslDir());
-        out.put("debeziumKeystore", new java.io.File(DebeziumTls.DEBEZIUM_KEYSTORE).isFile());
-        out.put("debeziumTruststore", new java.io.File(DebeziumTls.DEBEZIUM_TRUSTSTORE).isFile());
+        if (kafka) {
+            out.put("debeziumKeystore", new java.io.File(DebeziumTls.DEBEZIUM_KEYSTORE).isFile());
+            out.put("debeziumTruststore", new java.io.File(DebeziumTls.DEBEZIUM_TRUSTSTORE).isFile());
+        }
         out.put("server", mysqlSslServerVars());
         return out;
     }

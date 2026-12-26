@@ -36,8 +36,6 @@ public class GuidedSetupTest {
     static int failed = 0;
     static final PrintStream OUT = System.out;
     static int COLUMNS = 80, ROWS = 24;
-    /** The terminal the README asks for the whole form. */
-    static final int FORM_COLUMNS = 110, FORM_ROWS = 36;
     static final String NAME = "web1.example.net";
 
     static void check(String what, boolean ok) {
@@ -127,6 +125,33 @@ public class GuidedSetupTest {
 
     static String saved(String column) throws Exception {
         try (var r = Main.dbManager.get_data_config()) { r.next(); return String.valueOf(r.getString(column)); }
+    }
+
+    /**
+     * The whole form on this terminal: every name whole, the buttons, and what each field wants once one is in it, down to
+     * the last. Until 26/12/2026 it wanted a larger one, and here it lost names and explanations, more in Italian.
+     */
+    static void form(String wants, List<String> names, List<String> hints) throws Exception {
+        open();
+        until(t("console.guide.allTogether"));
+        key(KeyType.ArrowDown, KeyType.Enter);
+        until(t(wants));
+        String what = lang + "" + ", the whole form in " + COLUMNS + " x " + ROWS + ": ";
+        String s = screen();
+        List<String> cut = new java.util.ArrayList<>();
+        for (String n : names) if (!s.contains(t(n))) cut.add(t(n));
+        check(what + "every name whole" + (cut.isEmpty() ? "" : ", but " + cut), cut.isEmpty());
+        check(what + "its frame whole, and both buttons", s.lines().filter(r -> r.contains("\u2514")).count() >= 3 && s.contains("\u255A") && shows(t("console.save").strip()));
+        if (!cut.isEmpty()) OUT.println(s);
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int i = 0; i < names.size() * 2; i++) {
+            Thread.sleep(120);
+            for (String h : hints) if (words(screen()).contains(words(h).trim())) seen.add(h);
+            key(KeyType.Tab);
+        }
+        check(what + "what each field wants, whole when one is in it (" + seen.size() + " of " + hints.size() + ")", seen.containsAll(hints));
+        key(KeyType.Escape);
+        menu.interrupt();
     }
 
     public static void main(String[] args) throws Exception {
@@ -266,28 +291,17 @@ public class GuidedSetupTest {
             check("Esc: out, nothing changed", !menu.isAlive() && saved("panel_ip").equals(NAME));
         }
 
-        OUT.println("\n== The whole form, in the terminal the README asks for ==");
-        COLUMNS = 200;
-        ROWS = 80;
+        OUT.println("\n== The whole form, in the same terminal ==");
+        for (String readme : new String[]{"README.md", "README.it.md"}) {
+            String s = java.nio.file.Files.readString(Paths.get("src").toRealPath().getParent().resolve(readme));
+            check(readme + " asks for that terminal and no larger one", s.contains(COLUMNS + " × " + ROWS) && !s.contains("110 ×"));
+        }
         for (String l : new String[]{"en", "it"}) {
             lang = l;
             I18n.setCurrent(l);
-            open();
-            until(t("console.guide.allTogether"));
-            key(KeyType.ArrowDown, KeyType.Enter);
-            until(t("console.allowedChars"));
-            List<String> rows = screen().lines().map(String::stripTrailing).toList();
-            int first = COLUMNS, last = 0;
-            for (String r : rows) if (!r.isBlank()) { first = Math.min(first, r.length() - r.stripLeading().length()); last = Math.max(last, r.length()); }
-            int wide = last - first, tall = (int) rows.stream().filter(r -> !r.isBlank()).count();
-            // The shadow of a window takes two columns and one row more.
-            check(l + ": " + wide + " x " + tall + ", within " + FORM_COLUMNS + " x " + FORM_ROWS, wide > 60 && tall > 20 && wide <= FORM_COLUMNS && tall <= FORM_ROWS);
-            for (String readme : new String[]{"README.md", "README.it.md"}) {
-                java.nio.file.Path p = Paths.get("src").toRealPath().getParent().resolve(readme);
-                check("  " + readme + " asks for that terminal", java.nio.file.Files.readString(p).contains(FORM_COLUMNS + " × " + FORM_ROWS));
-            }
-            key(KeyType.Escape);
-            menu.interrupt();
+            form("console.allowedChars", List.of("console.cfg.port", "console.cfg.host", "console.cfg.cert", "console.cfg.key",
+                    "console.cfg.chain", "console.cfg.prefix", "console.cfg.username", "console.cfg.email", "console.cfg.mysql"),
+                    List.of(t("console.cfg.portHint"), t("console.cfg.hostHint"), t("console.cfg.pemHint"), t("console.cfg.emailHint"), "(4-128)"));
         }
 
         if (broken != null) broken.printStackTrace(OUT);

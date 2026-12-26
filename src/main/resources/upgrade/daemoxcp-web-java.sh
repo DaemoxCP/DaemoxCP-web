@@ -45,6 +45,8 @@ DIR=$T/var/db/daemoxcp-web/java-update
 STATUS=$DIR/status
 TURN=$T/var/db/daemoxcp-web/package-turn.lock
 UPDATE_LOCK=$T/var/run/daemoxcp-web-update.lock
+# Held while a service is being stopped, by the stop itself: it goes on even when the program that asked for it is killed.
+STOPPING=$DIR/stopping.lock
 FINISHER=$T/usr/local/etc/rc.d/daemoxcp_web_java
 JAVAVMS=$T/usr/local/etc/javavms
 INSTALLED=/usr/local/sbin/daemoxcp-web-java
@@ -126,7 +128,7 @@ state_value() { sed -n "s/^$1=//p" "$STATUS" 2>/dev/null | head -1; }
 finished() {
     trap : INT TERM HUP
     status "$1" end "${2:-}" "${3:-}"
-    rm -f "$FINISHER" "$DIR/dry.txt" "$DIR/.finisher."*
+    rm -f "$FINISHER" "$DIR/dry.txt" "$STOPPING" "$DIR/.finisher."*
     # Nothing to go back from: no copy of the package needed. Otherwise the last one stays, until the next update.
     [ "$1" != unchanged ] || rm -rf "${DIR:?}/old"
     seconds=$(($(date +%s) - ${JAVA_UPDATE_BEGUN:-$BEGUN}))
@@ -360,7 +362,7 @@ connect_gone() {
 }
 
 stop_one() {
-    timeout -f -k 10 130 service "$1" onestop < /dev/null >> "$DIR/service.txt" 2>&1 8>&- 9>&-
+    lockf -k -s "$STOPPING" timeout -f -k 10 130 service "$1" onestop < /dev/null >> "$DIR/service.txt" 2>&1 8>&- 9>&-
     case $1 in
         kafka_connect) connect_gone ;;
         daemoxcp_web) panel_gone || return 1 ;;
@@ -577,6 +579,8 @@ repair() {
     # A pkg that lost whoever started it still works: it ends by itself.
     i=0
     while pgrep -U 0 -x 'pkg|pkg-static' > /dev/null && [ $i -lt 900 ]; do sleep 1; i=$((i + 1)); done
+    # So does the stop of a service: started again meanwhile, that service would then be stopped by it.
+    lockf -k -s -t 150 "$STOPPING" true
     read_services || RAN=
     now=$(version_now)
     UNPROTECTED=

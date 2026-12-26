@@ -13,7 +13,7 @@ non esce la correzione.
 
 Scrivi:
 
-- la versione e la build, dal pannello (*Sistema*, la scheda del servizio del pannello);
+- la versione e la build, dal pannello (*Aggiornamenti*, *La versione di DaemoxCP Web*);
 - cosa può fare un attaccante, e da dove: da internet, da un sito, dall'utente di un sito, dal pannello, da un utente
   del server;
 - i passi per riprodurlo. Provali solo su un server tuo, mai su quello di altri.

@@ -174,7 +174,12 @@ function ucRender() {
                 [ucButton('btn-primary', 'fa-arrow-up', tn('uc.everything', planned.length), 'ucEverything')], list);
         } else if (uc.plainBlocked) {
             ucHead('all', 'todo', t('uc.everythingTitle'), t('uc.everythingPlainBlocked'));
-        } else ucHead('all', 'ok', t('uc.everythingTitle'), uc.done || t('uc.everythingNone'));
+        } else {
+            // Updates that wait but cannot be done from here (a new major version): not "nothing to update".
+            const waiting = rows.filter(p => p.update && p.locked && !p.leftover).length;
+            if (waiting && !uc.done) ucHead('all', 'todo', t('uc.everythingTitle'), tn('uc.everythingHeld', waiting));
+            else ucHead('all', 'ok', t('uc.everythingTitle'), uc.done || t('uc.everythingNone'));
+        }
     }
 
     // 1. The base system: an update left halfway first (or the restart it waits for), then a missing restart, then the patches ready, then what the check found. A newer release
@@ -254,8 +259,9 @@ function ucRender() {
         else ucHead('jails', 'ok', t('uc.jails'), t('uc.jailsOk'));
     }
 
-    // 4. MySQL 8.4, only when the server runs an older MySQL (a procedure of its own, with its checks), or when its
-    //    my.cnf has options MySQL 8.4 no longer knows (MySQL would not start at its next restart).
+    // 4. MySQL 8.4, only when the server runs an older MySQL (a procedure of its own, with its checks), when its my.cnf
+    //    has options MySQL 8.4 no longer knows (MySQL would not start at its next restart), or while a copy to go back
+    //    to 8.0 is kept (until 27/12/2026 the row, and its way back, went away as soon as 8.4 was in).
     const old = rows.find(p => /^mysql[0-9]+-server$/.test(p.name) && Number(p.name.replace(/\D/g, '')) < 84);
     const mycnf = pk.success ? (pk.mycnfIssues || []) : [];
     if (old) {
@@ -265,6 +271,9 @@ function ucRender() {
         ucHead('mysql', 'error', t('uc.mysql'), tn('uc.mycnfIssues', mycnf.length, { list: mycnf.map(m => m.option).join(', ') }),
             [ucButton('btn-danger', 'fa-wrench', t('sysPage.fixMycnf'), 'ucMycnfFix'),
              ucButton('btn-outline-primary', 'fa-vial', t('sysPage.validateConfig'), 'ucMycnfValidate')]);
+    } else if (pk.mysql84Copies > 0) {
+        ucHead('mysql', 'info', t('uc.mysql'), tn('uc.mysqlCopies', pk.mysql84Copies),
+            ucOpened('mysql') ? [] : [ucButton('btn-outline-secondary', 'fa-box-archive', t('updates.mysql84.backups'), 'ucMysqlCopies')]);
     } else ucHide('mysql');
 
     // 5. The restart: the strip's state, the same as on every page.
@@ -614,12 +623,15 @@ async function ucEverything() {
     if (!go.length) { say('alert-warning', t('uc.allNone') + ' ' + out.join('; ')); return; }
     const lines = go.map((g, i) => (i + 1) + '. ' + g.label);
     const yes = await panelAsk({ title: tn('uc.everythingAskTitle', go.length),
-        text: t('uc.everythingAskText') + '\n' + lines.join('\n') + (lastJava ? '\n' + t('uc.everythingJavaNote') : '')
+        text: t('uc.everythingAskText') + '\n' + lines.join('\n') + (lastJava ? '\n' + t(panelHas('kafka') ? 'uc.everythingJavaNote' : 'uc.everythingJavaNoteNoKafka') : '')
             + (out.length ? '\n' + t('uc.allLeftOut') + ' ' + out.join('; ') : ''),
         confirm: tn('uc.everythingGo', go.length) });
     if (!yes) {
         document.getElementById('uc-all-detail').hidden = true;
         ucRender();
+        // Asked again now: the checks may have found the panel downloading the lists, and the button would wait for the
+        // next question, seconds later.
+        ucTurn();
         return;
     }
     const a = await sysApi('update_everything', { confirm: 'UPDATE',
@@ -648,6 +660,13 @@ function ucMysql() {
     ucOpen('mysql');
     ucRender();
     my84Preflight();
+}
+
+// Already on 8.4: the copies to go back to 8.0 open in the row.
+function ucMysqlCopies() {
+    ucOpen('mysql');
+    ucRender();
+    my84Backups();
 }
 
 // my.cnf's options MySQL 8.4 no longer knows: the check (mysqld reads the file, nothing changes) and the fix (a copy
@@ -693,6 +712,7 @@ panelActions({
     ucEverything: function () { ucEverything(); },
     ucRelease: function () { ucRelease(); },
     ucMysql: function () { ucMysql(); },
+    ucMysqlCopies: function () { ucMysqlCopies(); },
     ucInterruptionDismiss: function () { ucInterruptionDismiss(); }
 });
 

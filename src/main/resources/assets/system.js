@@ -474,6 +474,17 @@ async function osPrepare(targetVersion) {
                  + '<i class="fas fa-check me-1" aria-hidden="true"></i>' + escHtml(t('sysPage.proxyTake')) + '</button></div>';
         }
 
+        // The new list taken: whether pf and nginx go by it too.
+        function proxyInForce(r) {
+            return r.behind ? '' : ' ' + escHtml(t('sysPage.proxyInForce'));
+        }
+
+        // pf or nginx did not take the list: said until they have it.
+        function proxyBehind(r) {
+            return r.behind ? '<div class="alert alert-warning py-2 mb-2" role="alert"><i class="fas fa-triangle-exclamation me-1" aria-hidden="true"></i>'
+                + escHtml(t('sysPage.proxyBehind', { what: r.behind })) + '</div>' : '';
+        }
+
         // The lists kept aside, taken after a person has looked at them (a recent confirmation, the audit log).
         async function proxyAccept() {
             if (!await panelConfirmDanger(t('sysPage.proxyTakeConfirm'))) return;
@@ -486,7 +497,7 @@ async function osPrepare(targetVersion) {
             panelPortRender(r.panelPort);
             const l = r.last || {};
             el.innerHTML = '<div class="alert alert-success py-2 mb-2" role="status"><i class="fas fa-circle-check me-1" aria-hidden="true"></i>'
-                + escHtml(t('sysPage.proxyTaken', { added: l.v4.added.length + l.v6.added.length, removed: l.v4.removed.length + l.v6.removed.length })) + '</div>'
+                + escHtml(t('sysPage.proxyTaken', { added: l.v4.added.length + l.v6.added.length, removed: l.v4.removed.length + l.v6.removed.length })) + proxyInForce(r) + '</div>' + proxyBehind(r)
                 + proxyChanges(l)
                 + '<p class="small text-muted mb-2">' + proxySource(r) + '</p>'
                 + proxyList('Cloudflare IPv4 (' + r.v4.length + ')', r.v4, 'secondary')
@@ -532,6 +543,7 @@ async function osPrepare(targetVersion) {
             el.innerHTML =
                 '<p class="small text-muted mb-2">' + proxySource(r) + '</p>'
               + proxyLast(r.last)
+              + proxyBehind(r)
               + proxyPending(r)
               + proxyList('Cloudflare IPv4 (' + r.v4.length + ')', r.v4, 'secondary')
               + proxyList('Cloudflare IPv6 (' + r.v6.length + ')', r.v6, 'secondary')
@@ -549,10 +561,10 @@ async function osPrepare(targetVersion) {
             if (r.justChecked) head = '<p class="small text-muted mb-2">' + escHtml(t('sysPage.proxyJustChecked')) + '</p>' + proxyLast(r.last);
             else if (l.ok === false || l.refused) head = proxyLast(l);
             else if (r.changed) head = '<div class="alert alert-success py-2 mb-2"><i class="fas fa-circle-check me-1" aria-hidden="true"></i>'
-                + escHtml(t('sysPage.proxyUpdated', { added: (l.v4.added.length + l.v6.added.length), removed: (l.v4.removed.length + l.v6.removed.length) })) + '</div>';
+                + escHtml(t('sysPage.proxyUpdated', { added: (l.v4.added.length + l.v6.added.length), removed: (l.v4.removed.length + l.v6.removed.length) })) + proxyInForce(r) + '</div>';
             else head = '<div class="alert alert-success py-2 mb-2"><i class="fas fa-circle-check me-1" aria-hidden="true"></i>'
                 + escHtml(t('sysPage.proxyUnchanged')) + '</div>';
-            el.innerHTML = head + (r.pending ? proxyPending(r) : r.justChecked ? '' : proxyChanges(l))
+            el.innerHTML = head + proxyBehind(r) + (r.pending ? proxyPending(r) : r.justChecked ? '' : proxyChanges(l))
               + '<p class="small text-muted mb-2">' + proxySource(r) + '</p>'
               + proxyList('Cloudflare IPv4 (' + r.v4.length + ')', r.v4, 'secondary')
               + proxyList('Cloudflare IPv6 (' + r.v6.length + ')', r.v6, 'secondary')
@@ -901,7 +913,7 @@ async function osPrepare(targetVersion) {
             const m = { 'fixed-by-upgrade': ['bg-warning text-dark', 'pkgs.v.fixable'],
                         'upgrade-not-enough': ['bg-danger', 'pkgs.v.notEnough'],
                         'fix-outside-branch': ['bg-danger', 'pkgs.v.outOfBranch'],
-                        'fix-not-stated': ['bg-danger', 'pkgs.v.noFix'],
+                        'fix-not-stated': ['bg-danger', 'pkgs.v.unknown'],
                         'no-fix': ['bg-danger', 'pkgs.v.noFix'] }[v.verdict] || ['bg-secondary', 'pkgs.v.unknown'];
             return '<span class="badge ' + m[0] + '"><i class="fas fa-bug me-1" aria-hidden="true"></i>' + escHtml(t(m[1])) + '</span>';
         }

@@ -34,6 +34,14 @@ public class I18nTest {
         return new Layout.Viewer(name, role, org.daemoxcp.web.security.AuthStore.permissionsOf(role));
     }
 
+    /** The words that Italian writes like English (names and terms): a text that is the same in both holds no other. */
+    static final Set<String> SAME_WORDS = Set.of(("account admin all anti antispam antivirus area auto backup blacklist build catch clamav client "
+            + "cloudflare col commit conf cron daemoxcp database dns dovecot efta email encrypt fail2ban file "
+            + "firewall freebsd ftp home host https imap info internet jail java jit kafka kernel let's loader mail "
+            + "mysql mysqli nato nginx password php pool pop3 postfix preload proc python quota repository "
+            + "roundcube rspamd schengen script server software spam ssl standard superadmin system tls token "
+            + "userland web webmail whitelist").split(" "));
+
     static void check(String what, boolean ok) {
         System.out.println((ok ? "  OK   " : "  FAILED ") + what);
         if (!ok) failed++;
@@ -64,12 +72,36 @@ public class I18nTest {
 
         System.out.println("\n== The language files ==");
         check("they are read without problems" + (I18n.problems().isEmpty() ? "" : ": " + I18n.problems()), I18n.problems().isEmpty());
+        // Every file in lang/ is a language of the panel, and nothing else is: a file named pt-BR.json or ES.json
+        // would be ignored without a word, so its name is checked here.
+        Set<String> codes = new TreeSet<>(), oddNames = new TreeSet<>();
+        try (var list = java.nio.file.Files.list(java.nio.file.Path.of("src/main/resources/lang"))) {
+            for (var f : (Iterable<java.nio.file.Path>) list::iterator) {
+                String name = f.getFileName().toString();
+                if (name.matches("[a-z]{2}\\.json")) codes.add(name.substring(0, 2));
+                else oddNames.add(name);
+            }
+        }
+        check("every file in lang/ is named with its ISO 639-1 code (xx.json)" + (oddNames.isEmpty() ? "" : ": " + oddNames), oddNames.isEmpty());
+        check("the panel's languages are the files in lang/, Italian and English first: " + I18n.LANGUAGES,
+                new TreeSet<>(I18n.LANGUAGES).equals(codes) && I18n.LANGUAGES.subList(0, 2).equals(List.of("it", "en")));
         check("Italian: " + it.size() + " texts", it.size() > 30);
         Set<String> onlyIt = new TreeSet<>(it.keySet()), onlyEn = new TreeSet<>(en.keySet());
         onlyIt.removeAll(en.keySet());
         onlyEn.removeAll(it.keySet());
         check("the same keys" + (onlyIt.isEmpty() ? "" : "; only in Italian: " + onlyIt) + (onlyEn.isEmpty() ? "" : "; only in English: " + onlyEn),
                 onlyIt.isEmpty() && onlyEn.isEmpty());
+        // An English label nobody translated: "Reload config", "Postfix config" (26/12/2026). The name of a country or of a continent, a command
+        // and a date's pattern are the same in both.
+        List<String> sameText = new ArrayList<>();
+        for (Map.Entry<String, String> e : it.entrySet()) {
+            String k = e.getKey();
+            if (!e.getValue().equals(en.get(k)) || k.startsWith("country.") || k.startsWith("console.tz.area.") || k.equals("footer.notice") || k.endsWith(".fix")
+                    || k.endsWith("datePattern")) continue;
+            Matcher word = Pattern.compile("[A-Za-z][A-Za-z0-9']{2,}").matcher(e.getValue().replaceAll("<[^>]*>|\\{[^}]*\\}", " "));
+            while (word.find()) if (!SAME_WORDS.contains(word.group().toLowerCase(java.util.Locale.ROOT))) sameText.add(k + " (" + word.group() + ")");
+        }
+        check("no English label left in the Italian file " + sameText, sameText.isEmpty());
         List<String> empty = new ArrayList<>(), differentValues = new ArrayList<>();
         for (String k : it.keySet()) {
             if (it.get(k).isBlank() || (en.containsKey(k) && en.get(k).isBlank())) empty.add(k);
@@ -118,6 +150,88 @@ public class I18nTest {
             }
         }
         check("the plain texts of the pages have no < > &" + (withMarkup.isEmpty() ? "" : ": " + new TreeSet<>(withMarkup)), withMarkup.isEmpty());
+
+        // The same rules for every language, Italian included: only keys Italian has, no empty text, the same
+        // {values}, only the plural forms the language has, valid date patterns, the .html sentences with the
+        // text tags only, the plain texts without < > &. Another language may be partial: what it lacks is
+        // shown in English, then in Italian (I18n.t).
+        for (String lang : I18n.LANGUAGES) {
+            List<String> problems = languageProblems(lang, I18n.bundle(lang), it);
+            int size = I18n.bundle(lang).size();
+            check(I18n.nativeName(lang) + " (" + lang + "): " + size + " of " + it.size() + " texts"
+                    + (size < it.size() ? " (the others in English)" : "") + ", no problem"
+                    + (problems.isEmpty() ? "" : ": " + problems.subList(0, Math.min(8, problems.size()))), problems.isEmpty());
+            check(lang + ": its plural rule is written (I18n.PLURAL_RULES), it does not borrow the English one",
+                    I18n.PLURAL_RULES.contains(lang));
+        }
+        // No right-to-left language yet: the frame has no dir="rtl", no mirrored Bootstrap, no mirrored icons.
+        // An Arabic or Hebrew file would give a page in the wrong direction (see the README, "Languages").
+        Set<String> rtl = new TreeSet<>(I18n.LANGUAGES);
+        rtl.retainAll(Set.of("ar", "he", "fa", "ur", "yi", "ps", "sd", "ug", "dv", "ku", "ckb"));
+        check("no right-to-left language until the frame supports it" + (rtl.isEmpty() ? "" : ": " + rtl), rtl.isEmpty());
+
+        System.out.println("\n== The language file rules can fail ==");
+        // The rules above, on files made here: a check that cannot fail checks nothing.
+        Map<String, String> good = Map.of("layout.closeMenu", "Actualizaciones", "cronPage.toMove.one", "{n} seleccionado",
+                "cronPage.toMove.other", "{n} seleccionados", "cronPage.toMove.many", "{n} de seleccionados");
+        check("a good partial Spanish file: no problem " + languageProblems("es", good, it), languageProblems("es", good, it).isEmpty());
+        check("(the test plural is in Italian with {n}: cronPage.toMove)", "{n}".equals(String.join("", placeholdersOf(it.getOrDefault("cronPage.toMove.other", "")).stream().map(v -> "{" + v + "}").toList())));
+        check("a key Italian does not have", fails("es", Map.of("no.such.key", "x"), it, "not in Italian"));
+        check("an empty text", fails("es", Map.of("layout.closeMenu", " "), it, "empty"));
+        check("other {values} than Italian", fails("es", Map.of("cronPage.toMove.other", "{count} seleccionados"), it, "{values}"));
+        check("a plural form the language does not have (few in Spanish, fine in Polish)",
+                fails("es", Map.of("cronPage.toMove.few", "{n} x", "cronPage.toMove.other", "{n} y"), it, "has no \"few\" form")
+                && languageProblems("pl", Map.of("cronPage.toMove.few", "{n} x", "cronPage.toMove.other", "{n} y"), it).isEmpty());
+        check("a translated plural without its .other", fails("es", Map.of("cronPage.toMove.one", "{n} x"), it, "without cronPage.toMove.other"));
+        String htmlKey = it.keySet().stream().filter(k -> k.endsWith(".html")).findFirst().orElseThrow();
+        check("a .html sentence with a link (" + htmlKey + ")", fails("es", Map.of(htmlKey, it.get(htmlKey) + " <a href=\"x\">y</a>"), it, "tag <a"));
+        check("a plain text with < > &", fails("es", Map.of("layout.closeMenu", "a & b"), it, "< > &"));
+        String dateKey = it.entrySet().stream().filter(e -> e.getValue().contains("yyyy")).map(Map.Entry::getKey).findFirst().orElseThrow();
+        check("a broken date pattern (" + dateKey + ")", fails("es", Map.of(dateKey, it.get(dateKey) + " {"), it, "not a date pattern"));
+
+        System.out.println("\n== Any number of languages ==");
+        Set<String> asked = new TreeSet<>();
+        List<String> found = I18n.discover(code -> { asked.add(code); return Set.of("es", "fr", "de").contains(code); });
+        check("the languages: the files found, Italian and English first, the others by code: " + found,
+                found.equals(List.of("it", "en", "de", "es", "fr")));
+        check("only ISO 639-1 codes are tried (" + asked.size() + "), never a name from outside",
+                asked.size() > 100 && asked.stream().allMatch(c -> c.matches("[a-z]{2}")) && asked.contains("es"));
+        check("no file but Italian and English: those two", I18n.discover(code -> false).equals(List.of("it", "en")));
+        List<String> three = List.of("it", "en", "es");
+        check("a missing text: the language, then English, then Italian", I18n.chain("es", three).equals(List.of("es", "en", "it"))
+                && I18n.chain("en", three).equals(List.of("en", "it")) && I18n.chain("it", three).equals(List.of("it", "en"))
+                && I18n.chain("fr", three).equals(List.of("it", "en")) && I18n.chain(null, three).equals(List.of("it", "en")));
+        check("the names of the languages in their own language", I18n.nativeName("it").equals("Italiano")
+                && I18n.nativeName("en").equals("English") && I18n.nativeName("es").equals("Español")
+                && I18n.nativeName("fr").equals("Français") && I18n.nativeName("de").equals("Deutsch"));
+        // The plural forms, from CLDR's cardinal rules for whole numbers: the browser test compares them all with
+        // Intl.PluralRules; here a few cases written by hand.
+        check("plural forms: Italian one/other, many for millions", plural("it", 1, "one") && plural("it", 0, "other")
+                && plural("it", 2, "other") && plural("it", 1_000_000, "many") && plural("it", -1, "one"));
+        check("plural forms: French 0 and 1 are one", plural("fr", 0, "one") && plural("fr", 1, "one") && plural("fr", 2, "other"));
+        check("plural forms: Polish few for 2-4 and 22, many for 5, 12 and 25", plural("pl", 1, "one") && plural("pl", 3, "few")
+                && plural("pl", 22, "few") && plural("pl", 5, "many") && plural("pl", 12, "many") && plural("pl", 25, "many"));
+        check("plural forms: Russian one for 21, many for 11", plural("ru", 21, "one") && plural("ru", 11, "many")
+                && plural("ru", 23, "few") && plural("ru", 0, "many"));
+        check("plural forms: Czech few for 2-4, other for 5", plural("cs", 3, "few") && plural("cs", 5, "other"));
+        check("plural forms: Romanian few for 0 and 2-19 and 101, other for 20", plural("ro", 0, "few") && plural("ro", 19, "few")
+                && plural("ro", 20, "other") && plural("ro", 101, "few"));
+        check("plural forms: Arabic zero, one, two, few, many, other", plural("ar", 0, "zero") && plural("ar", 1, "one")
+                && plural("ar", 2, "two") && plural("ar", 3, "few") && plural("ar", 11, "many") && plural("ar", 100, "other"));
+        check("plural forms: Japanese only other; German like English", plural("ja", 1, "other") && plural("de", 1, "one")
+                && plural("de", 0, "other") && plural("en", 1, "one") && plural("en", 0, "other"));
+        String two = Layout.languageSwitch("it", List.of("it", "en")), menu = Layout.languageSwitch("es", three);
+        check("the globe says which language is in use, its name in that language, its code for a phone",
+                two.contains("<i class=\"fas fa-globe\" aria-hidden=\"true\"></i><span class=\"visually-hidden\">{{t:layout.language}}: </span>"
+                    + "<span class=\"lang-name\" lang=\"it\">Italiano</span><span class=\"lang-code\" aria-hidden=\"true\">IT</span></button>")
+                && menu.contains("<span class=\"lang-name\" lang=\"es\">Español</span><span class=\"lang-code\" aria-hidden=\"true\">ES</span>"));
+        check("the list, with two languages or three: each in its own language, the current one marked",
+                count(two, "data-set-lang=\"") == 2 && count(menu, "data-set-lang=\"") == three.size() && count(two, "aria-current") == 1
+                && menu.contains("class=\"dropdown-item active\" aria-current=\"true\" data-set-lang=\"es\" lang=\"es\"><i class=\"fas fa-check\" aria-hidden=\"true\"></i>Español</button>")
+                && menu.contains("class=\"dropdown-item\" data-set-lang=\"it\" lang=\"it\"><i class=\"fas fa-check\" aria-hidden=\"true\"></i>Italiano</button>")
+                && count(menu, "aria-current") == 1);
+        check("the frame uses the panel's languages", Layout.expand("<b>{{LANGUAGE_SWITCH}}</b>", "en", Set.of(), Layout.Viewer.NOBODY)
+                .contains(Layout.languageSwitch("en", I18n.LANGUAGES)));
 
         System.out.println("\n== The pages ==");
         Set<String> used = new TreeSet<>();
@@ -271,7 +385,7 @@ public class I18nTest {
         check("en-US,en;q=0.9,it;q=0.8 -> en", I18n.fromAcceptLanguage("en-US,en;q=0.9,it;q=0.8").equals("en"));
         check("de,it;q=0.5 -> it (the first among ours)", I18n.fromAcceptLanguage("de,it;q=0.5").equals("it"));
         check("en;q=0.4,it;q=0.6 -> it (the weight counts, not the order)", I18n.fromAcceptLanguage("en;q=0.4,it;q=0.6").equals("it"));
-        check("de-DE,de;q=0.9 -> en (none of ours)", I18n.fromAcceptLanguage("de-DE,de;q=0.9").equals("en"));
+        check("qq-QQ,qq;q=0.9 -> en (none of ours)", I18n.fromAcceptLanguage("qq-QQ,qq;q=0.9").equals("en"));
         check("it;q=0 -> en (q=0 means no)", I18n.fromAcceptLanguage("it;q=0").equals("en"));
         check("EN, upper case -> en; empty or missing -> en", I18n.fromAcceptLanguage("EN").equals("en")
                 && I18n.fromAcceptLanguage("").equals("en") && I18n.fromAcceptLanguage(null).equals("en"));
@@ -280,7 +394,7 @@ public class I18nTest {
                 && I18n.fromCookie(List.of("x__Host-lang=en")) == null && I18n.fromCookie(null) == null);
         check("the cookie: one year, Secure, HttpOnly, SameSite, Path=/", I18n.cookieHeader("en")
                 .equals("__Host-lang=en; Path=/; Max-Age=31536000; Secure; HttpOnly; SameSite=Lax"));
-        check("an unknown language becomes Italian", I18n.normalize("fr").equals("it") && I18n.normalize(null).equals("it"));
+        check("an unknown language becomes Italian", I18n.normalize("qq").equals("it") && I18n.normalize(null).equals("it"));
 
         System.out.println("\n== The texts ==");
         check("render: the text goes in as safe HTML (D'Amico -> D&#39;Amico)",
@@ -309,8 +423,7 @@ public class I18nTest {
                 && allServices.contains("class=\"sidebar-link active\" aria-current=\"page\" href=\"/cron\""));
         check("in the top bar: System > Cron", allServices.contains("<span class=\"topbar-section\">{{t:nav.section.system}}</span>")
                 && allServices.contains("<span class=\"topbar-page\">{{t:nav.cron}}</span>"));
-        check("the active language is marked", allServices.contains("data-set-lang=\"it\" lang=\"it\" aria-pressed=\"true\"")
-                && allServices.contains("data-set-lang=\"en\" lang=\"en\" aria-pressed=\"false\""));
+        check("the active language is marked", allServices.contains(Layout.languageSwitch("it", I18n.LANGUAGES)));
         check("Account: marked in the top bar when you are there", Layout.expand(Layout.placeholder("account"), "it", Set.of(), SUPERADMIN)
                 .contains("active\" aria-current=\"page\" href=\"/account\""));
         check("a page without a placeholder stays as it is", Layout.expand("<p>nothing</p>", "it", Set.of(), SUPERADMIN).equals("<p>nothing</p>"));
@@ -455,5 +568,73 @@ public class I18nTest {
         int n = 0;
         for (int i = text.indexOf(piece); i >= 0; i = text.indexOf(piece, i + 1)) n++;
         return n;
+    }
+
+    static boolean plural(String lang, long n, String category) {
+        boolean ok = I18n.pluralCategory(lang, n).equals(category);
+        if (!ok) System.out.println("         " + lang + " " + n + ": " + I18n.pluralCategory(lang, n) + ", expected " + category);
+        return ok;
+    }
+
+    /** True if the language file has a problem whose text contains what (it fails, and for the right reason). */
+    static boolean fails(String lang, Map<String, String> bundle, Map<String, String> source, String what) {
+        List<String> problems = languageProblems(lang, bundle, source);
+        boolean ok = problems.stream().anyMatch(p -> p.contains(what));
+        if (!ok) System.out.println("         expected \"" + what + "\", got " + problems);
+        return ok;
+    }
+
+    static final Set<String> CATEGORIES = Set.of("zero", "one", "two", "few", "many", "other");
+
+    /** The plural forms a language has for whole numbers (I18n.pluralCategory over many numbers). */
+    static Set<String> categoriesOf(String lang) {
+        Set<String> out = new TreeSet<>();
+        for (long n = 0; n <= 1000; n++) out.add(I18n.pluralCategory(lang, n));
+        for (long n : new long[]{1_000_000, 2_000_000}) out.add(I18n.pluralCategory(lang, n));
+        return out;
+    }
+
+    /**
+     * What is wrong in a language file, measured against Italian (the language the panel is written in): an empty
+     * list if nothing. A key is a plural form when it ends with a CLDR category and Italian has base.other.
+     */
+    static List<String> languageProblems(String lang, Map<String, String> bundle, Map<String, String> source) {
+        List<String> out = new ArrayList<>();
+        Set<String> forms = categoriesOf(lang);
+        Pattern tag = Pattern.compile("<(/?)([a-zA-Z0-9]+)[^>]*>");
+        Set<String> allowedTags = Set.of("strong", "em", "code", "kbd", "br");
+        for (Map.Entry<String, String> e : new java.util.TreeMap<>(bundle).entrySet()) {
+            String k = e.getKey(), v = e.getValue();
+            int dot = k.lastIndexOf('.');
+            String last = dot < 0 ? "" : k.substring(dot + 1), base = dot < 0 ? k : k.substring(0, dot);
+            boolean pluralForm = CATEGORIES.contains(last) && source.containsKey(base + ".other");
+            if (!source.containsKey(k) && !pluralForm) { out.add(k + ": not in Italian"); continue; }
+            if (v.isBlank()) out.add(k + ": empty");
+            Set<String> expected = new TreeSet<>();
+            if (source.containsKey(k)) expected.addAll(placeholdersOf(source.get(k)));
+            else for (String c : CATEGORIES) if (source.containsKey(base + "." + c)) expected.addAll(placeholdersOf(source.get(base + "." + c)));
+            if (source.containsKey(k) ? !placeholdersOf(v).equals(expected) : !expected.containsAll(placeholdersOf(v)))
+                out.add(k + ": {values} " + placeholdersOf(v) + ", Italian " + expected);
+            // .other is always there: it is the text used when a form is missing (Polish whole numbers never ask
+            // for it, but tn() falls back to it)
+            if (pluralForm && !last.equals("other") && !forms.contains(last))
+                out.add(k + ": " + lang + " has no \"" + last + "\" form, only " + forms);
+            if (pluralForm && !bundle.containsKey(base + ".other")) out.add(k + ": translated without " + base + ".other");
+            if (v.contains("yyyy")) {
+                try { java.time.format.DateTimeFormatter.ofPattern(v); }
+                catch (IllegalArgumentException x) { out.add(k + ": not a date pattern"); }
+            }
+            if (k.endsWith(".html")) {
+                // The .html sentences enter the page as they are: only the text tags, without attributes
+                Matcher m = tag.matcher(v);
+                while (m.find()) if (!allowedTags.contains(m.group(2).toLowerCase()) || m.group().length() > m.group(2).length() + 3)
+                    out.add(k + ": tag " + m.group());
+            } else if (!k.startsWith("server.") && v.matches("(?s).*[<>&].*")) {
+                // The scripts also put the plain texts inside hand-built HTML: without < > & the text is the same,
+                // escaped or not. (The server's messages always go through escape().)
+                out.add(k + ": < > & in a plain text");
+            }
+        }
+        return out;
     }
 }

@@ -249,6 +249,26 @@ public final class JailFiles {
         }
     }
 
+    /**
+     * A folder's permissions set, if it is a folder of root's (a link, or someone else's folder, is left alone): true
+     * when they changed.
+     */
+    public static boolean folderPermissions(Path root, Path folder, String permissions) throws IOException {
+        try (SecureDirectoryStream<Path> d = open(root, folder.getParent())) {
+            Path name = folder.getFileName();
+            BasicFileAttributes b = attributes(d, name);
+            if (b == null || !b.isDirectory()) return false;
+            PosixFileAttributeView v = d.getFileAttributeView(name, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+            PosixFileAttributes a = v.readAttributes();
+            Set<PosixFilePermission> want = PosixFilePermissions.fromString(permissions);
+            if (!"root".equals(a.owner().getName()) || a.permissions().equals(want)) return false;
+            v.setPermissions(want);
+            return true;
+        } catch (NoSuchFileException e) {
+            return false;
+        }
+    }
+
     /** An entry of a folder: its name, whether it is a regular file or a folder (never a link), its size and time. */
     public record Entry(String name, boolean file, boolean folder, long size, long modified) {}
 

@@ -176,6 +176,7 @@ public final class SitesToJails {
             step(log, "/usr/sbin/service", "php_fpm", "onestop");
             if (hostFpmOn()) return "the host's PHP-FPM did not stop (every site runs in a jail all the same)";
         }
+        ServiceLogs.rotationQuietly();   // the host's PHP-FPM log: nobody writes it any more
         log.line("== DONE: sites moved: " + n + "; every site runs in a jail; the host's PHP-FPM stopped and off");
         LOGGER.info("[SitesToJails] DONE: sites moved to the jails: " + n + "; the host's PHP-FPM off");
         return null;
@@ -264,6 +265,7 @@ public final class SitesToJails {
             return "the host's PHP-FPM did not start (switched off again; every site stays in its jail)";
         }
         SitePhp.settings.set(MOVED, "0");
+        ServiceLogs.rotationQuietly();   // the host's PHP-FPM writes its log again
         List<String> failed = new ArrayList<>();
         int n = moveAll(SitesToJails::inJails, "host", failed, log);
         List<String> left = inJails();

@@ -10,6 +10,9 @@ They are classes with a `main`, compiled against the jar already built and run b
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.PackageQueueTest
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.UpdateJobTest
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.PackageWayBackTest
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.WayBackTextsTest
+    java -De2e.vm=yes -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.WayBackDeletionE2ETest   # as root on the VM: a boot environment of its own, made and deleted
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.MysqlAccountRenewalTest
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.InterruptedJobRecoveryTest
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.SignedPlansTest
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.OsPatchStepsTest
@@ -271,6 +274,22 @@ log), created (its name, how to go back, which data would go back with it), remo
 changed, kept when packages changed with the oldest of its own pruned to three, never the one in use or for the next
 boot.
 
+**WayBackTextsTest** — every text that sends to a boot environment (`bectl activate`, or the panel's button) says, in both
+languages, that the databases go back with it. On FreeBSD's standard ZFS layout they are inside it: until 27/12/2026
+eight texts did not say so, and some said the opposite.
+
+**PkgBranchE2ETest** (as root, `-De2e.vm=yes`) — a change of package branch with the real pkg and the package servers out of
+reach: the branch, its configuration and its catalog are the ones from before. pkg throws a repository's catalog away
+when its address changes, before it has the new one; until 27/12/2026 the server was left without one, while the page said
+it was still there.
+
+**WayBackDeletionE2ETest** (as root on the VM, `-De2e.vm=yes`) — a boot environment deleted from the page gives its space
+back, with its snapshot, and the answer says how much it really was. Until 27/12/2026 the snapshot stayed.
+
+**MysqlAccountRenewalTest** — the daily look at the certificates the sites open MySQL with: what is due is made again
+without waiting for a start of the panel, never while a job holds the packages or MySQL is stopped, and a failure is
+said in the log and asked again the day after. Until 27/12/2026 only a start of the panel looked.
+
 **CatalogRefreshTest** — "pkg update" for the pages, the server's catalog and each PHP jail's (CatalogRefresh). Since
 pkg 2.9 an update also loads the list of every package's files: minutes. Until 17/12/2026 the Updates page ran it
 through `sh -c` under five minutes (the limit stopped the shell, pkg went on holding its lock) and simulated without
@@ -303,7 +322,8 @@ password), of a site's new ACME key, of a Kafka backup, the copy of a database a
 certificate key and pf's syntax test stayed too. The next write removes its own old copies (older than ten minutes,
 real files with its exact name: a write in progress, links, folders, other names stay); a failed write removes its
 own; copies in use stay; work folders go whole, never through a link, only the process's own; in the sources every
-temporary file or folder is made right after its leftovers are removed. On the VM, as root.
+temporary file or folder is made right after its leftovers are removed, and a shell line makes one only where the
+script removes it however it ends. On the VM, as root.
 **PanelLogRotationTest** — the panel's three logs (`panel.log`, `panel-web.log`, `panel-work.log`) are set aside past
 10 MB while it runs, not only at its next start (PanelLogRotation, every ten minutes): copied to `NAME.1` and emptied
 under daemon(8), which writes them with O_APPEND. The check can fail (a writer at its own position leaves zero bytes);
@@ -691,7 +711,10 @@ that readable by every user, its private key included), accounts/ and each accou
 through, root's alone (0700, 0600, no o+x) without a work part, clients/ 0700; and the installer, which makes the folder
 root:mysql 750 before the first certificate and gives no file to mysql. The CRL mysqld reads (ca-crl.pem) root:mysql
 0644, OpenSSL's database of what was revoked (crl/) root's alone. Five faults planted (client/ as before, wheel instead
-of the work part's group, o+x not added, crl/ like any file, the CRL not mysqld's), each caught.
+of the work part's group, o+x not added, crl/ like any file, the CRL not mysqld's), each caught. MySQL's certificate made by
+the installer's own lines, run by the test (27/12/2026): a client that checks 127.0.0.1, ::1 or localhost takes it, one that
+checks another address does not; made as until then, without names, it is refused, and names() tells one from the other for
+every kind of public address.
 
 **PhpJailsTest** (PHP-JAILS.md stage 1, 30/11/2026) — one jail per PHP version, made and removed by the panel as
 root. The pure parts: a package's name and its version (8.10 newer than 8.9), the versions offered (the two newest
@@ -760,6 +783,8 @@ has no PHP. The Home's PHP-FPM once moved: its state and its restart are the PHP
 the empty jail's nor the server's; with no site yet, its state is the default version's jail. SitePhpTest's section 6b: a new site after the move goes straight to the default version's jail, its page
 no longer offers the server's PHP, and a request for it all the same is refused where the move happens, the site left
 in its jail.
+The four texts asked and shown before a site goes into a jail name MySQL's restart and what the sites with a database do
+meanwhile, in both languages.
 
 **JailFilesTest** (PHP-JAILS.md stage 4, as root on the VM) — a jail's files as the server's root reads and writes them,
 never through a link, against a fake jail and a fake server file (a master.passwd): plain files read, replaced with
@@ -892,6 +917,11 @@ reads (0700, the copy 0600), two copies in the same second not written over each
 refuses puts the text of before back, with its mode, and loads it; a disabled pf is not asked to load; a link in place
 of pf.conf is not written through; in the sources, no statement writes pf.conf outside PfConfFile, PfPolicy and Fail2ban
 go through it. Eleven faults planted on the VM, all caught.
+
+**RcValueTest** (anywhere; on FreeBSD against the server's own `/etc/rc.subr`) — a switch of rc.conf read as FreeBSD reads it:
+`true`, `on` and `1` are on, like `YES`. No source of the panel compares with `YES` alone.
+
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.util.RcValueTest
 
 **ProcessStopTest** (anywhere) — a program the panel started is stopped also after the clock was stepped. On FreeBSD a
 process's start time moves with each step of the clock (ntpd's, or a virtual machine's that slept), and Java, which looks
@@ -1236,14 +1266,17 @@ cannot be written, a configuration changed after the preview. The real file syst
 service's, 077: with 022 a mode given to mkdir looks right anyway), and removed with the panel's file when nothing
 else is in them.
 
-**I18nTest** — the interface languages (I18n) and the page frame (Layout). The files
-lang/it.json and lang/en.json: they are read, they have the same keys, no empty text, the same
-{values} in the two languages, every plural with .one and .other. The pages: every {{t:key}} and
-every t('key') and panelTr('key') of the scripts, those written in the pages and those in
-src/main/resources/assets, exists in both languages, no {{t:...}} inside a script, and once
-completed they leave no placeholders. The language of a request (Accept-Language with the weights,
-the __Host-lang cookie) and the frame: entries of services not installed and empty sections that do
-not appear, the page you are on marked, the active language pressed.
+**I18nTest** — the interface languages (I18n) and the page frame (Layout). The languages are the files in
+lang/ named with their ISO 639-1 code, Italian and English first: those two complete, with the same keys;
+every language, however partial, with no key Italian does not have, no empty text, the same {values}, only the
+plural forms it has, valid date patterns and the text tags only (each rule is also tried on a wrong file made
+in the test). A missing text comes in English, then in Italian; the plural form follows the CLDR rules; the
+menu behind the globe is the same with two languages and with three. The pages: every {{t:key}} and every
+t('key') and panelTr('key') of the scripts, those written in the pages and those in src/main/resources/assets,
+exists in both languages, no {{t:...}} inside a script, and once completed they leave no placeholders. The
+language of a request (Accept-Language with the weights, the __Host-lang cookie) and the frame: entries of
+services not installed and empty sections that do not appear, the page you are on marked, the active language
+pressed.
 
 **TranslatedTest** — a text in every language of the panel (Translated), as a site's last request to
 Let's Encrypt keeps its reason, so that each reader gets it in their own language whoever asked, and
@@ -1267,6 +1300,11 @@ until CLASS-SPLIT.md stage 2e: only those 17 names, only as plain files, never t
 nginx_default/ and any other file stay, the folder goes only when empty; a second start removes
 nothing and logs nothing; Main's bootRepairs() runs it and nothing writes the pages any more. Runs
 anywhere, in a temporary folder; the last two checks read Main.java from src/ next to it.
+
+**NotInstalledTest** — a server without Kafka is a server where the panel never speaks of it (26/12/2026: MySQL's page had
+its card, the check of MySQL's certificates said that Debezium's was missing). Every page in every language for a server
+with nginx, PHP and MySQL only; with Kafka the same parts are there; the page of a service that is not installed answers
+"page not found"; the scripts ask `panelHas('kafka')` before they write about it.
 
 **PageAssetsTest** — the pages that live as files of their own (src/main/resources/pages, Pages)
 and the files they take their code from (src/main/resources/assets, Assets; CLASS-SPLIT.md, stage 2).
@@ -1529,7 +1567,9 @@ found by the browser flows) asks for the RSA key and MySQL, on a socket, takes t
 a wrong password still refused, cold and warm; over TCP the class refuses to answer at all; the
 installation script checks who listens with sockstat before root's new password goes, and the check
 is run for real against the real socket, a listener that is not MySQL's and none; in the sources, no
-root URL over TCP, no certificate on trust, every mysql and mysqldump as root on the checked socket.
+root URL over TCP, no certificate on trust, every mysql and mysqldump as root on the checked socket. `ready()`, which waits for a MySQL that
+is starting: nobody there and nobody starting (no, at once), starting and never there (no, after the wait), there after a
+while and refusing root (yes: it answered).
 
 **MysqlOwnershipTest** (as root on the VM, with `PANEL_SECRETS` naming the panel's secrets file,
 which it copies into its own folder) — what of MySQL's the panel takes as its own, and how far a
@@ -1558,7 +1598,7 @@ address, while no refusal writes one. Everything it makes starts with `mot` and 
 
 **MysqlConfigApiTest** (as root on the VM, with `PANEL_SECRETS` naming the panel's secrets file, which it copies into
 its own folder) — the MySQL settings page (`/mysql_config_api`) in the pages' shape (PAGES-SHAPE.md section 5), with the
-real handler. my.cnf and its backups are a temporary folder's, and MySQL's restart and reload and pf are replaced, so
+real handler. my.cnf and its backups are a temporary folder's, and MySQL's restart and pf are replaced, so
 MySQL, which other tests use at the same time, is never restarted; the readings ask the VM's MySQL as root, and the
 process killed is a connection of the test's own. It checks: no session 401, another method 405 with `GET, POST`, the
 token only in the X-CSRF-Token header (in the body: 403, nothing done), a body over 256 KiB 413, an action that is not
@@ -1573,7 +1613,7 @@ and in their line, the old switch closed taking everyone with it, the answer say
 parameters only; process ids numbers only; a backup by its name only (a folder, a link: 404); a my.cnf MySQL refuses
 (the real mysqld --validate-config: an unknown option, a value, a group not closed) 400 with MySQL's words, nothing
 written and MySQL not touched; one MySQL does not start with taken back and MySQL started again with the one of before
-(MysqlConfigChange, 25/12/2026), for every action that writes it; a restart or reload that did not work said as such; every change's line in the audit log with the
+(MysqlConfigChange, 25/12/2026), for every action that writes it; a restart that did not work said as such; `reload` no action at all (MySQL reads my.cnf only at its start); every change's line in the audit log with the
 administrator, what changed, the backup and the restart, and no line for a refusal; my.cnf unreadable said
 "IOException", MySQL refusing root said by its error number and SQLSTATE, never their words or a path (and
 MysqlLocal.said, which every MySQL page uses, never says a SQLSTATE that is not five letters or digits); and in the work
@@ -1890,7 +1930,8 @@ MySQL's own certificate back on the panel's CA at the start (MysqlServerCertMove
 Encrypt's of before gets a new server certificate of the same CA, which keeps what it signed, its chain removed and the
 settings put back; an import of before (its CA in place of the panel's, no client certificate could be made) gets a new
 set, and client certificates can be made again; openssl failing leaves everything as it was, said as NOT; settings not
-saved said, put back at the next start; the next start does nothing. Each value refused as it came with its status; the
+saved said, put back at the next start; the panel's own certificate without the names clients check it by, or without a
+public address set after it was made: a new one of the same CA, taken once (27/12/2026); the next start does nothing. Each value refused as it came with its status; the
 certificates made aside and put in place only when every step worked (a step made to fail keeps the set whole); the
 steps said in the panel's words, without a folder's path, and given with a refusal as its output; every action in the
 audit log. MySQL's TLS folder (three levels deep), the settings put in use, the CRL and the files the running MySQL
@@ -1944,7 +1985,15 @@ certificate), then the start's repair serves the panel's certificate at once, th
 applied, the TLS it had kept; after a restart the file is read. Then my.cnf root's alone and MySQL restarted on it, as
 a restore did until 05/12/2026: it does not start at all ("Failed to open required defaults file": FreeBSD's rc script
 gives it with --defaults-extra-file; the control); the start's repair makes it readable and starts MySQL again; a real
-restore and a restart leave it running. That part restarts MySQL, so the suite runs it without.
+restore and a restart leave it running. **The installation's TLS lines moved from my.cnf to the panel's own file**
+(27/12/2026): that file was made only by the SSL page's *Save*, and where nobody had pressed it MySQL never had the list of
+the revoked certificates. The same settings in the file, my.cnf otherwise as it was, `conf.d` included once; what a power
+cut leaves at each step ended at the next start; certificates that are not the panel's and a link in place of the file left
+alone. On the real MySQL, put back as the installation leaves it: a certificate revoked still opens a connection (the
+control), and after the start's steps it is refused, the same mysqld. Then MySQL as the terminal menu leaves it when it is
+installed again (its own socket, while the panel's file names the one of before): the steps after the installation move the
+socket and only then give the list, which reached nobody the other way round; and a MySQL just restarted is waited for. The
+parts on the real MySQL restart it, so the suite runs the class without them.
 
 **WorkChannelTest** — the channel between the root part and the work part (ROOT-REDUCTION.md stage 1, 29/11/2026), on
 a real unix socket: a work route forwarded with who signed in (administrator, role, permissions, language, the
@@ -2050,7 +2099,7 @@ The browser tests use the pages as the panel sends them, generated by PageGenera
 Italian and name.en.html in English, with all the services installed, plus the scripts'
 dictionaries in i18n/ (to be served as /i18n/it.js and /i18n/en.js). The pages are served with the
 panel's strict policy, as the panel serves every page (strict-policy.js: the policy and the recorder
-of the browser's refusals), and every refusal is a failure. Twenty of them also watch what a screen reader cannot
+of the browser's refusals), and every refusal is a failure. Twenty-three of them also watch what a screen reader cannot
 name (screen-reader-watch.js): every table, at load or drawn later by a script, with a name and its headers with a
 scope, every field and button shown with a name; one without is a failure:
 
@@ -2061,6 +2110,7 @@ scope, every field and button shown with a name; one without is a failure:
     NODE_PATH=$(npm root -g) node tests/empty-database-browser-test.js $D
     NODE_PATH=$(npm root -g) node tests/database-descriptions-browser-test.js $D
     NODE_PATH=$(npm root -g) node tests/database-certs-browser-test.js $D
+    NODE_PATH=$(npm root -g) node tests/new-password-browser-test.js $D [screenshots-folder]
     NODE_PATH=$(npm root -g) node tests/php-config-browser-test.js $D
     NODE_PATH=$(npm root -g) node tests/kafka-browser-test.js $D
     NODE_PATH=$(npm root -g) node tests/system-scripts-browser-test.js $D
@@ -2127,8 +2177,8 @@ script sets textContent or innerText of a button, a button-looking link or a hea
 is empty there for a script to fill (found by its id, written out or kept in a variable): it calls panelIconText
 (panel.js), which puts a decorative icon before the words as text; every icon written in the pages, the layout and
 the scripts has aria-hidden="true"; frame.css draws an icon for every notice's kind and for every green, red and
-yellow badge, with an empty alternative text, and one with its own icon keeps only that; panel.css gives every role's
-badge its icon; the language switch has its icon. It found the package dialog's title losing its icon at once.
+yellow badge, with an empty alternative text, and one with its own icon keeps only that; it gives every role's
+badge its icon; the language's button has its globe. It found the package dialog's title losing its icon at once.
 Planted: a button rewritten by id and through a variable, an empty title filled, an icon read aloud, a notice kind,
 a badge colour or a role without its icon, the language icon gone: each caught.
 
@@ -2136,14 +2186,14 @@ a badge colour or a role without its icon, the language icon gone: each caught.
 icon on everything that has one (18/12/2026, the owner's wish), on the sign-in page, the 23 pages of the menu and the
 first site's page, as the browser has them after their scripts ran on the panel's real answers, hidden dialogs, tabs
 and sign-in steps included: every button, button-looking link, tab, menu entry and dropdown item with words has an
-icon beside them, and the language switch (IT, EN) has the one before its group; every heading (h1 to h4) has one, or
-is marked data-icon-above with the icon drawn right above it (the sign-in page's name under the mark, the passkey's
-heading under its fingerprint); every notice (.alert) shows one, its own or the one frame.css draws for its kind (so
-its colour is never the only thing that says it); every badge coloured green, red or yellow shows an icon, its own
-or the one frame.css draws for its colour, and every role's badge the role's icon (panel.css); every icon is
-decorative (aria-hidden), the words say what it is. Floors (900 controls, 150 headings, 80 state and role badges)
-say that the pages were read. A script that rewrites a button's or a dialog
-title's words keeps the icon with panelIconText (panel.js). On the panel of before: 63 checks failed.
+icon beside them (the languages: the globe's button, and a tick for each in its list); every heading (h1 to h4) has
+one, or is marked data-icon-above with the icon drawn right above it (the sign-in page's name under the mark, the
+passkey's heading under its fingerprint); every notice (.alert) shows one, its own or the one frame.css draws for its
+kind (so its colour is never the only thing that says it); every badge coloured green, red or yellow shows an icon,
+its own or the one frame.css draws for its colour, and every role's badge the role's icon (frame.css); every icon is
+decorative (aria-hidden), the words say what it is. Floors (900 controls, 150 headings, 80 state and role badges) say
+that the pages were read. A script that rewrites a button's or a dialog title's words keeps the icon with
+panelIconText (panel.js). On the panel of before: 63 checks failed.
 
       BASE=https://<panel name>:2096 MAP="<panel name> <test machine's address>" PASSKEY=<credential .json> \
       CHROMIUM=<chrome binary> NODE_PATH=$(npm root -g) node tests/icons-browser-test.js
@@ -2179,12 +2229,18 @@ Reads the sources and the jar; anywhere.
 
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.ThirdPartyNoticesTest
 
+**component-colours.js** (for layout-browser-test.js, the same file in the two panels) — every component of Bootstrap,
+in every state that has a colour, in the page and in the sign-in page, light and dark: no blue of Bootstrap's own, text at
+4.5 to 1, a field's edge, a select's arrow and a switch's knob at 3 to 1, the chosen one of a list not like the others.
+
 **layout-browser-test.js** — the frame: the four sections of the sidebar and the entry of the page
-you are on, "Section › Page" in the top bar, "Skip to content" with the first Tab, the language
-switch (the request with the CSRF token, the page that comes back in English, the English scripts'
-dictionary, and back), the menu panel on the phone (it opens, takes the focus, closes with Esc and
-with the X), no sideways scrolling, the dark theme. The panel's questions: one at a time, each with
-its own answer, and "Go ahead" clicked while the window still fades in (Bootstrap does not close a
+you are on, "Section › Page" in the top bar, "Skip to content" with the first Tab, the globe with
+the language in use and its list (opened and closed with the keyboard, each language in its own
+language, the one in use ticked, the code alone on a phone and the list inside the page), the change
+(the request with the CSRF token, the page that comes back in English, the English scripts'
+dictionary, and back), the sidebar on the phone (it opens, takes the focus, closes with Esc and with
+the X), no sideways scrolling, the dark theme. The panel's questions: one at a time, each with its
+own answer, and "Go ahead" clicked while the window still fades in (Bootstrap does not close a
 window then) answers yes and closes it once open. The texts it expects are read by key from
 lang/it.json and lang/en.json.
 
@@ -2240,6 +2296,17 @@ is a number. Against the scripts from before 05/12/2026 it fails 40 checks, each
 review of 01/12/2026): on MySQL's own socket, checked to be MySQL's, the panel's connection is green
 with its sentence and the cipher says TLS is not needed there; in clear over the network it stays
 yellow, encrypted green.
+
+**new-password-browser-test.js** — a new password for a MySQL user (28/12/2026), on the page that changes it and on the
+page of a new database, in English and in Italian, at 1280, 390 and 320 pixels. The page that changes it generated one
+into a field of dots, with no way to see it or copy it, and left at once after the saving: nobody knew it any more. Now
+"Generate" shows it, the eye hides and shows it and says so to a screen reader, "Copy" puts exactly it in the
+clipboard; what is sent is what the field held; after the saving a card in the form's place, with the focus, says what
+was done, the database, the user and the password, and copies the three; a refusal leaves the form as it was; a browser
+that does not let the panel copy: the password selected, and that said; characters HTML reads stay text; back from the
+list the password is no more in the page. Three faults planted in databases.js (generated and still hidden, "Copy
+everything" without the password, the password written as HTML), all caught. **PageAssetsTest** keeps it so: no other
+script generates a password, and each page with that field has the card and does not leave by itself.
 
 **database-certs-browser-test.js** — each account's certificate on the databases page (MYSQL-ACCOUNT-CERTS.md 3.6,
 stage 5, 19/12/2026), in English and in Italian, the texts read from the language files by key, the list simulated and
@@ -2434,8 +2501,9 @@ page, script and Java file every modal-title is an h2, and no card says its titl
 title is a heading, class card-heading, with the header's look: panel.css).
 
 **PageShapeTest** — one look and one way of speaking for this panel and DaemoxCP Mail (23/12/2026): who knows one finds everything
-in the same place in the other. The same test is in both repositories. It wants page-shape.css to be, byte for byte, the
-file the two share (its SHA-256 is written in both tests: a change made in one panel only turns the other red); every
+in the same place in the other. The same test is in both repositories. It wants the six stylesheets every page has (panel.css, page-shape.css, readable.css, frame.css, look.css and
+touch-and-motion.css) to be, byte for byte, the files the two share (their SHA-256 are written in both tests: a change
+made in one panel only turns the other red), and every page to have them in that order; every
 page of the menu to have the menu's own name and icon as its title, once, and one sentence under it saying what the
 page is for; and one meaning for each colour, in every page and script: a restart is yellow, "Refresh" is grey, no light
 blue button, no card header or card edge of a colour of its own, every table's head with the same look. Each rule is
@@ -3020,8 +3088,12 @@ was linked after the page's and made them 300 px tall; on the pages of before it
 
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.gui.GuidedSetupTest       # openssl, a database/ folder of its own
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.gui.MenuTest
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.gui.ZoneListTest
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.InstallCheckTest   # as root on FreeBSD the real reading too
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.OutsideCheckTest
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.PortsTest
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.NginxReloadTest     # with nginx, on one of its own too
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.content.NotInstalledTest
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.ZoneDnsTest
     NODE_PATH=$(npm root -g) node tests/panel-door-browser-test.js <folder of the pages> [<folder for screenshots>]
     zsh tests/menu-mistakes.zsh web <ssh key> <host> <panel folder> <jar's name> <server's address>
@@ -3029,8 +3101,15 @@ was linked after the page's and made them 300 px tall; on the pages of before it
 **GuidedSetupTest** — menu option 2 one question at a time, on a terminal of 80 x 24 that is not there, key by
 key, in both languages: every window whole on the screen, every mistake of a first installation refused with its own
 words, then what is saved read back from the database. **MenuTest** — the menu in that same terminal: the next step at the
-top, every entry, the way out. **InstallCheckTest** — "Check the installation" and `--check`: a good installation says
+top, every entry, the way out. **ZoneListTest** — the time zone from the list of them all: none lost, the server's own
+kept by two Enters, a letter that goes to a city, Esc back to the areas, a name written wrong and asked again.
+**InstallCheckTest** — "Check the installation" and `--check`: a good installation says
 everything is in order, and each mistake is found by itself with what to do; what stops an installation before it starts.
+**PortsTest** — the panel on another port: one that a program of the server has is refused with its name, the advice names
+only ports the panel can have, and the port is written in nowhere else.
+**NginxReloadTest** — nginx's reload is over when the new configuration answers: on a real nginx of the test's own, asked
+right after it twenty times; a port another program has is a reload that failed, with nginx's reason; and no other code of
+the panel reloads nginx by itself.
 **OutsideCheckTest** — what a stranger gets from the panel's name, each answer told apart. **ZoneDnsTest** — the name asked
 of its own zone's name servers, with a DNS made by the test: who has just added a record and presses "Try again" hears the
 new answer, not the one the server's resolver remembers.
@@ -3150,3 +3229,17 @@ enters is started from it, as its own user): otherwise it does nothing.
 **ftp-browser-test.js** — the FTP users page and the card in the site's page, with the simulated server: off, on, the
 two certificates, each refusal beside its field, the password shown once and copied, the addresses with "add mine", a
 user whose folder is gone, a list not read, both languages, 320 px and the keyboard.
+
+**GuideDatesTest** — every guide (the READMEs and the two of tools/upgrade, in both languages) says when it was written
+and when it last changed: the dates are the kept ones, in the guide's own language, and a guide changed without its date
+fails. After changing a guide: `sh tools/guide-dates.sh`. Runs anywhere.
+
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.content.GuideDatesTest
+
+**NightRotationTest** — what is written after the night's rotation, with an nginx of the test's own and the real
+newsyslog: the visit after it is in the site's new log, and is lost when the site's logs/ is closed to nginx's workers, as
+it was until 28/12/2026; a server in that state put right without a reload; nginx's own logs and PHP-FPM's, left to the
+owner's newsyslog file when it has them; Kafka's old logs removed also where no installer wrote the line. As root on the
+VM, with nginx installed.
+
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.NightRotationTest

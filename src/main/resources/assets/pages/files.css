@@ -3,7 +3,7 @@
 .fm-bar nav { min-width: 0; }
 .fm-bar .breadcrumb { overflow-wrap: anywhere; }
 .fm-bar .breadcrumb button { background: none; border: 0; padding: .25rem 0; color: var(--bs-link-color); text-decoration: underline; min-height: 32px; text-align: left; overflow-wrap: anywhere; }
-[data-theme="dark"] .fm-bar .breadcrumb button { color: #8bb9fe; }
+[data-theme="dark"] .fm-bar .breadcrumb button { color: var(--link); }
 .fm-bar-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 #fmSite { max-width: 100%; width: auto; }
 
@@ -19,7 +19,7 @@
 .fm-sidebar { display: none; }
 .fm-main { min-width: 0; display: flex; flex-direction: column; }
 .fm-list { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-.fm-list.fm-over { outline: 3px dashed #0d6efd; outline-offset: -6px; }
+.fm-list.fm-over { outline: 3px dashed var(--kind-info); outline-offset: -6px; }
 .fm-find { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem .75rem; border-bottom: 1px solid var(--border-color); }
 .fm-find .form-control { flex: 1 1 12rem; width: auto; }
 .fm-selected { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem .75rem; border-bottom: 1px solid var(--border-color); background: var(--table-stripe); }
@@ -53,7 +53,7 @@
 .fm-fname { font-family: var(--bs-font-monospace); font-size: 1rem; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
 #fmCmWrap { flex: 1; min-height: 0; overflow: hidden; }
 .CodeMirror { height: 100%; font-size: 13.5px; line-height: 1.5; }
-.CodeMirror-gutters { border-right: 1px solid rgba(128,128,128,.25); }
+.CodeMirror-gutters { border-right: 1px solid var(--border-color); }
 .fm-statusbar { background: var(--table-stripe); border-top: 1px solid var(--border-color); padding: .25rem .75rem; font-family: var(--bs-font-monospace); font-size: .8rem; color: var(--text-secondary); display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem .75rem; }
 /* The whole window for the text: above the frame, below the panel's windows and notices. */
 .fm-editor.fm-full { position: fixed; inset: 0; z-index: 1045; height: auto; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
@@ -91,9 +91,8 @@
 .fm-tree { overflow: auto; flex: 1; padding: .25rem 0; }
 .fm-tree .fm-node { display: flex; align-items: center; gap: .25rem; padding: .2rem .5rem; cursor: pointer; white-space: nowrap; user-select: none; font-size: .9rem; }
 .fm-tree .fm-node:hover { background: var(--table-hover); }
-.fm-tree [aria-selected="true"] > .fm-node { background: rgba(13,110,253,.18); font-weight: 600; }
+.fm-tree [aria-selected="true"] > .fm-node { background: var(--wash-info); font-weight: 600; }
 .fm-tree [role="treeitem"]:focus { outline: none; }
-.fm-tree [role="treeitem"]:focus-visible > .fm-node { outline: 2px solid #0d6efd; outline-offset: -2px; }
-[data-theme="dark"] .fm-tree [role="treeitem"]:focus-visible > .fm-node { outline-color: #8bb9fe; }
+.fm-tree [role="treeitem"]:focus-visible > .fm-node { outline: 2px solid var(--kind-info); outline-offset: -2px; }
 .fm-tree .fm-open { width: 1.25rem; text-align: center; font-size: .75rem; color: var(--text-secondary); flex-shrink: 0; }
 .fm-tree .fm-node-name { overflow: hidden; text-overflow: ellipsis; }

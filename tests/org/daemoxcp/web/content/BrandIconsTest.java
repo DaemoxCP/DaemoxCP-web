@@ -118,9 +118,9 @@ public class BrandIconsTest {
                 signIn.contains("<div class=\"login-logo\"><img src=\"/vendor/mark.svg\" alt=\"\" class=\"brand-mark\" width=\"72\" height=\"72\"></div>"));
         check("the sign-in page: no icon font left in the logo", !signIn.contains("login-logo\"><i "));
         String css = Files.readString(Path.of("src/main/resources/assets/panel.css"));
-        String signInCss = Files.readString(Path.of("src/main/resources/assets/pages/sign-in.css"));
+        String frameCss = Files.readString(Path.of("src/main/resources/assets/frame.css"));
         check("the marks' sizes in the shared styles (.sidebar-mark, .brand-mark)",
-                css.contains(".sidebar-mark {") && signInCss.contains(".brand-mark {") && !signInCss.contains(".login-logo i"));
+                css.contains(".sidebar-mark {") && frameCss.contains(".brand-mark {"));
 
         System.out.println("== 5. The README ==");
         for (String readme : List.of("README.md", "README.it.md")) {

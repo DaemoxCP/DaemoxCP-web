@@ -201,15 +201,7 @@ public final class MysqlTlsActions {
                 if (mycnf.exists()) {
                     try {
                         String mycnfContent = java.nio.file.Files.readString(mycnf.toPath(), StandardCharsets.UTF_8);
-                        String cleaned = mycnfContent
-                            .replaceAll("(?m)^\\s*ssl-ca\\s*=.*\\n?", "")
-                            .replaceAll("(?m)^\\s*ssl-cert\\s*=.*\\n?", "")
-                            .replaceAll("(?m)^\\s*ssl-key\\s*=.*\\n?", "")
-                            .replaceAll("(?m)^\\s*ssl_ca\\s*=.*\\n?", "")
-                            .replaceAll("(?m)^\\s*ssl_cert\\s*=.*\\n?", "")
-                            .replaceAll("(?m)^\\s*ssl_key\\s*=.*\\n?", "")
-                            .replaceAll("(?m)^\\s*ssl[-_]crl\\s*=.*\\n?", "")
-                            .replaceAll("(?m)^\\s*require_secure_transport\\s*=.*\\n?", "");
+                        String cleaned = org.daemoxcp.web.system.MysqlTlsConf.withoutTls(mycnfContent);
                         // Determine the conf.d includedir path for this my.cnf location
                         String mycnfDir = new java.io.File(mycnfPath).getParent();
                         String includedirPath = mycnfDir + "/conf.d/";

@@ -97,6 +97,66 @@ public final class MysqlTlsConf {
         return v != null && (v.equalsIgnoreCase("ON") || v.equals("1") || v.equalsIgnoreCase("TRUE"));
     }
 
+    /** The installation's comment above its TLS lines in my.cnf (MysqlScript), and what is left in their place. */
+    public static final String INSTALLED_COMMENT = "# SSL Configuration";
+    public static final String MOVED_COMMENT = "# MySQL's TLS: in conf.d/panel-ssl.cnf, written by DaemoxCP Web";
+    static final String CONF = "panel-ssl.cnf";
+
+    /** my.cnf without its TLS lines (the certificates', the CRL's, require_secure_transport), which panel-ssl.cnf holds. Pure. */
+    public static String withoutTls(String cnf) {
+        return cnf.replaceAll("(?m)^\\s*ssl[-_](ca|cert|key|crl)\\s*=.*\\n?", "")
+                .replaceAll("(?m)^\\s*require_secure_transport\\s*=.*\\n?", "")
+                .replace(INSTALLED_COMMENT + "\n", MOVED_COMMENT + "\n");
+    }
+
+    /**
+     * The TLS lines the installation writes in my.cnf (MysqlScript: the panel's CA and server certificate) moved to the
+     * panel's own file, conf.d/panel-ssl.cnf, as the SSL page's "Save" does. Until 27/12/2026 only that button made the
+     * file: on a server where nobody had pressed it the list of revoked certificates never reached MySQL (MysqlCrl looks
+     * for the file), so a certificate revoked, or replaced, still opened a connection, and the start's other steps on
+     * MySQL's certificate were skipped. The same settings in another file: MySQL is not restarted.
+     *
+     * <p>Each step leaves settings MySQL can start with (the folder included, then the file with the same lines, then
+     * my.cnf without them), and the next start ends what a power cut left halfway. What was done, or null when my.cnf
+     * does not name the panel's certificates (moved already, or not the panel's).
+     */
+    static String ownFile() throws IOException {
+        Path cnf = MysqlSocket.myCnf();
+        if (cnf == null) return null;
+        Map<String, String> had = settings(Files.readString(cnf, StandardCharsets.UTF_8));
+        Path ssl = MysqlSslDir.path();
+        for (String[] f : new String[][]{{"ssl-ca", "ca-cert.pem"}, {"ssl-cert", "server-cert.pem"}, {"ssl-key", "server-key.pem"}})
+            if (!ssl.resolve(f[1]).toString().equals(had.get(f[0]))) return null;
+        Path dir = MysqlSocket.confDirMade(line -> LOGGER.info("[MysqlTlsConf] " + line));
+        Path conf = dir.resolve(CONF);
+        if (Files.isSymbolicLink(conf)) throw new IOException(conf + " is a link");
+        if (!Files.exists(conf, LinkOption.NOFOLLOW_LINKS))
+            write(conf, "[mysqld]\nssl-ca=" + had.get("ssl-ca") + "\nssl-cert=" + had.get("ssl-cert") + "\nssl-key=" + had.get("ssl-key")
+                    + "\nrequire_secure_transport=" + (on(had.get("require-secure-transport")) ? "ON" : "OFF") + "\n");
+        org.daemoxcp.web.handlers.mysql.MysqlConfigApi.writeMyCnf(cnf, withoutTls(Files.readString(cnf, StandardCharsets.UTF_8)));
+        return "MySQL's TLS settings moved from " + cnf + " to " + conf + ", the same ones: MySQL not restarted";
+    }
+
+    /**
+     * Right after MySQL's installation from the terminal menu (Main): its TLS settings in the panel's own file, then
+     * {@code socket} (MySQL's socket to its folder, which restarts it), and only then the list of revoked certificates
+     * given to the MySQL that runs, as the start does. A failure is said in the log and tried again at the next start.
+     *
+     * <p>The order matters: with MySQL installed again the panel's file for the socket is there already, and the MySQL
+     * just installed is not on that socket before the restart. The list, given before it, reached nobody and waited for
+     * the panel's next start (found by the release round of 1.0.6, 27/12/2026).
+     */
+    public static void afterInstallation(Runnable socket) {
+        try {
+            String moved = ownFile();
+            if (moved != null) LOGGER.info("[MysqlTlsConf] DONE: " + moved);
+        } catch (Exception e) {
+            LOGGER.warning("[MysqlTlsConf] MySQL's TLS settings not moved to the panel's own file, tried again at the next start: " + e.getMessage());
+        }
+        socket.run();
+        MysqlCrl.ensureAtBoot();
+    }
+
     /** The variables of the running server, by the file's names; null for one MySQL has none of. */
     static Map<String, String> running(Statement st) throws SQLException {
         Map<String, String> had = new LinkedHashMap<>();
@@ -172,8 +232,8 @@ public final class MysqlTlsConf {
 
     /**
      * At every start (RootPartStart, after MysqlSslDir, before MysqlCrl), as root: my.cnf and the panel's TLS
-     * configuration made readable by mysqld (an enabled MySQL that could not start on my.cnf started), and the running
-     * MySQL given what the TLS file names. Nothing of TLS when the panel has not configured it, or MySQL does not run
+     * configuration made readable by mysqld (an enabled MySQL that could not start on my.cnf started), the installation's
+     * TLS lines moved from my.cnf to the panel's own file ({@link #ownFile}), and the running MySQL given what the TLS file names. Nothing of TLS when the panel has not configured it, or MySQL does not run
      * (it reads the file at its start).
      */
     public static void ensureAtBoot() {
@@ -194,14 +254,17 @@ public final class MysqlTlsConf {
                     else LOGGER.warning("[MysqlTlsConf] MySQL is enabled and down, and did not start with " + cnf + " readable: see its error log");
                 }
             }
+            String moved = ownFile();
+            if (moved != null) LOGGER.info("[MysqlTlsConf] DONE: " + moved);
             Path conf = MysqlCrl.conf();
             if (conf == null) return;
             String made = readable(conf);
             if (made != null) LOGGER.info("[MysqlTlsConf] DONE: " + made);
-            if (!Shell.run(STATUS, "service", "mysql-server", "status").success()) return;
+            if (!PackageServices.runsOrStarts("mysql-server")) return;
             Map<String, String> want = settings(Files.readString(conf, StandardCharsets.UTF_8));
-            try (Connection c = org.daemoxcp.web.db.MysqlLocal.connect("root",
-                    org.daemoxcp.web.security.PanelSecrets.mysqlRootPassword(), "mysql", 5000)) {
+            String root = org.daemoxcp.web.security.PanelSecrets.mysqlRootPassword();
+            org.daemoxcp.web.db.MysqlLocal.ready(root);
+            try (Connection c = org.daemoxcp.web.db.MysqlLocal.connect("root", root, "mysql", 5000)) {
                 String r = applyRunning(c, want);
                 if (r == null) return;
                 if (r.startsWith("NOT")) LOGGER.warning("[MysqlTlsConf] " + r);

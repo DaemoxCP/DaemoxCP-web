@@ -39,7 +39,8 @@ import java.util.regex.Pattern;
  *       MAIL-PARITY.md stage 7), once, and readable.css once after every other style but the frame's and those rules
  *       (the readable colours win over the panel's and the page's own), the sign-in page as well;</li>
  *   <li>the script files build no event or style attribute, and use no eval, no new Function, no code in a string
- *       for a timer, no document.write;</li>
+ *       for a timer, no document.write; a password is generated in databases.js alone, for a field that shows and copies
+ *       it (Pages.newPassword), on pages that say it once after the saving (Pages.newPasswordSaved);</li>
  *   <li>panel.js declares no global a page declares with let, const or class (that would stop the whole page), and
  *       never el or csrfToken;</li>
  *   <li>/assets/ is served for the names of Assets only, to the web part as well, and nothing else;</li>
@@ -252,6 +253,24 @@ public class PageAssetsTest {
             for (Path p : walk.filter(x -> x.toString().endsWith(".js")).toList())
                 scripts.put(assets.relativize(p).toString(), Files.readString(p));
         }
+        // 28/12/2026: a MySQL user's new password was generated into a field of dots and lost with the saving.
+        List<String> lost = new ArrayList<>(), withField = new ArrayList<>();
+        for (Map.Entry<String, String> s : scripts.entrySet())
+            // file-upload.js draws the number of an upload, not a password.
+            if (!Set.of("databases.js", "file-upload.js").contains(s.getKey()) && (s.getValue().contains("databasePassword(") || s.getValue().contains("getRandomValues")))
+                lost.add(s.getKey() + " generates one of its own");
+        for (String name : filePages) {
+            String raw = Pages.template(name), script = scripts.getOrDefault("pages/" + name + ".js", "");
+            if (!raw.contains("{{NEW_PASSWORD:")) continue;
+            withField.add(name);
+            if (!raw.contains("{{NEW_PASSWORD_SAVED}}")) lost.add(name + " has no card after the saving");
+            if (!script.contains("newPasswordSaid(") || script.contains("location.href") || script.contains("panelSayNext(")) lost.add(name + " leaves with the password");
+        }
+        String field = Pages.newPassword("x");
+        for (String action : List.of("newPasswordShow", "newPasswordGenerate", "newPasswordCopy")) if (!field.contains("data-action=\"" + action + "\"")) lost.add("the field has no " + action);
+        check("a password the panel generates can be seen and copied, before and after the saving " + withField + (lost.isEmpty() ? "" : ", not: " + lost),
+                lost.isEmpty() && withField.equals(List.of("database-add", "database-password")));
+
         Pattern builds = Pattern.compile("\\son[a-z]+\\s*=\\s*\\\\?[\"']|\\bstyle\\s*=\\s*\\\\?[\"']|setAttribute\\(\\s*['\"](?:style|on[a-z]+)['\"]"
                 + "|\\beval\\s*\\(|new\\s+Function\\s*\\(|set(?:Timeout|Interval)\\s*\\(\\s*['\"`]|document\\.write|javascript:");
         List<String> bad = new ArrayList<>();

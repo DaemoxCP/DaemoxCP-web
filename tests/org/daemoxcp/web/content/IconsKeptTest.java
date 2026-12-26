@@ -25,7 +25,7 @@ import java.util.regex.Pattern;
  *     text, and a notice that has its own icon keeps only that one.
  *  5. The language switch (IT, EN) has the icon that names it.
  *  6. Every badge coloured for good, bad or watch out (green, red, yellow) shows an icon for its colour (frame.css),
- *     unless it has its own; every role's badge shows the role's icon (panel.css).
+ *     unless it has its own; every role's badge shows the role's icon (frame.css).
  *
  * Anywhere (it reads the sources), from the project root:
  *   java -cp tests org.daemoxcp.web.content.IconsKeptTest
@@ -131,9 +131,8 @@ public class IconsKeptTest {
 
         System.out.println("== 5. The language switch ==");
         String layout = Files.readString(Path.of("src/main/java/org/daemoxcp/web/content/Layout.java"));
-        check("the IT/EN group comes after the language icon, decorative",
-                layout.contains("\"<div class=\\\"lang-switch\\\"><i class=\\\"fas fa-language\\\" aria-hidden=\\\"true\\\"></i>\"")
-                        && frame.contains(".lang-switch { display: inline-flex;"));
+        check("the language button has the globe, decorative, and the language in use its tick",
+                layout.contains("<i class=\\\"fas fa-globe\\\" aria-hidden=\\\"true\\\"></i>") && frame.contains(".lang-switch .dropdown-item:not(.active) i { visibility: hidden; }"));
 
         System.out.println("== 6. Badges of a state and of a role ==");
         check("frame.css draws an icon before every green, red and yellow badge, in the solid font",
@@ -145,13 +144,12 @@ public class IconsKeptTest {
                             + "\"; content: \"\\" + kind[1] + "\" / \"\"; }"));
         }
         check("a badge with its own icon keeps only that one", frame.contains(".badge:has(i[class*=\"fa-\"])::before { content: none; }"));
-        String panelCss = Files.readString(Path.of("src/main/resources/assets/panel.css"));
         check("every role's badge has its icon",
-                panelCss.contains(".role-badge::before { font: var(--fa-font-solid); margin-right: .3em; }")
-                        && panelCss.contains(".role-badge.role-superadmin::before { content: \"\\f521\"; content: \"\\f521\" / \"\"; }")
-                        && panelCss.contains(".role-badge.role-admin::before { content: \"\\f505\"; content: \"\\f505\" / \"\"; }")
-                        && panelCss.contains(".role-badge.role-operator::before { content: \"\\f4fe\"; content: \"\\f4fe\" / \"\"; }")
-                        && panelCss.contains(".role-badge.role-viewer::before { content: \"\\f06e\"; content: \"\\f06e\" / \"\"; }"));
+                frame.contains(".role-badge::before { font: var(--fa-font-solid); margin-right: .3em; }")
+                        && frame.contains(".role-badge.role-superadmin::before { content: \"\\f521\"; content: \"\\f521\" / \"\"; }")
+                        && frame.contains(".role-badge.role-admin::before { content: \"\\f505\"; content: \"\\f505\" / \"\"; }")
+                        && frame.contains(".role-badge.role-operator::before { content: \"\\f4fe\"; content: \"\\f4fe\" / \"\"; }")
+                        && frame.contains(".role-badge.role-viewer::before { content: \"\\f06e\"; content: \"\\f06e\" / \"\"; }"));
 
         System.out.println(failed == 0 ? "\nALL PASSED" : "\n" + failed + " FAILED");
         System.exit(failed == 0 ? 0 : 1);

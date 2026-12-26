@@ -244,7 +244,10 @@ final class PackageUpdates {
                 return new JSONObject().put("level", "ok")
                         .put("text", I18n.tr("server.w.advisoryFor.2"));
             }
-            return new JSONObject().put("level", a[1]).put("text", I18n.tr(a[2]));
+            // Two of these speak of Kafka too: without it, what is left to say, or nothing.
+            boolean kafka = PackageUpgrade.withKafka();
+            if (a[0].equals("openjdk") && !kafka) continue;
+            return new JSONObject().put("level", a[1]).put("text", I18n.tr(a[0].equals("mysql-server") && !kafka ? a[2] + "NoKafka" : a[2]));
         }
         if (majorJump) {
             return new JSONObject().put("level", "check")

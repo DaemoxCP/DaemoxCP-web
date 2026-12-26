@@ -120,6 +120,13 @@ public class DatabaseDescriptionTest {
                         .put("description", "x".repeat(5000)).toString()).withCookie().withToken(csrf));
         check("creation with a body beyond its bound (4 KiB): 413, never read further", refused(s, 413, "server.common.tooLarge"));
 
+        // MySQL takes 32 characters for a user (64 for a database): until 27/12/2026 a longer name passed and MySQL's error came back.
+        s = FakeExchange.run(new CreateMysqlUserDatabase(), new FakeExchange("POST", "/insert_mysql_user_db",
+                new JSONObject().put("databaseName", "db_new").put("username", "u".repeat(33)).put("password", "Test1234!")
+                        .put("description", "Shop").toString()).withCookie().withToken(csrf));
+        check("creation with a user's name of 33 characters: refused before MySQL, with the message",
+                refused(s, 400, "server.db.badUserName") && Main.dbManager.mysqlUserOfDatabase("db_new") == null);
+
         UpdateMysqlDescription h = new UpdateMysqlDescription();
         int lines = FakeExchange.audit("MYSQL_DESCRIPTION_CHANGED").size();
         s = update(h, "u_desc", "db_desc", html, csrf);

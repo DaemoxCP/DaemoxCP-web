@@ -146,8 +146,9 @@ let panelPort = { success: true, port: 2096, from: 'cloudflare', name: 'panel.ex
 let proxyLast = { checkedAt: '2026-11-26T08:00:00Z', ok: true,
     v4: { added: ['198.51.100.0/24'], removed: [], official: ['173.245.48.0/20', '198.51.100.0/24'] },
     v6: { added: [], removed: ['2a06:98c0::/29'], official: ['2400:cb00::/32'] }, discardedV4: 0, discardedV6: 1 };
+let proxyRefusal = null;
 function proxyState() {
-    return { success: true, v4: ['173.245.48.0/20', '198.51.100.0/24'], v6: ['2400:cb00::/32'],
+    return { ...(proxyRefusal ? { behind: proxyRefusal } : {}), success: true, v4: ['173.245.48.0/20', '198.51.100.0/24'], v6: ['2400:cb00::/32'],
         urlV4: 'https://www.cloudflare.com/ips-v4', urlV6: 'https://www.cloudflare.com/ips-v6', builtInOn: '2026-09-02',
         source: 'cloudflare.com', updatedAt: '2026-11-26T08:00:00Z', last: { checkedAt: '2026-11-26T08:00:00Z', ok: true }, panelPort };
 }
@@ -232,7 +233,7 @@ async function serve(route) {
         window.setTimeout = (f, ms, ...a) => st(f, ms >= 15000 ? ms : Math.min(ms || 0, 20), ...a);
     });
 
-    // The parts hidden until a script shows them (class start-hidden in panel.css, since the strict policy refuses
+    // The parts hidden until a script shows them (class start-hidden in web.css, since the strict policy refuses
     // style="display:none"): none visible unless its script set its display.
     async function hiddenAtStart(pageName) {
         const [n, visible] = await page.evaluate(() => {
@@ -427,6 +428,14 @@ async function serve(route) {
         const t = document.getElementById('proxy-result').innerText;
         return t.includes('198.51.100.0/24') && t.includes('2a06:98c0::/29');
     }));
+    const proxySays = () => page.evaluate(() => document.getElementById('proxy-result').innerText);
+    check('  and pf goes by them too', (await proxySays()).includes(en('sysPage.proxyInForce')));
+    // Until 27/12/2026 a list pf had refused was said in pf's table all the same.
+    proxyRefusal = "pf's table NOT replaced (pfctl: Cannot allocate memory.)";
+    await run(T, 'proxyCheck()', 'proxy-result', en('sysPage.proxyBehind', { what: proxyRefusal }));
+    check('Settings: pf did not take the new list: said, and not that it goes by it', !(await proxySays()).includes(en('sysPage.proxyInForce')));
+    await run(T, 'proxyStatus()', 'proxy-result', en('sysPage.proxyBehind', { what: proxyRefusal }));
+    proxyRefusal = null;
     proxyLast = { checkedAt: '2026-11-26T09:00:00Z', ok: true, refused: 'too_wide_v4', v4: { added: ['10.0.0.0/8'], removed: [], official: [] },
         v6: { added: [], removed: [], official: [] } };
     await run(T, 'proxyCheck()', 'proxy-result', en('sysPage.proxyRefused.tooWide', { family: 'IPv4' }));

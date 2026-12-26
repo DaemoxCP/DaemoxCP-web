@@ -25,6 +25,8 @@ import java.util.regex.Pattern;
  *   <li>{{SCRIPTS:page}}: Bootstrap's script and the page's own. The CSRF token's field the page writes where it
  *       has it (inside a form, or before this). {{SCRIPTS:page:a.js,b.js}} loads the shared files a.js and b.js
  *       between the two, in that order: a page's script can call what they define as soon as it runs;</li>
+ *   <li>{{NEW_PASSWORD:id}}: the field of a new password, to be seen, generated and copied, and {{NEW_PASSWORD_SAVED}}:
+ *       the card that says it once after it is saved. The page loads databases.js, which has their actions;</li>
  *   <li>{{FOOTER}}: the footer, with this year;</li>
  *   <li>{{ASSET:name}}: the address of an asset, with its fingerprint.</li>
  * </ul>
@@ -39,6 +41,7 @@ public final class Pages {
     private static final Pattern HEAD = Pattern.compile("\\{\\{HEAD:([a-z0-9-]+)\\}\\}");
     private static final Pattern SCRIPTS = Pattern.compile("\\{\\{SCRIPTS:([a-z0-9-]+)(?::([a-z0-9.,-]+))?\\}\\}");
     private static final Pattern ASSET = Pattern.compile("\\{\\{ASSET:([a-z0-9/.-]+)\\}\\}");
+    private static final Pattern NEW_PASSWORD = Pattern.compile("\\{\\{NEW_PASSWORD:([A-Za-z]{1,40})\\}\\}");
     private static final Map<String, String> TEMPLATES = new ConcurrentHashMap<>();
 
     /** The page, ready for the request's step (PageRenderer). */
@@ -46,8 +49,53 @@ public final class Pages {
         String page = template(name);
         page = replace(HEAD, page, m -> head(m.group(1)));
         page = replace(SCRIPTS, page, m -> scripts(m.group(1), m.group(2)));
+        page = replace(NEW_PASSWORD, page, m -> newPassword(m.group(1)));
+        page = page.replace("{{NEW_PASSWORD_SAVED}}", newPasswordSaved());
         page = page.replace("{{FOOTER}}", footer());
         return replace(ASSET, page, m -> Assets.url(m.group(1)));
+    }
+
+    /**
+     * The field of a new password: shown or hidden, generated (and then shown), copied. Until 28/12/2026 the page that
+     * changes a MySQL user's password generated one into a field of dots, with no way to see it or copy it: once saved,
+     * nobody knew it.
+     */
+    static String newPassword(String id) {
+        return "<div class=\"input-group\">\n"
+             + "                    <input type=\"password\" class=\"form-control font-monospace new-password\" id=\"" + id + "\" name=\"" + id
+             + "\" required autocomplete=\"new-password\" autocapitalize=\"off\" spellcheck=\"false\">\n"
+             + passwordButton("newPasswordShow", id, "newPassword.show", "fa-eye", " aria-pressed=\"false\"")
+             + "                    <button class=\"btn btn-outline-secondary\" type=\"button\" data-action=\"newPasswordGenerate\" data-field=\"" + id
+             + "\" title=\"{{t:newPassword.generate}}\" aria-label=\"{{t:newPassword.generate}}\"><i class=\"fas fa-wand-magic-sparkles\" aria-hidden=\"true\"></i>"
+             + "<span class=\"d-none d-sm-inline ms-1\">{{t:dbAdd.generate}}</span></button>\n"
+             + passwordButton("newPasswordCopy", id, "newPassword.copy", "fa-copy", "")
+             + "                </div>";
+    }
+
+    /** A button of the field with an icon alone: its words for screen readers and in its title. */
+    private static String passwordButton(String action, String id, String key, String icon, String more) {
+        return "                    <button class=\"btn btn-outline-secondary\" type=\"button\" data-action=\"" + action + "\" data-field=\"" + id
+             + "\" title=\"{{t:" + key + "}}\" aria-label=\"{{t:" + key + "}}\"" + more + "><i class=\"fas " + icon + "\" aria-hidden=\"true\"></i></button>\n";
+    }
+
+    /** After the saving, in the form's place: the account and its password once, to be copied, and the way to the list. */
+    static String newPasswordSaved() {
+        return "<div class=\"card mb-4\" id=\"newPasswordSaved\" tabindex=\"-1\" role=\"region\" aria-labelledby=\"newPasswordSavedTitle\" hidden>\n"
+             + "            <div class=\"card-header\"><h2 class=\"card-heading\" id=\"newPasswordSavedTitle\"><i class=\"fas fa-key me-2\" aria-hidden=\"true\"></i>{{t:newPassword.saved.title}}</h2></div>\n"
+             + "            <div class=\"card-body\">\n"
+             + "                <p class=\"fw-bold\"><i class=\"fas fa-circle-check me-1\" aria-hidden=\"true\"></i><span id=\"savedDone\"></span></p>\n"
+             + "                <p>{{t:newPassword.saved.intro}}</p>\n"
+             + "                <dl class=\"row mb-3\">\n"
+             + "                    <dt class=\"col-sm-3\">{{t:dbList.col.database}}</dt><dd class=\"col-sm-9 text-long\"><code id=\"savedDatabase\"></code></dd>\n"
+             + "                    <dt class=\"col-sm-3\">{{t:dbAdd.username}}</dt><dd class=\"col-sm-9 text-long\"><code id=\"savedUser\"></code></dd>\n"
+             + "                    <dt class=\"col-sm-3\">{{t:dbList.col.password}}</dt><dd class=\"col-sm-9 text-long\"><code id=\"savedPassword\"></code></dd>\n"
+             + "                </dl>\n"
+             + "                <div class=\"d-flex flex-wrap gap-2\">\n"
+             + "                    <button type=\"button\" class=\"btn btn-primary\" data-action=\"newPasswordCopyAll\"><i class=\"fas fa-copy me-1\" aria-hidden=\"true\"></i>{{t:newPassword.saved.copy}}</button>\n"
+             + "                    <a href=\"/list_mysql_user_db\" class=\"btn btn-outline-secondary\"><i class=\"fas fa-check me-1\" aria-hidden=\"true\"></i>{{t:newPassword.saved.done}}</a>\n"
+             + "                </div>\n"
+             + "            </div>\n"
+             + "        </div>";
     }
 
     /** The HTML of a page as it is in the jar. */
@@ -63,10 +111,14 @@ public final class Pages {
         });
     }
 
-    /** The head of a panel page: DaemoxCP Web's icons (the browser tab's, a home screen's), the panel's styles and every page's shape (page-shape.css, the same file as DaemoxCP Mail's), the page's own after them, then the readable colours (they win over
-     *  both), the frame's (as they were), and last the rules for a finger and for less motion (touch-and-motion.css); the
-     *  shared scripts: panel.js, the session's warning, the restart strip (panel-reboot.js, which does nothing on a page
-     *  without its place in the frame). */
+    /**
+     * The head of a panel page. DaemoxCP Web's icons (the browser tab's, a home screen's). The styles: the panel's
+     * (panel.css), the few only this panel has (web.css), every page's shape, the page's own, then what wins over it: the
+     * readable colours, the notices and icons (frame.css), the project's look, and last the rules for a finger and for
+     * less motion. Every file but web.css and the page's own is, byte for byte, DaemoxCP Mail's, in the same order
+     * (PageShapeTest). The shared scripts: panel.js, the session's warning, the restart strip (panel-reboot.js, which
+     * does nothing on a page without its place in the frame).
+     */
     static String head(String page) {
         String own = Assets.exists("pages/" + page + ".css")
                 ? "    <link href=\"" + Assets.url("pages/" + page + ".css") + "\" rel=\"stylesheet\">\n" : "";
@@ -80,10 +132,12 @@ public final class Pages {
              + "    <link href=\"/fa/css/all.min.css\" rel=\"stylesheet\">\n"
              + editor(page)
              + "    <link href=\"" + Assets.url("panel.css") + "\" rel=\"stylesheet\">\n"
+             + "    <link href=\"" + Assets.url("web.css") + "\" rel=\"stylesheet\">\n"
              + "    <link href=\"" + Assets.url("page-shape.css") + "\" rel=\"stylesheet\">\n"
              + own
              + "    <link href=\"" + Assets.url("readable.css") + "\" rel=\"stylesheet\">\n"
              + "    <link href=\"" + Assets.url("frame.css") + "\" rel=\"stylesheet\">\n"
+             + "    <link href=\"" + Assets.url("look.css") + "\" rel=\"stylesheet\">\n"
              + "    <link href=\"" + Assets.url("touch-and-motion.css") + "\" rel=\"stylesheet\">\n"
              + "    <script src=\"" + Assets.url("panel.js") + "\"></script>\n"
              + "    <script src=\"" + Assets.url("panel-session.js") + "\"></script>\n"

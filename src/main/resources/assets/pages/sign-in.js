@@ -7,7 +7,7 @@
     function applyTheme(theme) { document.documentElement.setAttribute('data-theme', theme); const icon = document.getElementById('themeIconLogin'); if (icon) icon.className = theme === 'dark' ? 'fas fa-moon' : 'fas fa-sun'; }
     function toggleTheme() { const current = document.documentElement.getAttribute('data-theme'); const newTheme = current === 'dark' ? 'light' : 'dark'; localStorage.setItem('theme', newTheme); applyTheme(newTheme); }
     applyTheme(getTheme());
-    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (!localStorage.getItem('theme')) applyTheme(getBrowserTheme()); });
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme(getTheme()));
     window.toggleLoginTheme = toggleTheme;
 })();
 panelActions({ toggleLoginTheme: function () { window.toggleLoginTheme(); } });

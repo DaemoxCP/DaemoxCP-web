@@ -234,6 +234,14 @@ way: a MySQL certificate of another CA breaks the revocations and the sites' che
   panel: Let's Encrypt's leaf of a test CA moved without a restart, the CA and its key unchanged, `RELOAD TLS` taken
   again with the CRL (it was refused with 3888 before); an imported CA replaced by a new one of the panel's, the
   panel's client certificate and the CRL made again by themselves; the next start did nothing.
+- **MySQL's certificate with its names, and the CRL on a server where nobody saved the SSL page (27/12/2026).** Found by the
+  release round of 1.0.6 on a server installed from zero. The installation's certificate had no subjectAltName, so PHP
+  refused it with the lines of *How it connects* (they connect to 127.0.0.1 and check the certificate); and the
+  installation wrote MySQL's TLS settings in my.cnf, while the CRL and this section's step look for the panel's own file
+  (`conf.d/panel-ssl.cnf`), which only the SSL page's *Save* made: a revoked certificate still opened a connection. Now
+  the installation's certificate has its names, its settings go to the panel's file right after it, and at every start
+  `MysqlTlsConf` moves the lines of a server installed before and `MysqlServerCertMove` makes a certificate with the
+  names where the one in use lacks them (or lacks a public address set after): same CA, `RELOAD TLS`, no restart.
 - **The connectors' own users bound to Debezium's certificate (3.1), done.** A connector on this machine's MySQL
   always gives Debezium's keystore (verify_ca), and its user requires `SUBJECT '/CN=debezium/O=Panel/C=IT' AND ISSUER`
   the panel's CA from its creation: the keystore is made first and names the CA. At start, with the Kafka turn, a

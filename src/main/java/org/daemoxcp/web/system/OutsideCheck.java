@@ -91,7 +91,7 @@ public final class OutsideCheck {
         private Map<String, String> params() {
             return Map.of("name", name.isEmpty() ? "-" : name, "port", String.valueOf(port), "status", String.valueOf(status),
                     "addresses", addresses.isEmpty() ? I18n.tr("server.outside.thisServer") : addresses,
-                    "ports", HTTPS_PORTS.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(", ")),
+                    "ports", OwnPorts.free(),
                     "service", Product.ID);
         }
 

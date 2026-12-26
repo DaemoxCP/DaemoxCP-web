@@ -1,7 +1,3 @@
-function generatePassword() {
-    document.getElementById('newPassword').value = databasePassword();
-}
-panelActions({ generatePassword: generatePassword });
 function fetchUserData() {
     const params = new URLSearchParams(window.location.search);
     const username = params.get('user');
@@ -17,14 +13,15 @@ function fetchUserData() {
 }
 document.getElementById('changePasswordForm').addEventListener('submit', function(e) {
     e.preventDefault();
-    panelPost('/change_mysql_user', {
+    const saved = {
         username: document.getElementById('username').value,
         database: document.getElementById('database').value,
         newPassword: document.getElementById('newPassword').value
-    })
+    };
+    panelPost('/change_mysql_user', saved)
     .then(r => r.json())
     .then(data => {
-        if (data.success) { panelSayNext('success', t('dbPassword.changed')); window.location.href = '/list_mysql_user_db'; }
+        if (data.success) { newPasswordSaid(this, t('dbPassword.changed'), saved.database, saved.username, saved.newPassword); }
         else { panelSay('danger', t('common.error', { message: panelError(data, t('common.unknown')) })); }
     })
     .catch(() => panelSay('danger', t('common.error', { message: t('common.unknown') })));

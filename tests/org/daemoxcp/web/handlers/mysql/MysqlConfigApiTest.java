@@ -38,7 +38,7 @@ import java.util.stream.Stream;
  * request's address (r22).
  *
  * <p>my.cnf and its backups are a temporary folder's (MysqlConfigApi.myCnfPath, backupFolder); MySQL's restart and
- * reload, and pf, are replaced (restarter, reloader, pfFollows), while its check of a new my.cnf (mysqld
+ * pf are replaced (restarter, pfFollows), while its check of a new my.cnf (mysqld
  * --validate-config, MysqlConfigChange) is the real one: MySQL, which other tests use at the same time, is never
  * restarted and none of its settings changed (a parameter is set to the value it has). The reads ask the VM's MySQL as
  * root (PANEL_SECRETS, copied into this folder's config/); the process killed is this test's own connection.
@@ -53,8 +53,8 @@ public class MysqlConfigApiTest {
     static final MysqlConfigApi API = new MysqlConfigApi();
     static String csrf;
     static Path folder, cnf, backups;
-    static final AtomicInteger restarts = new AtomicInteger(), reloads = new AtomicInteger(), pf = new AtomicInteger();
-    static volatile boolean restartWorks = true, reloadWorks = true;
+    static final AtomicInteger restarts = new AtomicInteger(), pf = new AtomicInteger();
+    static volatile boolean restartWorks = true;
     /** How many of the next restarts end with MySQL not answering: 1 is a my.cnf MySQL does not start with. */
     static final AtomicInteger notStarting = new AtomicInteger();
     /** The list's "everyone", faked (MysqlClients is never touched here), whether setting it works, and the order of things. */
@@ -158,7 +158,7 @@ public class MysqlConfigApiTest {
 
     /** The state that a refusal must leave as it was: my.cnf, its backups, the audit log, the restarts, pf. */
     static String state() throws Exception {
-        return hash(cnf) + "|" + backupNames() + "|" + lines() + "|" + restarts.get() + "|" + reloads.get() + "|" + pf.get();
+        return hash(cnf) + "|" + backupNames() + "|" + lines() + "|" + restarts.get() + "|" + pf.get();
     }
 
     /** A backup's name: the time in UTC, "-2" and so on for a second one in the same second (MysqlConfigApi.createBackup). */
@@ -224,7 +224,6 @@ public class MysqlConfigApiTest {
             return new JSONObject().put("success", true).put("changed", changed);
         };
         MysqlConfigApi.tlsChoices = () -> new JSONObject().put("sslMode", "required").put("requireClient", 1);
-        MysqlConfigApi.reloader = () -> { reloads.incrementAndGet(); return reloadWorks; };
         MysqlConfigApi.pfFollows = pf::incrementAndGet;
         try {
             frame();
@@ -672,8 +671,8 @@ public class MysqlConfigApiTest {
     }
 
     static void restartReload() throws Exception {
-        OUT.println("\n== Restart and reload ==");
-        int r0 = restarts.get(), l0 = reloads.get();
+        OUT.println("\n== Restart ==");
+        int r0 = restarts.get();
         FakeExchange restarted = post(new JSONObject().put("action", "restart"));
         check("restart: MySQL restarted once, its line (" + last("MYSQL_RESTARTED") + ")", answered(restarted) && restarts.get() == r0 + 1
                 && last("MYSQL_RESTARTED").equals("Admin|success=true|" + FakeExchange.IP));
@@ -682,13 +681,13 @@ public class MysqlConfigApiTest {
         restartWorks = true;
         check("  not back: 500 \"did not restart\", its line says so", refused(notBack, 500, tr("server.mysqlConf.restartFailed"))
                 && last("MYSQL_RESTARTED").equals("Admin|success=false|" + FakeExchange.IP));
-        FakeExchange reloaded = post(new JSONObject().put("action", "reload"));
-        reloadWorks = false;
-        FakeExchange notReloaded = post(new JSONObject().put("action", "reload"));
-        reloadWorks = true;
-        check("reload: its line; refused by MySQL: 500 \"did not reload\" (it had no text), its line says so",
-                answered(reloaded) && reloads.get() == l0 + 2 && refused(notReloaded, 500, tr("server.mysqlConf.reloadFailed"))
-                && audit("MYSQL_RELOADED").equals(List.of("Admin|success=true|" + FakeExchange.IP, "Admin|success=false|" + FakeExchange.IP)));
+        // MySQL reads my.cnf only at its start and its rc.d script has no "reload": the button that was there until
+        // 27/12/2026 ended in an error every time.
+        String before = state();
+        FakeExchange reload = post(new JSONObject().put("action", "reload"));
+        check("reload: no such action (" + reload.getResponseCode() + "), nothing changed", reload.getResponseCode() == 400 && before.equals(state()));
+        if (Files.isRegularFile(Path.of("/usr/local/etc/rc.d/mysql-server")))
+            check("  mysql-server's rc.d script has no reload", !Files.readString(Path.of("/usr/local/etc/rc.d/mysql-server")).contains("extra_commands=\"reload"));
     }
 
     static void restore() throws Exception {

@@ -201,8 +201,9 @@ public class SafeTreeRaceTest {
             check("the links where tmp, logs and ssl go removed by the guard, tmp and logs real folders now (" + errors + ")",
                     Files.isDirectory(site.resolve("tmp"), LinkOption.NOFOLLOW_LINKS) && Files.isDirectory(site.resolve("logs"), LinkOption.NOFOLLOW_LINKS)
                             && !Files.exists(site.resolve("ssl"), LinkOption.NOFOLLOW_LINKS));
+            // logs/ 751 (28/12/2026): nginx's workers, www, enter it to open the logs again after the night's rotation.
             check("  logs/ root's with its two links into site_logs/, site_logs the user's: " + describe(site.resolve("logs")) + ", " + describe(site.resolve("site_logs")),
-                    describe(site.resolve("logs")).equals("root:" + USER + " rwxr-x---") && describe(site.resolve("site_logs")).equals(USER + ":" + USER + " rwxr-x---")
+                    describe(site.resolve("logs")).equals("root:" + USER + " rwxr-x--x") && describe(site.resolve("site_logs")).equals(USER + ":" + USER + " rwxr-x---")
                             && Files.readSymbolicLink(site.resolve("logs/php_errors.log")).toString().equals("../site_logs/php_errors.log")
                             && Files.readSymbolicLink(site.resolve("logs/cron.log")).toString().equals("../site_logs/cron.log")
                             && describe(site.resolve("site_logs/php_errors.log")).equals(USER + ":" + USER + " rw-r-----"));

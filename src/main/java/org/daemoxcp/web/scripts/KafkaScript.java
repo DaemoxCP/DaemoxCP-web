@@ -103,7 +103,10 @@ public class KafkaScript {
                 fi
                 # The lock goes back however the script ends: with set -e a failed pkg install used to stop the script
                 # before the line that put it back, and kafka stayed unlocked.
+                # The folder of the plugin's download goes too: a step that fails used to leave it in /tmp.
+                WORK=""
                 relock() {
+                    if [ -n "${WORK}" ]; then rm -rf "${WORK}"; fi
                     if [ "${KAFKA_WAS_LOCKED}" = "1" ] && ! pkg lock -l 2>/dev/null | grep -q '^kafka'; then
                         pkg lock -y kafka >/dev/null 2>&1 || true
                     fi

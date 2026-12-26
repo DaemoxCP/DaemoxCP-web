@@ -80,6 +80,8 @@ public final class Layout {
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{\\{LAYOUT:([a-z_]{1,40})\\}\\}");
     /** A page's title: {{TITLE}}, or {{TITLE:key|icon}} for a page the menu does not have (see titles). */
     private static final Pattern TITLE = Pattern.compile("\\{\\{TITLE(?::([A-Za-z0-9.]{1,60})\\|([a-z -]{1,60}))?\\}\\}");
+    /** What a page says only on a server that has a service, or only on one that has not (see onlyInstalled). */
+    private static final Pattern ONLY = Pattern.compile("\\{\\{(WITH|WITHOUT):([a-z]{1,20})\\}\\}(.*?)\\{\\{END\\}\\}", Pattern.DOTALL);
     /** Pages without a frame (the login) put only the language buttons here. */
     public static final String LANGUAGE_SWITCH = "{{LANGUAGE_SWITCH}}";
 
@@ -92,6 +94,7 @@ public final class Layout {
 
     /** The frame in place of the placeholder, for the installed services, the viewer and the language of this request. */
     public static String expand(String html, String lang, Set<String> installed, Viewer viewer) {
+        html = onlyInstalled(html, installed);
         // Each field's rule from its profile (rule r4): the same the server checks (InputProfiles).
         html = org.daemoxcp.web.security.InputProfiles.expand(html);
         // The panel's windows and notices go with the frame, or with the language buttons on a page without a
@@ -105,6 +108,22 @@ public final class Layout {
         String frame = sidebar(m.group(1), installed, viewer) + topbar(m.group(1), lang, viewer) + rebootFrame(viewer)
                 + shared + SESSION_DIALOG;
         return html.substring(0, m.start()) + frame + titles(html.substring(m.end()), m.group(1));
+    }
+
+    /**
+     * A page's parts about a service that this server may not have (26/12/2026: Kafka was not in the menu of a server
+     * without it, and MySQL's page had its card, the keys' page spoke of Debezium). {{WITH:kafka}}...{{END}} is there
+     * only when the service is installed, {{WITHOUT:kafka}}...{{END}} only when it is not. A script asks panelHas(service).
+     */
+    static String onlyInstalled(String html, Set<String> installed) {
+        return ONLY.matcher(html).replaceAll(m -> Matcher.quoteReplacement(
+                installed.contains(m.group(2)) == m.group(1).equals("WITH") ? m.group(3) : ""));
+    }
+
+    /** The service a page of the menu is for, by its address: a server without it does not have the page. Null: none. */
+    public static String serviceOf(String href) {
+        for (Section s : MENU) for (Item i : s.items()) if (i.href().equals(href)) return i.requires();
+        return null;
     }
 
     /** The menu's item, or one of the other pages', for a page; null when there is none. */
@@ -294,18 +313,29 @@ public final class Layout {
         return org.daemoxcp.web.i18n.I18n.escapeHtml(s == null ? "" : s).replace("{", "&#123;").replace("}", "&#125;");
     }
 
-    /** The IT/EN buttons, with the one of the current language pressed, after the icon that names them (frame.css). */
+    /** The language selector with the panel's languages. */
     static String languageSwitch(String lang) {
-        StringBuilder languages = new StringBuilder();
-        for (String l : org.daemoxcp.web.i18n.I18n.LANGUAGES) {
-            boolean current = l.equals(lang);
-            languages.append("<button type=\"button\" class=\"btn btn-outline-secondary").append(current ? " active" : "")
-                     .append("\" data-set-lang=\"").append(l).append("\" lang=\"").append(l).append("\" aria-pressed=\"")
-                     .append(current).append("\" title=\"{{t:layout.language.").append(l).append("}}\">")
-                     .append(l.toUpperCase()).append("</button>");
+        return languageSwitch(lang, org.daemoxcp.web.i18n.I18n.LANGUAGES);
+    }
+
+    /**
+     * The language selector: a button with a globe and the language in use, and behind it the list of the panel's
+     * languages with that one ticked. The same with two languages and with twenty. Each name is written in its own
+     * language, with lang= so that a screen reader pronounces it right; on a phone the button shows the code alone, the
+     * name staying for a screen reader (frame.css).
+     */
+    public static String languageSwitch(String lang, java.util.List<String> languages) {
+        StringBuilder choices = new StringBuilder();
+        for (String l : languages) {
+            choices.append("<li><button type=\"button\" class=\"dropdown-item").append(l.equals(lang) ? " active\" aria-current=\"true" : "")
+                   .append("\" data-set-lang=\"").append(l).append("\" lang=\"").append(l)
+                   .append("\"><i class=\"fas fa-check\" aria-hidden=\"true\"></i>").append(text(org.daemoxcp.web.i18n.I18n.nativeName(l))).append("</button></li>");
         }
-        return "<div class=\"lang-switch\"><i class=\"fas fa-language\" aria-hidden=\"true\"></i>"
-             + "<div class=\"btn-group btn-group-sm\" role=\"group\" aria-label=\"{{t:layout.language}}\">" + languages + "</div></div>";
+        return "<div class=\"dropdown lang-switch\"><button type=\"button\" class=\"btn btn-sm btn-outline-secondary dropdown-toggle\""
+                + " data-bs-toggle=\"dropdown\" aria-expanded=\"false\" title=\"{{t:layout.language}}\"><i class=\"fas fa-globe\" aria-hidden=\"true\"></i>"
+                + "<span class=\"visually-hidden\">{{t:layout.language}}: </span><span class=\"lang-name\" lang=\"" + lang + "\">" + text(org.daemoxcp.web.i18n.I18n.nativeName(lang))
+                + "</span><span class=\"lang-code\" aria-hidden=\"true\">" + lang.toUpperCase(java.util.Locale.ROOT) + "</span></button>"
+                + "<ul class=\"dropdown-menu dropdown-menu-end\">" + choices + "</ul></div>";
     }
 
     static String sidebar(String page, Set<String> installed, Viewer viewer) {
@@ -333,7 +363,9 @@ public final class Layout {
         }
         return """
 <a class="visually-hidden-focusable skip-link" href="#main">{{t:layout.skipToContent}}</a>
-<aside class="offcanvas-lg offcanvas-start sidebar" tabindex="-1" id="sidebar" aria-labelledby="sidebarTitle">
+<aside class="offcanvas-lg offcanvas-start sidebar" tabindex="-1" id="sidebar" aria-labelledby="sidebarTitle" data-installed="\
+""" + String.join(" ", new java.util.TreeSet<>(installed)) + """
+">
     <div class="offcanvas-header">
         <span class="offcanvas-title sidebar-brand p-0" id="sidebarTitle"><img src="/vendor/mark.svg" alt="" class="sidebar-mark" width="28" height="28">{{t:brand.name}}</span>
         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas" data-bs-target="#sidebar" aria-label="{{t:layout.closeMenu}}"></button>
@@ -386,7 +418,7 @@ public final class Layout {
         <a class="btn btn-sm btn-outline-secondary""" + (account ? " active\" aria-current=\"page" : "") + """
 " href="/account" title="{{t:nav.account}}"><i class="fas fa-user-gear" aria-hidden="true"></i><span class="d-none d-md-inline ms-1">""" + who + "</span>" + role + """
 </a>
-        <button type="button" class="btn btn-sm btn-logout text-white" id="logoutButton" title="{{t:nav.logout}}" aria-label="{{t:nav.logout}}"><i class="fas fa-right-from-bracket" aria-hidden="true"></i><span class="d-none d-md-inline ms-1">{{t:nav.logout}}</span></button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="logoutButton" title="{{t:nav.logout}}" aria-label="{{t:nav.logout}}"><i class="fas fa-right-from-bracket" aria-hidden="true"></i><span class="d-none d-md-inline ms-1">{{t:nav.logout}}</span></button>
     </div>
 </header>
 """;

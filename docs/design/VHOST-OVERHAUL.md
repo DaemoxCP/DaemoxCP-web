@@ -196,6 +196,15 @@ browser.
   kept, bzip2. Measured: nginx's master, reopening its logs on USR1, gives them to its workers' user (`www`, the group and
   640 kept: its workers reopen them too), so the new file is made `www:<site's user>` at once; a line naming an unknown
   user is skipped by newsyslog, the others still rotated.
+- **Corrected on 28/12/2026, found on a real server after its first midnight.** The measure above was taken in a folder
+  everybody may enter. A site's `logs/` was root's 750, its group the site's: on USR1 the master opened the new logs, the
+  workers (`www`) could not ("open() ... failed (13: Permission denied)" in nginx's own log), and went on writing in the
+  file just taken away, until nginx's next reload. Now `logs/` is 751: `www` passes, and nobody else lists it; at the first
+  start with this version the folders are opened and nginx asked to open its logs again, without a reload.
+  NightRotationTest rotates for real, with workers that are `www`, and sees the visit lost when the folder is closed.
+- **nginx's own logs and PHP-FPM's** (`ServiceLogs`, the same day): nothing on FreeBSD rotates them, and on a real server
+  PHP-FPM's was 241 MB. `/usr/local/etc/newsyslog.conf.d/daemoxcp-services.conf`: every night, fourteen kept; PHP-FPM's only
+  while the server's own PHP-FPM is on; a log another newsyslog file rotates is left to that one.
 - The certificate chain sent with the certificate moves to stage 3, where the template is written once.
 
 ### Stage 2, done (01/12/2026)

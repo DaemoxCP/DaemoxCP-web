@@ -151,7 +151,7 @@ public final class PackageServices {
     }
 
     /** One look, without waiting: it runs, or it is starting. For a page, and for what is noted before a job. */
-    static boolean runsOrStarts(String service) {
+    public static boolean runsOrStarts(String service) {
         return isActive(service) || starting(service);
     }
 

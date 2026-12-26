@@ -25,6 +25,9 @@ import java.util.Set;
  * In i18n/ there are the two dictionaries of the scripts, to be served as /i18n/it.js and
  * /i18n/en.js.
  *
+ * For the language tests: language-select.html, the language switch as it is with three languages (today the panel has
+ * two, so no page has it), and plural-categories.json, the plural form of every language for many numbers.
+ *
  * Usage:
  *   javac -cp target/daemoxcp-web.jar -d tests tests/org/daemoxcp/web/content/PageGenerator.java
  *   java  -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.content.PageGenerator /tmp/pages
@@ -60,6 +63,20 @@ public class PageGenerator {
                 skipped++;
             }
         }
+        write(new File(folder, "language-menu-three.html"),
+                I18n.render(Layout.languageSwitch("it", java.util.List.of("it", "en", "es")), "it"));
+        for (String lang : java.util.List.of("it", "en"))
+            write(new File(folder, "language-menu." + lang + ".html"),
+                    I18n.render(Layout.languageSwitch(lang, java.util.List.of("it", "en")), lang));
+        org.json.JSONObject plurals = new org.json.JSONObject();
+        long[] numbers = {1000, 1001, 1_000_000, 2_000_000, 3_000_000};
+        for (String lang : new java.util.TreeSet<>(I18n.PLURAL_RULES)) {
+            org.json.JSONObject byNumber = new org.json.JSONObject();
+            for (long n = 0; n <= 130; n++) byNumber.put(String.valueOf(n), I18n.pluralCategory(lang, n));
+            for (long n : numbers) byNumber.put(String.valueOf(n), I18n.pluralCategory(lang, n));
+            plurals.put(lang, byNumber);
+        }
+        write(new File(folder, "plural-categories.json"), plurals.toString());
         System.out.println("generated " + done + ", skipped " + skipped);
     }
 

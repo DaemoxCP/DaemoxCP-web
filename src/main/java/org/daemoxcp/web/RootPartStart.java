@@ -52,6 +52,8 @@ final class RootPartStart {
                 org.daemoxcp.web.system.MysqlClients.start();
                 // A connector stopped by a lost connection (a restart of MySQL, a start of the server) runs again (ConnectorRecovery).
                 org.daemoxcp.web.system.ConnectorRecovery.start();
+                // The certificates of the sites' MySQL accounts before their year ends, not only at the next start.
+                org.daemoxcp.web.system.MysqlAccountRenewal.start();
                 // The panel's logs set aside past 10 MB while it runs, not only at the next start (PanelLogRotation):
                 // here, by the panel the service starts, not by every server a test builds.
                 org.daemoxcp.web.system.PanelLogRotation.start();
@@ -130,6 +132,9 @@ final class RootPartStart {
      */
     static boolean startWebServer() {
         org.daemoxcp.web.system.StartedMark.clear();
+        // From the menu, whose start wrote pf's rules before the panel's data were typed: the port chosen in option 2 was
+        // still closed, and 2096 open (26/12/2026). The service has just written them (startCommon).
+        if (!Main.nonInteractive) org.daemoxcp.web.security.PfPolicy.ensure();
         try (ResultSet result_show = Main.dbManager.get_data_config()) {
             if (result_show.next()) {
                 String certContent = result_show.getString("panel_ssl_cert");
@@ -266,6 +271,8 @@ final class RootPartStart {
                 org.daemoxcp.web.system.MysqlClients.start();
                 // A connector stopped by a lost connection (a restart of MySQL, a start of the server) runs again (ConnectorRecovery).
                 org.daemoxcp.web.system.ConnectorRecovery.start();
+                // The certificates of the sites' MySQL accounts before their year ends, not only at the next start.
+                org.daemoxcp.web.system.MysqlAccountRenewal.start();
                 // The panel's log set aside past 10 MB while it runs (PanelLogRotation).
                 org.daemoxcp.web.system.PanelLogRotation.start();
 
@@ -422,6 +429,8 @@ final class RootPartStart {
         // What root wrote in /tmp with a fixed name until 28/11/2026, the certificate challenges a restart leaves, and
         // Kafka's pid files its uninstall left.
         org.daemoxcp.web.system.OldTempFiles.run();
+        // The package catalogs a change of branch cut halfway had put aside.
+        org.daemoxcp.web.system.PkgBranch.dropCatalogsLeft();
         // Kafka's nightly log cleanup as kafka, not as root (28/11/2026).
         org.daemoxcp.web.system.KafkaLogsCron.ensureAtBoot();
         // The comments and the cron mark the panel wrote in Italian until 25/11/2026 (r26): in English.

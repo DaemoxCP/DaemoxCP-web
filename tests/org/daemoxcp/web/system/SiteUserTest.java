@@ -308,6 +308,8 @@ public class SiteUserTest {
                 && fake.commands.contains("safetree link " + homeDir + "/logs/php_errors.log ../site_logs/php_errors.log -")
                 && fake.commands.contains("safetree link " + homeDir + "/logs/cron.log ../site_logs/cron.log -")
                 && fake.commands.stream().noneMatch(c -> c.startsWith("safetree file " + homeDir + "/logs/")));
+        check("  logs/ itself 751, after its files got their rights: nginx's workers open the logs again after the night's rotation",
+                fake.position("safetree entry " + homeDir + "/logs root:example_it_2 751") > fake.position("safetree tree " + homeDir + "/logs root:example_it_2 u+rwX,g+rX,g-w,o-rwx"));
         check("site_logs the user's (750), php_errors.log and cron.log made inside it and owned by the user (640)",
                 fake.commands.contains("safetree folder " + homeDir + "/site_logs - -")
                 && fake.commands.contains("safetree tree " + homeDir + "/site_logs example_it_2:example_it_2 u+rwX,g+rX,g-w,o-rwx")
@@ -444,6 +446,8 @@ public class SiteUserTest {
                 fake.commands.contains("safetree guard " + guarded + " - -") && fake.commands.contains("safetree guard " + guarded + "/logs - -")
                         && fake.commands.contains("safetree guard " + guarded + "/ssl - -")
                         && fake.position("safetree guard " + guarded + "/ssl") < fake.position("safetree link " + guarded + "/logs/php_errors.log"));
+        check("  and logs/ open to nginx's workers (751): the sites made before too",
+                fake.commands.stream().anyMatch(c -> c.startsWith("safetree entry " + guarded + "/logs root:") && c.endsWith(" 751")));
 
         System.out.println("\n== Deleting the site ==");
         Path archive = Files.createDirectories(root.resolve("archive"));

@@ -19,6 +19,9 @@ import java.util.regex.Pattern;
  * as it, Kafka itself) put there. Removing old files needs no more than kafka's own rights, so the line's user is
  * kafka. The installer writes it so now; at every start this class moves the installer's older line, and only that
  * line, to kafka. A file that is not the installer's, or a link, is left alone.
+ *
+ * <p>A Kafka installed before the installer wrote the file had none (28/12/2026: 5157 old logs on a real server): it is
+ * written at the start when Kafka's log folder is there, kafka's, and there is no file of that name.
  */
 public final class KafkaLogsCron {
 
@@ -26,7 +29,13 @@ public final class KafkaLogsCron {
 
     private KafkaLogsCron() {}
 
-    static Path file = Path.of("/usr/local/etc/cron.d/kafka-logs");
+    static Path file = Path.of("/usr/local/etc/cron.d/kafka-logs"), logs = Path.of("/var/log/kafka");
+    /** Whose the log folder must be. */
+    static String owner = "kafka";
+    /** The file as the installer writes it (KafkaScript). */
+    static final String TEXT = "# Written by DaemoxCP Web: Kafka's rolled log files older than 14 days are removed.\n"
+            + "SHELL=/bin/sh\nPATH=/bin:/usr/bin\n"
+            + "15 4 * * * kafka find /var/log/kafka -type f -name '*.log.*' -mtime +14 -delete\n";
 
     /** The installer's line, with root as its user. */
     static final Pattern ROOT_LINE = Pattern.compile(
@@ -35,10 +44,20 @@ public final class KafkaLogsCron {
     /** At every start (RootPartStart.bootRepairs), as root. */
     public static void ensureAtBoot() {
         try {
+            if (writeIfMissing()) LOGGER.info("[KafkaLogsCron] DONE: " + file + " written: Kafka's logs older than 14 days removed every night, as kafka");
             if (apply()) LOGGER.info("[KafkaLogsCron] DONE: " + file + " removes Kafka's old logs as kafka, no longer as root");
         } catch (Throwable t) {
             LOGGER.warning("[KafkaLogsCron] not applied: " + t.getMessage());
         }
+    }
+
+    /** The file for a Kafka that has none: true when written. */
+    static boolean writeIfMissing() throws IOException {
+        if (Files.exists(file, LinkOption.NOFOLLOW_LINKS) || !Files.isDirectory(logs, LinkOption.NOFOLLOW_LINKS)
+                || !Files.getOwner(logs, LinkOption.NOFOLLOW_LINKS).getName().equals(owner)) return false;
+        if (!Files.isDirectory(file.getParent(), LinkOption.NOFOLLOW_LINKS)) Files.createDirectories(file.getParent());
+        AtomicReplace.text(file, TEXT, "rw-r--r--");
+        return true;
     }
 
     /** True if the file was changed. */

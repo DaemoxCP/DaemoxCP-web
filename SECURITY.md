@@ -11,7 +11,7 @@ Report it privately on GitHub: on the [DaemoxCP/DaemoxCP-web](https://github.com
 
 Please include:
 
-- the version and the build, from the panel (*System*, the panel's service card);
+- the version and the build, from the panel (*Updates*, *DaemoxCP Web version*);
 - what an attacker can do, and from where: the internet, a site, a site's user, the panel, a user on the server;
 - the steps to reproduce it. Try them only on a server of your own, never on someone else's.
 

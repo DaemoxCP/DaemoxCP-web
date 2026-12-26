@@ -123,7 +123,7 @@ final class PackageUpgrade {
         if (runsThePanel) {
             String notNow = org.daemoxcp.web.system.JavaUpdate.notNow();
             SystemApi.addCheck(checks, "java", I18n.tr("server.java.check"), notNow == null ? "check" : "block",
-                    notNow == null ? I18n.tr("server.java.stops") : notNow);
+                    notNow == null ? I18n.tr(withKafka() ? "server.java.stops" : "server.java.stopsNoKafka") : notNow);
             if (notNow != null) block = true;
         }
         if (java.nio.file.Files.exists(java.nio.file.Paths.get(SystemApi.MAINT_STATE))) {
@@ -402,5 +402,10 @@ final class PackageUpgrade {
                 job.write("=== " + job.outcome + " ===");
             }
         }
+    }
+
+    /** Whether Kafka is on this server: it is named only where it is (NotInstalledTest). */
+    static boolean withKafka() {
+        return org.daemoxcp.web.Main.dbManager != null && org.daemoxcp.web.Main.dbManager.isServiceInstalled("kafka");
     }
 }

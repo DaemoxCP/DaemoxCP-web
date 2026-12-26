@@ -225,9 +225,11 @@ async function refusedToSave(page, click, key, action) {
             await page.waitForFunction(() => !document.querySelector('#panelConfirmModal.show'), null, { timeout: 5000 }).catch(() => { });
         }
         if (p.file === 'home') {
-            console.log('  -- the language button');
+            console.log('  -- the language menu');
             const n = await notices(page);
-            await page.evaluate(() => document.querySelector('[data-set-lang="it"]').click());
+            await page.evaluate(() => {
+                document.querySelector('[data-set-lang="it"]').click();
+            });
             const said = await notice(page, n);
             check('  a language refused: the server\'s words in red (' + (said && said.kind + ': ' + said.text) + ')',
                 said && said.kind === 'danger' && said.text.includes(REFUSAL));

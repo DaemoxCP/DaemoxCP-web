@@ -29,6 +29,13 @@ public class SimplePage implements HttpHandler {
         Responses.addSecurityHeaders(exchange);
         try {
             if (!HostCheck.check_host(exchange)) { HostCheck.refuse(exchange); return; }
+            // A page the menu does not have on this server, because its service is not installed: not there by its address
+            // either. Until 26/12/2026 /kafka opened on a server without Kafka, every one of its numbers an error.
+            String service = org.daemoxcp.web.content.Layout.serviceOf(exchange.getRequestURI().getPath());
+            if (service != null && WebConfig.configured() && !WebConfig.installedServices().contains(service)) {
+                SSLWebServer.pageNotFound(exchange);
+                return;
+            }
             // In the web part, as the root part says (SessionView, stage 6); its expiry moves on there.
             SessionView.Info session = SessionView.of(exchange);
             if (session == null) {

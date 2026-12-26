@@ -100,6 +100,15 @@ public class SitesToJailsTest {
         var keepPlace = SitesToJails.place;
         var keepPlacement = SitesToJails.placement;
         List<String> log = new ArrayList<>();
+        // The logs' rotation written by the two moves: in a folder of the test's, never the server's.
+        Path services = Files.createTempDirectory("sitestojails-services"), keepRotation = ServiceLogs.rotation, keepLogs = ServiceLogs.nginxLogs, keepPid = ServiceLogs.fpmPid;
+        List<Path> keepFiles = ServiceLogs.newsyslogFiles;
+        var keepEnabled = ServiceLogs.fpmEnabled;
+        ServiceLogs.rotation = services.resolve("daemoxcp-services.conf");
+        ServiceLogs.nginxLogs = Files.createDirectory(services.resolve("nginx"));
+        ServiceLogs.fpmPid = services.resolve("none.pid");
+        ServiceLogs.newsyslogFiles = List.of();
+        ServiceLogs.fpmEnabled = () -> enabled;
         try {
             PhpJails.runner = SitesToJailsTest::answer;
             SitesToJails.runner = SitesToJailsTest::answer;
@@ -138,6 +147,7 @@ public class SitesToJailsTest {
             check("  then the host's PHP-FPM switched off and stopped (onestop: rc's stop does nothing once switched off), after the last site",
                     asked.indexOf("/usr/sbin/sysrc php_fpm_enable=NO") > asked.indexOf("place c.example.net default")
                             && asked.indexOf("/usr/sbin/service php_fpm onestop") > asked.indexOf("/usr/sbin/sysrc php_fpm_enable=NO") && !hostFpm && !enabled);
+            check("  its log no longer rotated, nginx's are", Files.readString(ServiceLogs.rotation).contains("/access.log\t") && !Files.readString(ServiceLogs.rotation).contains("php-fpm"));
             check("  moved: new sites go to the jail, and they did from the first site on (a site made meanwhile goes there too)",
                     SitesToJails.moved() && movedDuring.size() == 3 && movedDuring.stream().allMatch(b -> b));
             asked.clear();
@@ -194,6 +204,7 @@ public class SitesToJailsTest {
             check("done: " + r, r == null && "".equals(placements.get("a.example.net")) && "".equals(placements.get("b.example.net")));
             check("  the host's PHP-FPM switched on and started before anyone moved", asked.indexOf("/usr/sbin/sysrc php_fpm_enable=YES") < asked.indexOf("/usr/sbin/service php_fpm start")
                     && asked.indexOf("/usr/sbin/service php_fpm start") < asked.indexOf("place a.example.net host") && hostFpm);
+            check("  its log rotated again", Files.readString(ServiceLogs.rotation).contains("php-fpm.log\troot:wheel\t"));
             check("  new sites on the host again, from before the first site moved", !SitesToJails.moved() && movedDuring.stream().noneMatch(b -> b));
             reset("a.example.net", "b.example.net");
             SitesToJails.forward(log::add);
@@ -314,6 +325,8 @@ public class SitesToJailsTest {
         } finally {
             VirtualHost.vhosts = keepV; PhpJails.confDir = keepConf; PhpJails.jailsRoot = keepRoot; PhpJails.runner = keepJ; SitesToJails.runner = keepR; SitePhp.settings = keepSet;
             SitesToJails.makeJail = keepMake; SitesToJails.place = keepPlace; SitesToJails.placement = keepPlacement;
+            ServiceLogs.rotation = keepRotation; ServiceLogs.nginxLogs = keepLogs; ServiceLogs.fpmPid = keepPid; ServiceLogs.newsyslogFiles = keepFiles; ServiceLogs.fpmEnabled = keepEnabled;
+            try (Stream<Path> s = Files.walk(services)) { for (Path q : s.sorted(Comparator.reverseOrder()).toList()) Files.delete(q); }
             if (root != null) try (Stream<Path> s = Files.walk(root)) { for (Path q : s.sorted(Comparator.reverseOrder()).toList()) Files.delete(q); }
         }
 
@@ -338,6 +351,15 @@ public class SitesToJailsTest {
                 action.contains("jails = SitesToJails::moved;") && action.contains("jailFpm = SitesToJails::homeFpm;")
                         && action.contains("boolean inJails = service == 2 && jails.getAsBoolean();")
                         && status.contains("service.equals(\"2\") && ServiceAction.jails.getAsBoolean()") && status.contains("ServiceAction.jailFpm.test(5)"));
+
+        // MySQL's socket moves with the first site (MysqlSocket.ensure restarts it): on 28/12/2026, on a real server, the sites
+        // with a database answered 500 for ten seconds, and the question before had said that they keep answering.
+        for (String lang : List.of("en", "it")) {
+            org.json.JSONObject texts = new org.json.JSONObject(Files.readString(Path.of("src/main/resources/lang/" + lang + ".json")));
+            for (String key : List.of("php.sites.toJailsHint", "php.sites.toJailsConfirm", "vhostMod.phpVersion.hint", "vhostMod.phpVersion.confirm"))
+                check(lang + ".json, " + key + ": MySQL's restart and what the sites with a database do meanwhile",
+                        texts.getString(key).contains("MySQL") && texts.getString(key).contains("database"));
+        }
 
         System.out.println("\n" + (failed == 0 ? "ALL GREEN" : failed + " CHECKS FAILED"));
         System.exit(failed == 0 ? 0 : 1);

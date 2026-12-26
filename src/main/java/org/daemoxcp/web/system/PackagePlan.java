@@ -345,6 +345,13 @@ public final class PackagePlan {
         return d.matches("/[A-Za-z0-9._/-]{1,200}") ? d : "/var/db/pkg";
     }
 
+    /** The copies of pkg's database a simulation unlocks packages in: where, their name before Java's own number, their age. */
+    private static final java.nio.file.Path COPIES = java.nio.file.Path.of("/var/tmp");
+    private static final String COPY = "daemoxcp-simulation.";
+    /** mktemp's letters too: what a simulation of a panel before 1.0.6 left. */
+    static final Pattern COPY_NAMES = Pattern.compile("daemoxcp-simulation\\.[A-Za-z0-9]{1,20}");
+    static final java.time.Duration COPY_AGE = java.time.Duration.ofHours(6);
+
     /**
      * What {@code pkg upgrade} would do on 'packages' (all, if the list is empty) after
      * removing the lock from 'toUnlock'.
@@ -365,19 +372,22 @@ public final class PackagePlan {
         String copy = null;
         try {
             if (!toUnlock.isEmpty()) {
+                // Before the free space is measured: a copy that an interrupted simulation left, hundreds of megabytes,
+                // goes away here. A simulation lasts minutes, hours never: a younger one may be another job's.
+                try {
+                    AtomicReplace.removeLeftoverFolders(COPIES, COPY_NAMES, java.time.Instant.now().minus(COPY_AGE).plus(AtomicReplace.LEFTOVER_AGE));
+                    copy = java.nio.file.Files.createTempDirectory(COPIES, COPY).toString();
+                } catch (java.io.IOException e) {
+                    return failure(I18n.tr("server.packagePlan.simulate.4", java.util.Map.of("reason", e.getClass().getSimpleName())));
+                }
                 String db = dbFolder();
                 long kb = number(sh("du -sk \"$1\" 2>/dev/null | cut -f1", 120, db));
                 long free = number(sh("df -k /var/tmp 2>/dev/null | tail -1 | awk '{print $4}'", 30));
                 if (kb <= 0) return failure(I18n.tr("server.packagePlan.simulate.2", java.util.Map.of("db", String.valueOf(db))));
                 if (free < kb * 2)
                     return failure(I18n.tr("server.packagePlan.simulate.3", java.util.Map.of("p", String.valueOf((kb / 1024)), "p2", String.valueOf((free / 1024)))));
-                copy = sh("mktemp -d /var/tmp/daemoxcp-simulation.XXXXXX 2>/dev/null", 30);
-                if (!copy.matches("/var/tmp/daemoxcp-simulation\\.[A-Za-z0-9]{6,}")) {
-                    String oddFolder = copy;
-                    copy = null;
-                    return failure(I18n.tr("server.packagePlan.simulate.4", java.util.Map.of("oddFolder", String.valueOf(oddFolder))));
-                }
-                Result cp = run("cp -Rp \"$1\"/. \"$2\"/ 2>&1", 600, db, copy);
+                // The copy's own date after it: -p gives the folder pkg's, days old, and the next simulation would take it for a leftover.
+                Result cp = run("cp -Rp \"$1\"/. \"$2\"/ 2>&1; e=$?; touch \"$2\"; exit $e", 600, db, copy);
                 if (!cp.succeeded()) return failure(I18n.tr("server.packagePlan.simulate.5", java.util.Map.of("p", String.valueOf(cp.output().trim()))));
                 for (String n : toUnlock) {
                     Result u = run("pkg -o PKG_DBDIR=\"$1\" unlock -y \"$2\" 2>&1", 60, copy, n);
@@ -397,7 +407,7 @@ public final class PackagePlan {
                     .put("onBackup", copy != null)
                     .put("command", "pkg upgrade -n -U" + list);
         } finally {
-            // The copy always goes away. The path is the one created by mktemp and verified above.
+            // The copy always goes away, whatever happened: the path is the one made above.
             if (copy != null) run("rm -rf \"$1\"", 300, copy);
         }
     }

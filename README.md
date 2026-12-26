@@ -21,6 +21,8 @@ nginx · PHP-FPM · MySQL · Apache Kafka® + Debezium · fail2ban · Cloudflare
 
 **English** · [Italiano](README.it.md)
 
+Written: 17 November 2026 · Last changed: 28 December 2026
+
 <img src="docs/screenshots/en/home.png" alt="The DaemoxCP Web dashboard: the services, the sites and what there is to do on the server" width="900">
 
 </div>
@@ -116,10 +118,10 @@ it. It is **careful**:
   encrypted (FTP with explicit TLS), with a Let's Encrypt certificate for a name of its own or with the server's. You say
   from which IPv4 and IPv6 addresses each user may enter; for every other address the ports do not answer.
 - **Site backups**. The site's user archives its folders and root adds only `ssl/`; links are stored as links. The
-  archives, like the SQL dumps and the SQL files to import, are readable by root only.
+  archives are readable by root only; the SQL dumps and the SQL files to import, by the panel's work part.
 - **Cron**: the site's jobs, with a log of each run. Root's crontab, and that of any other account with uid 0 (such
   as FreeBSD's `toor`), is shown but read-only: every line of it would be a command as root. So is the web part's own
-  user's, `daemoxcp_web`: its lines would run as the user that holds the sign-in.
+  user's, `daemoxcp_web`: its lines would run as the panel's web part.
 - **PHP**: the PHP-FPM configuration, as text. PHP-FPM's master runs as root, so the lines that would make it load or
   open something are refused, with their line number: an extension with a path or not installed, `extension_dir`, a
   preload, `include`, logs outside `/var/log`, a pool user other than `www`.
@@ -197,7 +199,7 @@ it. It is **careful**:
   moving the schedule. Every change of its settings and every send is in the audit log.
 - Sign-in without passwords: **passkeys** (WebAuthn), one-time codes by email, or a code from the server console.
   Administrators with roles.
-- Interface in **English and Italian**.
+- Interface in **English and Italian** (another language is one more file: see [Languages](#languages)).
 
 ---
 
@@ -241,10 +243,10 @@ documentation (`203.0.113.0/24`, `2001:db8::/32`).</sub>
 | Operating system | **FreeBSD 15.1-RELEASE or later**, amd64 or arm64. Nothing else. FreeBSD 15.0 reached its end of life on 30 September 2026 and no longer gets security fixes. In FreeBSD's installer choose **Distribution Sets**: on a base system installed as *Packages* (pkgbase) the panel works, but FreeBSD's own updates are yours to install. |
 | File system | **ZFS**: each PHP version's jail is a ZFS dataset, snapshotted before its updates; the panel's upgrades use boot environments. Without ZFS the jails are refused. |
 | Disk | besides the sites and MySQL, about 550 MB for each PHP version's jail (a whole FreeBSD userland and that PHP). |
-| Memory | at least 2 GB, and what your sites and MySQL need; with Kafka add its heaps — the broker 1 GB and Kafka Connect 1–2 GB recommended (set on the *Kafka* page). |
+| Memory | at least 2 GB, and what your sites and MySQL need. With Kafka 8 GB: Kafka and Kafka Connect get an eighth of the memory each when they are installed, and Connect works better with 1–2 GB (the *Kafka* page changes both). |
 | Network | a public address. IPv4, or IPv4 and IPv6, is the simplest; with IPv6 only the sites work too, but GitHub has no IPv6 address: the panel's files are downloaded on another computer and copied over. |
 | Cloudflare | **recommended, not required** (the free plan is enough). With a site's domain on Cloudflare the panel writes its DNS records and gets and renews its Let's Encrypt certificate. [Without Cloudflare](#without-cloudflare) says what changes. |
-| Access | root over SSH with a key. |
+| Access | root, from a user of yours with an SSH key. |
 | Java | OpenJDK 25 (`pkg install openjdk25`). |
 | A name for the panel | passkeys need the panel to be reached by a domain name, not a bare IP address. |
 
@@ -273,7 +275,7 @@ Hetzner, behind Cloudflare. You need none of the three: any server or virtual ma
 | What | Runs as | Notes |
 |---|---|---|
 | **DaemoxCP Web**, root part | `root` | It manages the machine: packages, services, sites, users. It also decides the sign-in: it checks the passkeys and the codes, keeps the sessions and writes the administrators. It opens no network port: it serves only the web part, over a unix socket (`/var/run/daemoxcp-web/root.sock`, which only the web part's user can open) |
-| **DaemoxCP Web**, work part | `daemoxcp_work` | The pages that need no root moved here, one area at a time (ROOT-REDUCTION.md; so far the Cloudflare accounts, the database pages, the SQL import and export, the Kafka page's connectors, with their creation and deletion, topics and presets, the MySQL page's reads, the sites' pages and the file manager): their code runs as this user, with only the secrets they need, so a defect in it gives this user, not root. What they still need root for (an audit line, the passkey confirmation, a file to import that root left unreadable) they ask over a socket of root's for it alone (`/var/run/daemoxcp-web-ops/ops.sock`), and only while the administrator's request that needs it is in flight. It opens no network port: the root part forwards it the requests it has checked, over a unix socket of its own (`/var/run/daemoxcp-web-work/work.sock`, which only root can open), with who signed in, never the session. If it does not start, its pages say so and why, and nothing falls back to root |
+| **DaemoxCP Web**, work part | `daemoxcp_work` | The pages that need no root moved here, one area at a time (ROOT-REDUCTION.md; so far the Cloudflare accounts, the database pages, the SQL import and export, the Kafka page's connectors, with their creation and deletion, topics and presets, the MySQL page's reads, the sites' pages and the file manager): their code runs as this user, with only the secrets they need, so a defect in it gives this user, not root. What they still need root for (an audit line, the passkey confirmation, a file to import that root left unreadable) they ask over a socket of root's for it alone (`/var/run/daemoxcp-web-ops/ops.sock`), and only while the administrator's request that needs it is in flight, or, for the job that request started, within 30 minutes of its end. It opens no network port: the root part forwards it the requests it has checked, over a unix socket of its own (`/var/run/daemoxcp-web-work/work.sock`, which only root can open), with who signed in, never the session. If it does not start, its pages say so and why, and nothing falls back to root |
 | **DaemoxCP Web**, web part | `daemoxcp_web` | The panel's port (2096), the sign-in page and the pages of the menu, asking the root part whether each session is valid. From someone not signed in, only the sign-in's own requests reach the root part (the passkey's answer, the code typed), checked by the closed list; every other request goes there only with a valid session |
 | nginx master | `root` | opens the web ports, reads the TLS keys |
 | nginx workers | `www` | serve the requests |
@@ -294,15 +296,17 @@ Hetzner, behind Cloudflare. You need none of the three: any server or virtual ma
 - **Secrets are kept outside the database**, in `config/panel-secrets.properties` next to the jar, readable by
   root only. They are:
   - the MySQL root password and the SMTP password;
+  - Kafka's passwords and that of Debezium's keystore, where Kafka is installed;
   - the panel's TLS private key;
   - the keys that encrypt (AES-256-GCM) the stored MySQL user passwords and the Cloudflare tokens, and the
     sign-in's own key for the administrators' email.
 - **The web part has a secrets file of its own**, `config/web-secrets.properties`, which the root part writes: the TLS
   key only. Not the sign-in's keys nor the SMTP password: the root part signs in and sends the codes.
 - **The work part has a secrets file of its own**, `work-config/work-secrets.properties`, which the root part writes:
-  the key that encrypts the Cloudflare tokens and the sites' MySQL passwords, and the MySQL root password for the
-  database pages. Its data (`work/`, with its database `work.db`: the Cloudflare accounts, the sites' MySQL users) is its own,
-  0700; the root part never opens it, and asks the work part for what it needs.
+  the key that encrypts the Cloudflare tokens and the sites' MySQL passwords, the MySQL root password for the database
+  pages, and the password of Kafka Connect's API for the connectors. Its data (`work/`, with its database `work.db`:
+  the Cloudflare accounts, the sites' MySQL users) is its own, 0700; the root part never opens it, and asks the work
+  part for what it needs.
 - **Whoever took the web part over could not make themselves an administrator**: no sign-in database, no session of
   its own, no say in who signed in or confirmed. They could act only while a real administrator is signed in, within
   that one's role: that limit stays as long as the browser talks to the web part.
@@ -321,15 +325,15 @@ Hetzner, behind Cloudflare. You need none of the three: any server or virtual ma
   certificate) must have its strict shape, or the request is refused before any handler.
 - **The panel's database** (`database/daemoxcp-web.db`) is readable by root only, and so is `database/auth/`, with the
   administrators, their passkeys and the one-time codes.
-- **MySQL client certificates, revoked one by one.** The panel connects with a certificate of its own
-  (`configurations_files/mysql/ssl/client/`, CN `daemoxcp-panel`), read by the panel only: its work part, for the SQL
-  import (0750 and 0640, group `daemoxcp_work`). An app that needs a client certificate gets its own, downloaded from
-  the MySQL SSL page, where each one can be revoked on its own: the panel keeps a list of revoked certificates signed by
-  its CA (`ca-crl.pem`, MySQL's `ssl_crl`), MySQL refuses a revoked certificate from then on, and the others keep
+- **MySQL client certificates, revoked one by one.** Each MySQL account of the sites has a certificate of its own
+  (`configurations_files/mysql/ssl/accounts/<account>/`, 0750 and 0640, group `daemoxcp_work`): the site has its copy,
+  and the panel's SQL import connects with it. An app that needs a client certificate gets its own, downloaded from
+  the MySQL SSL page, where each one can be revoked on its own: the panel keeps a list of revoked certificates signed
+  by its CA (`ca-crl.pem`, MySQL's `ssl_crl`), MySQL refuses a revoked certificate from then on, and the others keep
   working. Until 30/11/2026 the panel kept a copy of the last certificate made, with its key, where every user of the
-  machine could read it: the page shows it, to be revoked. With an imported CA there is no list: its certificates are
-  revoked by whoever owns it. When the panel's CA changes, Debezium's own client certificate is made again with it,
-  and the connectors that use it are restarted.
+  machine could read it: at its start the panel revokes it and removes it by itself. With an imported CA there is no
+  list: its certificates are revoked by whoever owns it. When the panel's CA changes, Debezium's own client
+  certificate is made again with it, and the connectors that use it are restarted.
 - **The panel answers only to its own name.** Its sign-in failures go to `/var/log/daemoxcp-web-auth.log`, which
   the `daemoxcp-web-auth` fail2ban jail reads. After five failures in ten minutes, the address is blocked for an
   hour:
@@ -337,16 +341,19 @@ Hetzner, behind Cloudflare. You need none of the three: any server or virtual ma
   - by the panel itself, which answers 403. When the panel's name goes through Cloudflare's proxy, pf only sees
     Cloudflare's addresses, never the visitor's, so the panel's own block is the one that counts. An IPv6
     address is blocked with its whole /64.
-- **Dangerous operations ask who you are first**: packages, updates and the system, the services (PHP, MySQL,
-  Kafka), the panel's settings and the administrators; a site's edit form (its names, its certificate and key), its
-  deletion and its key; deleting and downloading a site backup. Confirm with your passkey, with a code by email, or with a
-  code from the server console (`java -jar daemoxcp-web.jar --access-code <name>`); it lasts 5 minutes, for that
-  session only. Every question has Cancel first, so Enter and Esc say no.
+- **Dangerous operations ask who you are first**: packages, updates and the system, the services (PHP, MySQL, Kafka),
+  the panel's settings and the administrators; a site's edit form (its names, its certificate and key), its deletion
+  and its key; deleting and downloading a site backup; the FTP users and their server; the Cloudflare accounts; your
+  own passkeys and email. Confirm with your passkey, with a code by email, or with a code from the server console
+  (`java -jar daemoxcp-web.jar --access-code <name>`); it lasts 5 minutes, for that session only. Every question has
+  Cancel first, so Enter and Esc say no.
 
 **Network**
 - **pf lets in only what is needed**, written by the panel at every start: SSH on the ports sshd uses (left exactly
   as it was), the sites (443), the panel (2096, only from Cloudflare's addresses when its name goes through
-  Cloudflare), and MySQL only as the MySQL page says (below). Outgoing, everything passes. If `/etc/pf.conf` has
+  Cloudflare), and MySQL only as the MySQL page says (below). Outgoing, everything passes, except
+  what the sites' programs must not reach: port 25 of any server (mail goes out through a provider, on 465 or 587), and
+  the panel, Kafka and the FTP server on this machine; and the provider's metadata service answers only root. If `/etc/pf.conf` has
   rules of your own, the panel leaves it as it is and says so in its log.
 - **Port 80 is closed by default.** Behind Cloudflare's proxy, Cloudflare itself sends `http://` to `https://`
   (*Always Use HTTPS*) and reaches the server on 443. For names whose DNS points straight at the server, turn on
@@ -414,16 +421,18 @@ Hetzner, behind Cloudflare. You need none of the three: any server or virtual ma
 - **The panel behind Cloudflare, from your addresses only (recommended)**: its name proxied by Cloudflare, 2096 open
   at your provider only to Cloudflare's addresses, and a custom rule at Cloudflare that blocks every address but
   yours, so nobody else even sees its sign-in page (*Installation*, *Before you start*).
-- **Cloudflare's addresses, kept up to date.** The panel uses Cloudflare's addresses twice: to believe the visitor's
-  real address (`CF-Connecting-IP`) only when the connection comes from Cloudflare, and in pf. Once a day, ten minutes
+- **Cloudflare's addresses, kept up to date.** The panel uses Cloudflare's addresses three times: to believe the
+  visitor's real address (`CF-Connecting-IP`) only when the connection comes from Cloudflare, in nginx for the same
+  reason on the sites, and in pf. Once a day, ten minutes
   after it starts and then every day, it downloads <https://www.cloudflare.com/ips-v4> and
   <https://www.cloudflare.com/ips-v6>, compares them with the list in use, adds the new ranges and removes the ones
-  that are gone. *Settings* › *Real address of whoever knocks* shows the list, the last check and what it changed,
-  and *Check now* does it at once. A list of whom to trust must not change on any answer, so a new list is taken only
-  if both downloads answered properly, every line is a valid range no wider than any of Cloudflare's, and no family
-  loses more than half of its ranges at once. Otherwise the list stays as it is, and the page and the periodic report
-  say why. When the only reason is that more than half of a family would go (Cloudflare may really do it one day), the
-  page shows what the new lists add and remove, and *Take the new lists* takes them after you confirm who you are.
+  that are gone. *Settings* › *Real address of whoever knocks* shows the list, the last check and what it changed, and
+  *Check now* does it at once. A list of whom to trust must not change on any answer, so a new list is taken only if
+  both downloads answered properly, every line is a valid range, none wider than a /10 (IPv4) or a /16 (IPv6), and no
+  family loses more than half of its ranges at once. Otherwise the list stays as it is, and the page and the periodic
+  report say why. When the only reason is that more than half of a family would go (Cloudflare may really do it one
+  day), the page shows what the new lists add and remove, and *Take the new lists* takes them after you confirm who
+  you are.
 - **The panel's port only from Cloudflare.** When the panel's name goes through Cloudflare's proxy (it resolves only to
   Cloudflare's addresses), pf lets 2096 in only from Cloudflare's addresses, a table the update above refreshes at once
   without reloading the rest of pf. Then whoever knows the server's address cannot reach the panel straight, even if the
@@ -454,9 +463,9 @@ server that already does something else, read it before installing.
 
 | When | What changes |
 |---|---|
-| **The terminal menu or the panel starts**, from the first time | the firewall `pf`, only when the server has no `/etc/pf.conf`: SSH stays open as it was, then 443, the panel's port and what the network itself needs. A `pf.conf` of yours is never touched. A few lines in `/etc/sysctl.conf`: no user sees another's processes or makes a hard link to another's file. `/var/cron/allow`, who may use crontab: root, the people and the sites' users. `/boot/loader.conf.d/daemoxcp-web.conf`: the accounting of resources, for the limits of each site, from the next restart. Two users without a password or a shell, `daemoxcp_web` and `daemoxcp_work`. The update program `/usr/local/sbin/daemoxcp-web-update` and the folder `/var/db/daemoxcp-web/` |
+| **The terminal menu or the panel starts**, from the first time | the firewall `pf`, only when the server has no `/etc/pf.conf`: SSH stays open as it was, then 443, the panel's port and what the network itself needs. A `pf.conf` of yours is never touched. A few lines in `/etc/sysctl.conf`: no user sees another's processes or makes a hard link to another's file. `/var/cron/allow`, who may use crontab: root, the people and the sites' users. `/boot/loader.conf.d/daemoxcp-web.conf`: the accounting of resources, for the limits of each site, from the next restart. Two users without a password or a shell, `daemoxcp_web` and `daemoxcp_work`. The update programs `/usr/local/sbin/daemoxcp-web-update` (the panel's) and `/usr/local/sbin/daemoxcp-web-java` (Java's), and the folder `/var/db/daemoxcp-web/` |
 | **Menu, 1)** | the time zone, the clock's synchronisation, the DNS resolvers (`/etc/resolv.conf`, `/etc/dhclient.conf`) |
-| **Menu, 3)** | the packages nginx, sqlite3, python3, zip, fail2ban and dotnet-host (the small launcher for a site's .NET program). `nginx.conf` is written again: of one changed by hand a copy stays beside it. PHP goes into a jail of its own, in a ZFS dataset, with its `/etc/jail.conf.d/daemoxcp_php84.conf` |
+| **Menu, 3)** | the packages nginx, sqlite3, python3, zip, fail2ban and dotnet-host (the small launcher for a site's .NET program). `nginx.conf` is written again: of one changed by hand a copy stays beside it. PHP goes into a jail of its own, in a ZFS dataset, with its `/etc/jail.conf.d/daemoxcp_php84.conf`. The logs of the two are rotated every night, unless a newsyslog file of yours does it already |
 | **Menu, 4)** | the packages mysql84-server, mysql84-client and pv, `my.cnf` and MySQL's own certificates in `/home/panel/configurations_files/mysql/`. The databases of a MySQL already there are set aside, never deleted |
 | **Menu, 5)** | the package kafka with its configuration, the Debezium connector, and the server's name in `/etc/hosts` if it is not there |
 | ***Panel autostart*** | the service `/usr/local/etc/rc.d/daemoxcp_web` |
@@ -464,16 +473,19 @@ server that already does something else, read it before installing.
 | **A Let's Encrypt certificate** | the package acme.sh, run by its own user `acme` |
 | **The FTP server**, turned on from *FTP users* | the package pure-ftpd, the service `/usr/local/etc/rc.d/daemoxcp_ftp`, the folders `/usr/local/daemoxcp_ftp/`, `/usr/local/etc/daemoxcp-ftp/` and `/var/log/daemoxcp-ftp/`, the user `daemoxcp_ftp`, a fail2ban rule. Turned off, the service and its jail go; the users stay for the next time |
 
-In `/etc/rc.conf` it adds only the lines that start these services with the server, and Kafka's memory.
+In `/etc/rc.conf` it adds only the lines that start these services with the server and their settings (Kafka's memory,
+the clock set at the start), and the server's addresses, if you change them in *Settings* › *Server addresses*.
 
 **It never changes** SSH's configuration (its port, its keys, who gets in), the other users and their folders, a
-`pf.conf` that is not its own, and the packages and services that are not in this table. One thing to know about SSH:
-an address that fails the panel's sign-in five times is banned on every port, SSH's too, for an hour.
+`pf.conf` that is not its own, and the packages and services that are not in this table, unless you update them from
+the *Updates* page. One thing to know about SSH: an address that fails the panel's sign-in five times is banned on
+every port, SSH's too, for an hour.
 
 ### Removing the panel, keeping the sites
 
 The sites do not run inside the panel: nginx, PHP's jails and MySQL go on without it, also after a restart. What stops
-is what the panel did: it no longer renews the Let's Encrypt certificates, makes the backups or sends the reports. A
+is what the panel did: it no longer renews the Let's Encrypt certificates, nor the certificate each site opens MySQL
+with (it lasts a year at most: once it ends, MySQL refuses the site), and it no longer sends the reports. A
 certificate of Cloudflare's (*Origin*) lasts years and does not need it.
 
 As root:
@@ -516,7 +528,7 @@ in their place. On the server it takes about half an hour, most of it downloads.
 What you need before you start:
 
 - **A server** with FreeBSD 15.1 or later on **ZFS**, with a public address: see [Requirements](#requirements).
-- **Root access over SSH with a key.**
+- **Root access**: from a user of yours who enters over SSH with a key, then `su -`.
 - **A domain name** for the panel. This guide keeps it on Cloudflare (the free plan is enough), with a certificate made
   there: it is the way we recommend, and the next part explains it. If you do not use Cloudflare, read
   [Without Cloudflare](#without-cloudflare) instead.
@@ -544,10 +556,12 @@ anyone, by the server's address   ──► your provider's firewall: no answer
 1. **The panel's name.** In the panels' domain, on Cloudflare, an **A** record for `web1` with the server's IPv4 (an
    **AAAA** record with its IPv6, on a server with IPv6 only), **Proxied** (orange cloud): Cloudflare proxies HTTPS on
    2096, the panel's port. Each server has its own name. If you have no domain to keep for the panels, use at least a
-   name that only the panel uses, never a site's: step 4 says how the rule changes.
+   name that only the panel uses, never a site's: step 4 says how the rule changes. The menu lets you write another port
+   (*Everything on one page*): behind Cloudflare it must be 2053, 2083, 2087 or 8443, and the same one goes in your
+   provider's firewall and in the rule of step 4.
 2. **SSL/TLS encryption mode: Full (strict)**, and an **origin certificate** for the panel's name (*SSL/TLS* ›
-   *Origin Server* › *Create Certificate*). Cloudflare shows the certificate and its key once: save them, step 2
-   puts them on the server.
+   *Origin Server* › *Create Certificate*). Cloudflare shows the private key only here, never again: save both, you
+   paste them into the menu in step 3.
 3. **Your provider's firewall**, if it has one. Hetzner Cloud does (*Firewalls*), other providers do not. It stops the
    requests before they reach the server. Inbound rules (leave outbound as it is):
 
@@ -559,7 +573,7 @@ anyone, by the server's address   ──► your provider's firewall: no answer
 
    This rule keeps out whoever connects straight to the server's address, skipping Cloudflare. The panel does the
    same on the server too, as a second wall: once its name goes through Cloudflare's proxy, its own pf lets 2096 in
-   only from Cloudflare's addresses (see *Cloudflare's addresses, kept up to date* below). Cloudflare's list changes
+   only from Cloudflare's addresses (see *Cloudflare's addresses, kept up to date* above). Cloudflare's list changes
    from time to time: the panel follows it by itself, while the rule at your provider is yours to update.
 
    **No firewall at your provider?** Go on: pf, FreeBSD's own firewall, does the work on the server, where the requests
@@ -751,8 +765,7 @@ mode refuses it.
 
 ### 3. The terminal menu
 
-Open it from your computer (`ssh -t root@203.0.113.10`). An ordinary window of 80 × 24 characters is enough; only the
-whole form of option 2, *Everything on one page*, wants 110 × 36.
+Open it from your computer (`ssh -t root@203.0.113.10`). An ordinary window of 80 × 24 characters is enough.
 
 ```bash
 cd /home/panel && java -jar daemoxcp-web.jar
@@ -773,19 +786,22 @@ cd /home/panel && java -jar daemoxcp-web.jar
 <img src="docs/screenshots/en/terminal-menu.png" width="640" alt="The terminal menu: options 1 to 9, from the time zone to the check of the installation, and Exit">
 
 The menu speaks the terminal's language (`LANG=it_IT.UTF-8` is Italian), or the one you give with `--lang en` or
-`--lang it`; otherwise the language the administrators chose in the panel, otherwise English. Every question has
-Cancel or No first: Enter says no.
+`--lang it`; otherwise the language the administrators chose in the panel, otherwise English. Before something
+changes it asks, with Cancel or No first: Enter says no.
 
-**Follow the line at the top**: it always says the next step still to do, in the order below. And before an installation
+**Follow the line at the top**: it always says the next step still to do, in the order below, from the second on (the
+time zone is yours to look at). And before an installation
 starts, the menu looks at what would stop it halfway (no network, a full disk, no ZFS, the wrong FreeBSD): then it says
 so, with what to do, and touches nothing.
 
 How to move around: arrows to move, Enter to choose, Tab to go to the next field or button, Esc to go out without
-changing anything. In a window with one field, Enter confirms what you typed. When something is about to change,
-*Cancel* is the selected button: Tab to *OK*, then Enter.
+changing anything. In a window with one field, Enter confirms what you typed; with *One question at a time* it goes to
+*Next*, and a second Enter confirms. When something is about to change, *Cancel* or *No* is the selected button: Tab
+to *OK* or *Yes*, then Enter.
 
-1. **1)** — the time zone (it proposes the current one: confirm it or write another, like `Europe/London` or `UTC`),
-   the clock (NTP) and the system's DNS resolver (Cloudflare).
+1. **1)** — the time zone, from the list of them all: the area, then the city (the current one is already selected: two
+   Enters keep it; with the last entry its name can be written), the clock (NTP) and the system's DNS resolver
+   (Cloudflare).
 2. **2)** — *One question at a time*: the panel's name (`web1.example.net`), its certificate, the key, and you. Each
    answer is checked before the next question. The name is looked up in the DNS: if it is not there, or is not
    *Proxied*, it says which record to make, with this server's address, and tries again when you are ready. For the
@@ -795,7 +811,7 @@ changing anything. In a window with one field, Enter confirms what you typed. Wh
 3. **3)** — nginx, and PHP 8.4 in a jail of its own: FreeBSD's base and PHP's packages are downloaded, a few minutes;
    no PHP is installed on the server itself. Then **4)** — MySQL 8.4 (8.0 servers move to 8.4 from the *Updates* page).
 4. **5)** — only if you need Kafka and Debezium.
-5. **7)** — the first administrator, and a **12-digit code** valid for 15 minutes.
+5. **7)** — a **12-digit code** for the administrator named in step 2, valid for 15 minutes.
 6. **8)** — start the panel in this terminal (ENTER stops it).
 
 **If something does not work, now or later: 9), Check the installation.** It goes through everything from the beginning,
@@ -813,8 +829,10 @@ cd /home/panel && java -jar daemoxcp-web.jar --check
  [LOOK] The panel's certificate: It is the one the panel made by itself: the
         browser warns, and Cloudflare in Full (strict) mode refuses it (error
         526).
-        -> On Cloudflare, SSL/TLS, Origin Server, Create Certificate for
-           web1.example.net; then terminal menu, option 2.
+        -> With Cloudflare's proxy: on Cloudflare, SSL/TLS, Origin Server,
+           Create Certificate for web1.example.net. Without it: a
+           certificate for web1.example.net from an authority the browsers
+           know. Then terminal menu, option 2.
  [OK  ] The panel on this server: It answers on port 2096.
  [FIX ] What a stranger sees: Cloudflare refuses the panel's certificate (error
         526): it is not for web1.example.net, it has expired, or it is the one
@@ -873,8 +891,8 @@ certificates, and `java -jar daemoxcp-web.jar --mysql-back` lists them and puts 
 - **The panel**: with its update program, `daemoxcp-web-update.sh`, which checks the release's signature and the
   jar's SHA-256, makes a boot environment, starts the new jar twice and compares the server's state before and
   after; at the first wrong sign it puts the panel from before back by itself. `rollback` goes back to the panel from
-  before, `rollback --full` to the whole system, keeping everything the sites and their databases wrote in the
-  meantime. [tools/upgrade/README.md](tools/upgrade/README.md) explains it. Every change on disk that a new version needs is made by the new version itself, at its first start.
+  before, `rollback --full` to the whole system, keeping everything the sites wrote in their files and in MySQL in the
+  meantime (Kafka's topics go back to the moment of the update). [tools/upgrade/README.md](tools/upgrade/README.md) explains it. Every change on disk that a new version needs is made by the new version itself, at its first start.
 
   When a new version is out, the panel tells you. Once a day it reads the list of releases of
   [DaemoxCP/DaemoxCP-web](https://github.com/DaemoxCP/DaemoxCP-web/releases) on GitHub. If one is newer than the panel, it
@@ -967,9 +985,9 @@ its rights, and the panel says so in its log.
 **When MySQL runs on another server**, the connector uses the user you give, which needs the rights above. The
 connection must be encrypted (`required`, `verify_ca` or `verify_identity`). `preferred` and `disabled` are refused,
 because with them the password could travel in clear text. Presets exported to a file never carry passwords: a remote
-MySQL's password is typed again after the import. When MySQL asks for a client certificate, Debezium's
-keystore is in `/usr/local/etc/kafka/debezium-ssl/` (owned by root, group `kafka`, mode 0640). Its password is random
-and kept in the panel's secrets file.
+MySQL's password is typed again after the import. With this server's MySQL, instead, Debezium shows a client
+certificate of its own, which each connector's user requires. Its keystore is in `/usr/local/etc/kafka/debezium-ssl/`
+(owned by root, group `kafka`, mode 0640); its password is random and kept in the panel's secrets file.
 
 **Before a connector is made, the panel checks the MySQL it will read.** For another server it uses the user you gave,
 over TLS; for this server, root. It checks:
@@ -1048,8 +1066,9 @@ on 127.0.0.1, and on the server itself:
   and `connect`, for Kafka Connect and Debezium's schema history. The KRaft controller's port asks for its own
   password. Without one, a program of the server, a site's PHP included, cannot read a topic or create one.
 - **Kafka Connect's REST API** asks for a password that only the panel has. Without it, the answer is 401.
-- **A connector's configuration** holds no password. Its MySQL password and its Kafka password are in files that
-  only root and the `kafka` user read, and the configuration names them (`${file:...}`).
+- **A connector's configuration** holds neither its MySQL password nor its Kafka password: they are in files that
+  only root and the `kafka` user read, and the configuration names them (`${file:...}`). The only password written in it
+  is the one of Debezium's keystore, a file that only root and `kafka` can open.
 
 The passwords are made by the panel (32 letters and digits) and kept in its secrets file. The files Kafka reads are
 in `/usr/local/etc/kafka/auth/`. The panel's commands carry the passwords in a file, never on the command line,
@@ -1139,7 +1158,7 @@ prints its log line, in English, with the copy of the previous `pf.conf`.
 | **The panel does not answer at all** | `service daemoxcp_web status`, then `service daemoxcp_web restart`. What it did is in its log: `tail -n 50 /var/db/daemoxcp-web/panel.log`; the web part's is `/var/db/daemoxcp-web/panel-web.log` |
 | **The panel should run as one process again**, as before the separation (to rule it out while looking for a fault) | `sysrc daemoxcp_web_opts="-Ddaemoxcp.web.separation=off"`, then `service daemoxcp_web restart`. Back to two processes: `sysrc -x daemoxcp_web_opts` and restart. When the separation cannot start (a `daemoxcp_web` user that is not the panel's, a port below 1024), the panel does not start rather than serve its port as root: its log says why, and the terminal menu works as always |
 | **You installed MySQL again and the databases are gone** | they are not: the menu's option 4 set them aside. `cd /home/panel && java -jar daemoxcp-web.jar --mysql-back` says which ones there are and what to write to put them back, with their users, settings and certificates |
-| **An upgrade of the panel went wrong** | `sh /root/panel-upgrade/daemoxcp-web-update.sh rollback --full`, then `shutdown -r now` (the panel only, with no restart: `rollback`): see [tools/upgrade/README.md](tools/upgrade/README.md) |
+| **An upgrade of the panel went wrong** | `daemoxcp-web-update rollback --full`, then `shutdown -r now` (the panel only, with no restart: `daemoxcp-web-update rollback`): see [tools/upgrade/README.md](tools/upgrade/README.md) |
 | **The panel did not come back after the update of its Java** | `daemoxcp-web-java status` says where the update is, or how it ended; `daemoxcp-web-java finish` puts in order one that was cut in the middle, and starts again what it had stopped |
 | **pf seems to block something it should not** | `pfctl -sr` shows the rules in use; the panel keeps a copy of every `/etc/pf.conf` it replaced in `/var/db/daemoxcp-web/config-backups/`. `pfctl -d` turns pf off for the moment and `pfctl -e` on again: turn it on yourself, because the panel keeps a pf that someone turned off as it is |
 | **You need the terminal menu** (change the panel's name, port or certificate) | `service daemoxcp_web stop`, then `cd /home/panel && java -jar daemoxcp-web.jar`; when you are done, `service daemoxcp_web start` |
@@ -1175,6 +1194,7 @@ prints its log line, in English, with the copy of the previous `pf.conf`.
 | `/usr/local/etc/kafka/` | Kafka's and Kafka Connect's configuration; `debezium-ssl/`, Debezium's keystore; `auth/`, the authentication's files |
 | `/usr/local/share/kafka/plugins/debezium/` | the Debezium MySQL connector |
 | `/var/log/kafka/` | Kafka's logs, kept 14 days |
+| `/var/log/nginx/` | nginx's own logs, kept 14 nights; each site's are in its folder, `logs/`, kept 14 nights too |
 | `/root/kafka-migration-backup/` | what the move to Kafka 4 saved, root only |
 
 ### Ports
@@ -1188,6 +1208,36 @@ prints its log line, in English, with the copy of the previous `pf.conf`.
 | 3306 | MySQL | the server itself, unless you choose otherwise on the MySQL page |
 | 9092, 9093 | Kafka broker and controller | the server itself |
 | 8083 | Kafka Connect REST | the server itself |
+
+### Languages
+
+The panel speaks English and Italian. It uses, in this order:
+
+1. the language chosen with the globe in the top bar, saved with the account (it follows you on every browser);
+2. the one chosen before signing in;
+3. the browser's preferred language, among the panel's;
+4. English.
+
+Every text of the interface is in `src/main/resources/lang/`, one file per language named with its ISO 639-1 code
+(`it.json`, `en.json`): flat keys, no text in the pages or in the code. A new language is a new file:
+
+1. Copy `en.json` to the new code, for example `es.json`, and translate the values. Leave the keys and the
+   `{values}` in braces as they are. The `.html` texts may use only `<strong>`, `<em>`, `<code>`, `<kbd>` and
+   `<br>`.
+2. Plural forms. A counted text has `key.one` and `key.other`. A language with more forms adds the ones CLDR
+   gives it (`key.few`, `key.many`…). The panel picks the form with the CLDR rules: `I18n.pluralCategory` on
+   the server, `Intl.PluralRules` in the browser. A language missing from `I18n.PLURAL_RULES` needs its rule
+   written there first.
+3. Rebuild the jar (`tools/build-jar.sh`) and run `I18nTest` and `layout-browser-test.js`
+   ([tests/README.md](tests/README.md)). They refuse a key Italian does not have, a missing `{value}` and a plural
+   form the language does not have.
+
+At the next start the language is in the list behind the globe, at the top right of every page and of the
+sign-in page, written in its own language (*Español*, *Français*). The file may be partial: a missing text is
+shown in English, then in Italian. The dates in the pages follow the language. The buttons of the terminal
+menu's windows come from Lanterna, which has its own translations; the Italian ones are in
+`src/main/resources/multilang/lanterna-ui_it.properties`, and a new language may need its file there too. Logs
+stay in English, the same for everyone.
 
 ---
 

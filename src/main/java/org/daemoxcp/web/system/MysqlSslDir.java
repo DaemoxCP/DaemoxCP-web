@@ -1,6 +1,5 @@
 package org.daemoxcp.web.system;
 
-import org.daemoxcp.web.util.Shell;
 import org.json.JSONObject;
 
 import java.io.IOException;
@@ -17,7 +16,6 @@ import java.nio.file.attribute.UserPrincipal;
 import java.nio.file.attribute.UserPrincipalNotFoundException;
 import java.sql.Connection;
 import java.sql.Statement;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -74,6 +72,38 @@ public final class MysqlSslDir {
             san.append(",DNS:").append(host);
         }
         return san.toString();
+    }
+
+    /**
+     * True when MySQL's certificate names all that {@link #subjectAltName} asks for. A site that follows the lines of the
+     * databases page checks the server as 127.0.0.1: with a certificate without names (the installation's until
+     * 27/12/2026, only CN=DaemoxCP-Web-Server) PHP refused it. Addresses compared as addresses, never by their text. Pure.
+     */
+    public static boolean names(java.security.cert.X509Certificate c, String publicHost) {
+        if (c == null) return false;
+        List<String> addresses = new ArrayList<>(), names = new ArrayList<>();
+        try {
+            var sans = c.getSubjectAlternativeNames();
+            if (sans == null) return false;
+            for (List<?> san : sans) {
+                if (san.size() < 2 || !(san.get(1) instanceof String s)) continue;
+                if (Integer.valueOf(7).equals(san.get(0))) addresses.add(address(s));
+                else if (Integer.valueOf(2).equals(san.get(0))) names.add(s.toLowerCase(java.util.Locale.ROOT));
+            }
+            for (String want : subjectAltName(publicHost).replace("subjectAltName = ", "").split(",")) {
+                boolean there = want.startsWith("IP:") ? addresses.contains(address(want.substring(3)))
+                        : names.contains(want.substring("DNS:".length()).toLowerCase(java.util.Locale.ROOT));
+                if (!there) return false;
+            }
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** An address in one spelling (2001:db8::1 and 2001:db8:0:0:0:0:0:1 are the same): it is a literal, no DNS is asked. */
+    private static String address(String literal) throws java.net.UnknownHostException {
+        return java.util.HexFormat.of().formatHex(java.net.InetAddress.getByName(literal).getAddress());
     }
 
     /** At every start (RootPartStart.bootRepairs), as root. */
@@ -329,11 +359,12 @@ public final class MysqlSslDir {
 
     /** If MySQL runs with TLS off, the certificates read again; the outcome in the log. */
     static void reloadTls() throws Exception {
-        if (!Shell.run(Duration.ofSeconds(15), "service", "mysql-server", "status").success()) {
+        if (!PackageServices.runsOrStarts("mysql-server")) {
             LOGGER.info("[MysqlSslDir] MySQL is not running: TLS starts with it");
             return;
         }
         String password = org.daemoxcp.web.security.PanelSecrets.mysqlRootPassword();
+        org.daemoxcp.web.db.MysqlLocal.ready(password);
         JSONObject before = MysqlTlsStatus.read(password);
         if ("enabled".equals(before.optString("tlsState"))) return;
         // Over MySQL's socket, checked to be MySQL's (MysqlLocal): it needs no TLS, which is off here.

@@ -314,9 +314,9 @@ public class KafkaServicesTest {
         kafkaStarts = false;
         FakeExchange unformatted = act("repair");
         String said = json(unformatted).optString("output");
-        check("the storage not formatted, Kafka not starting: 500 with its reason, the format said and never run (" + said(unformatted) + ")",
+        check("the storage not formatted, Kafka not starting: 500 with its reason, the full reset said, no command to type and none run (" + said(unformatted) + ")",
                 refusedWithSteps(unformatted, 500, tr("server.kafka.repair.notUp")) && said.contains(tr("server.kafka.repair.metaMissing"))
-                        && said.contains(tr("server.kafka.repair.mustFormat")) && commands.stream().noneMatch(c -> c.contains("kafka-storage")));
+                        && said.contains(tr("server.kafka.repair.mustFormat")) && !said.contains("kafka-storage") && commands.stream().noneMatch(c -> c.contains("kafka-storage")));
 
         Path secret = Files.createTempFile(KafkaServices.root, "root-only", ".properties");
         Files.writeString(secret, "version=1\ncluster.id=ROOTS-OWN\n");

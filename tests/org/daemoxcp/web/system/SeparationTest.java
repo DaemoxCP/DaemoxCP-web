@@ -542,7 +542,7 @@ public class SeparationTest {
             String sid = (String) Main.sessionsManager.Add_Session(FakeExchange.UA, FakeExchange.IP)[1];
             Main.sessionsManager.setUsername(sid, "Admin");
             String csrf = Main.sessionsManager.getCsrfToken(sid);
-            List<String> bad = new java.util.ArrayList<>();
+            List<String> bad = new java.util.ArrayList<>(), away = new java.util.ArrayList<>();
             String home = null;
             for (org.daemoxcp.web.webserver.Routes.Route r : pageRoutes) {
                 if (!SSLWebServer.WEB_PART_PAGES.contains(r.path())) continue;
@@ -550,12 +550,18 @@ public class SeparationTest {
                 ex.requestHeaders.set("Host", "panel.example.net:2096");
                 ex.requestHeaders.add("Cookie", "Web_Pages=" + sid);
                 FakeExchange.run(SSLWebServer.withLanguage(org.daemoxcp.web.webserver.Access.guard(r.access(), r.handler().get())), ex);
-                String body = ex.text();
+                String body = ex.text(), service = org.daemoxcp.web.content.Layout.serviceOf(r.path());
+                if (service != null && !List.of("nginx", "mysql").contains(service)) {
+                    away.add(r.path() + " " + ex.status);
+                    continue;
+                }
                 if (ex.status != 200 || !body.contains(csrf) || !"no-store".equals(ex.responseHeaders.getFirst("Cache-Control")))
                     bad.add(r.path() + " " + ex.status);
                 if (r.path().equals("/home")) home = body;
             }
             check("each one drawn with no panel database: 200, the session's CSRF token, never cached (" + bad + ")", bad.isEmpty());
+            check("  a page of a service this server does not have: not found (" + away + ")", away.contains("/kafka 404")
+                    && away.contains("/php_config 404") && away.stream().allMatch(a -> a.endsWith(" 404")));
             check("  the menu from the services the root part says are installed: nginx and MySQL, not PHP nor Kafka",
                     home != null && home.contains("href=\"/virtualhosts\"") && home.contains("href=\"/list_mysql_user_db\"")
                             && !home.substring(0, home.indexOf("<main")).contains("href=\"/kafka\"") && !home.contains("href=\"/php_config\""));

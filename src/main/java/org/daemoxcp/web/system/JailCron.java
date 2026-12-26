@@ -26,7 +26,7 @@ import java.util.logging.Logger;
  * removal fails the new copy is taken away again, so that no job runs twice.
  *
  * <p>Each jail runs cron (rc.conf), with a system crontab of the panel's (save-entropy and newsyslog, which rotates the
- * jail's logs: not periodic, whose nightly scans would also walk the sites' folders mounted in the jail and mail a root
+ * jail's logs, its PHP-FPM's too since 28/12/2026, in a file of the panel's: not periodic, whose nightly scans would also walk the sites' folders mounted in the jail and mail a root
  * with no mail server, nor adjkerntz, which a jail cannot use), and a /var/cron/allow of its own: root and the users of
  * its sites. At every start each running jail is brought to that, and every site user's crontab still on the server goes
  * to the jail its site's PHP runs in (a site moved before this stage); one found in another jail stays there and is said
@@ -42,8 +42,14 @@ public final class JailCron {
     static final String SYSTEM_CRONTAB = "# Written by DaemoxCP Web (PHP-JAILS.md stage 5): a PHP jail's system jobs. Rewritten at its start.\n"
             + "SHELL=/bin/sh\n"
             + "PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin\n"
+            + "# Nobody reads mail in a jail (newsyslog writes a line when a jail without sites has no PHP-FPM running).\n"
+            + "MAILTO=\"\"\n"
             + "*/11\t*\t*\t*\t*\toperator\t/usr/libexec/save-entropy\n"
             + "0\t*\t*\t*\t*\troot\tnewsyslog\n";
+    /** Where newsyslog, in the jail, reads that its PHP-FPM's log is rotated: every night, fourteen kept, USR1 to PHP-FPM. */
+    static final String FPM_ROTATION = "etc/newsyslog.conf.d/daemoxcp-php-fpm.conf";
+    static final String FPM_ROTATION_TEXT = "# Written by DaemoxCP Web: PHP-FPM's log in this jail, rotated every night, 14 kept. Rewritten at its start.\n"
+            + "/var/log/php-fpm.log\troot:wheel\t600\t14\t*\t@T00\tJ\t/var/run/php-fpm.pid\t30\n";
     static final String ALLOW_MARK = "# Written by DaemoxCP Web: who may use crontab in this jail (root, its sites' users). Rewritten at its start.";
 
     /** What runs a command; tests replace it. */
@@ -225,7 +231,7 @@ public final class JailCron {
         String jail = PhpJails.jailName(version);
         Path root = PhpJails.path(version);
         try {
-            if (!"YES".equalsIgnoreCase(runner.run(Duration.ofSeconds(30), null, "/usr/sbin/sysrc", "-j", jail, "-n", "cron_enable").outputTrim())) {
+            if (!org.daemoxcp.web.util.RcValue.on(runner.run(Duration.ofSeconds(30), null, "/usr/sbin/sysrc", "-j", jail, "-n", "cron_enable").output())) {
                 runner.run(Duration.ofSeconds(30), null, "/usr/sbin/sysrc", "-j", jail, "cron_enable=YES");
                 changed.add("cron on in rc.conf");
             }
@@ -233,6 +239,12 @@ public final class JailCron {
             if (!JailFiles.isFile(root, crontab) || !JailFiles.read(root, crontab).equals(SYSTEM_CRONTAB)) {
                 JailFiles.replace(root, crontab, SYSTEM_CRONTAB, "rw-r--r--");
                 changed.add("its system crontab");
+            }
+            Path fpm = root.resolve(FPM_ROTATION);
+            if (java.nio.file.Files.isDirectory(fpm.getParent(), java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                    && (!JailFiles.isFile(root, fpm) || !JailFiles.read(root, fpm).equals(FPM_ROTATION_TEXT))) {
+                JailFiles.replace(root, fpm, FPM_ROTATION_TEXT, "rw-r--r--");
+                changed.add("its PHP-FPM's log rotated");
             }
             if (ensureAllow(version)) changed.add("its allow file");
             if (!runner.run(Duration.ofSeconds(15), null, "/usr/sbin/jexec", jail, "/usr/sbin/service", "cron", "status").success()) {

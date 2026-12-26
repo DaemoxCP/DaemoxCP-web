@@ -18,27 +18,34 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The interface languages: Italian and English.
+ * The interface languages: those that have a file in lang/ (today Italian and English).
  *
- * The texts are only in lang/it.json and lang/en.json, inside the jar, with the same keys
- * (I18nTest checks it). Pages write {{t:key}} where a text goes and the server replaces
- * it on every request, already as safe HTML; scripts call t('key') and read the
- * same dictionary from /i18n/(language).js, which the browser keeps in cache.
+ * The texts live only in lang/(code).json, inside the jar: it.json and en.json complete and with the same keys
+ * (I18nTest checks it), every other language even partial. A new language is one more file with the ISO
+ * 639-1 code (es.json, fr.json): it is found by itself at boot. A text missing in a language is shown in
+ * English, and if it is missing there too, in Italian (the language the panel is written in).
  *
- * The language of a request: the one saved in the account, if there is a session; then the
- * __Host-lang cookie (the choice made on this browser, even before logging in); then the
- * browser language (Accept-Language); and for a browser that asks for neither Italian nor
- * English, English.
+ * The pages write {{t:key}} where a text goes and the server replaces it at every request, already as safe
+ * HTML; the scripts call t('key') and read the same dictionary from /i18n/(language).js, which the browser
+ * caches.
+ *
+ * The language of a request: the one saved in the account, if there is a session; then the cookie
+ * __Host-lang (the choice made on this browser, even before logging in); then the browser's language
+ * (Accept-Language); and for a browser that asks for neither Italian nor English, English.
  */
 public final class I18n {
 
     private static final java.util.logging.Logger LOGGER = java.util.logging.Logger.getLogger(I18n.class.getName());
 
-    public static final List<String> LANGUAGES = List.of("it", "en");
-    /** The language the panel is written in: a text missing in English is shown in Italian. */
+    /** The language the panel is written in: the last in the chain for missing texts. */
     public static final String SOURCE_LANGUAGE = "it";
-    /** For a browser that asks for neither Italian nor English. */
+    /** For a browser that asks for none of the panel's languages, and the first one asked for a missing text. */
     public static final String FALLBACK_LANGUAGE = "en";
+    /** An ISO 639-1 language code: two lowercase letters, and nothing else ever reaches a path. */
+    static final Pattern LANGUAGE_CODE = Pattern.compile("[a-z]{2}");
+
+    /** The panel's languages: Italian and English first, then those that have a file in lang/, in code order. */
+    public static final List<String> LANGUAGES = discover(code -> I18n.class.getResource("/lang/" + code + ".json") != null);
     public static final String COOKIE = "__Host-lang";
 
     static final Pattern KEY = Pattern.compile("[A-Za-z0-9_.-]{1,120}");
@@ -62,6 +69,82 @@ public final class I18n {
     }
 
     private I18n() {}
+
+    /**
+     * The languages that have a file: the ISO 639-1 codes Java knows (Locale.getISOLanguages) are tried, never a
+     * name read from outside. Italian and English first; their file is always there (if it is missing, problems()
+     * says so).
+     */
+    static List<String> discover(java.util.function.Predicate<String> exists) {
+        List<String> out = new ArrayList<>(List.of(SOURCE_LANGUAGE, FALLBACK_LANGUAGE));
+        java.util.TreeSet<String> others = new java.util.TreeSet<>();
+        for (String code : Locale.getISOLanguages())
+            if (LANGUAGE_CODE.matcher(code).matches() && !out.contains(code) && exists.test(code)) others.add(code);
+        out.addAll(others);
+        return List.copyOf(out);
+    }
+
+    /** The text chain of a language: itself, then English, then Italian (without duplicates). */
+    static List<String> chain(String lang) {
+        return chain(lang, LANGUAGES);
+    }
+
+    /** The chain among the given languages: a language that does not exist counts as Italian, like normalize(). */
+    static List<String> chain(String lang, List<String> languages) {
+        java.util.LinkedHashSet<String> c = new java.util.LinkedHashSet<>();
+        c.add(lang != null && languages.contains(lang) ? lang : SOURCE_LANGUAGE);
+        c.add(FALLBACK_LANGUAGE);
+        c.add(SOURCE_LANGUAGE);
+        return List.copyOf(c);
+    }
+
+    /**
+     * The name of a language in the language itself, capitalised (`Italiano`, `English`, `Español`), for the
+     * selector.
+     */
+    public static String nativeName(String code) {
+        Locale l = Locale.of(code);
+        String name = l.getDisplayLanguage(l);
+        if (name == null || name.isBlank() || name.equals(code)) return code.toUpperCase(Locale.ROOT);
+        return name.substring(0, 1).toUpperCase(l) + name.substring(1);
+    }
+
+    /**
+     * The plural category for an integer, according to the cardinal rules of CLDR 49 (unicode.org,
+     * cldr-core/supplemental/plurals.json, read on 2026-11-18): one of the six, which in the language files are the
+     * suffixes key.zero, key.one, key.two, key.few, key.many and key.other. The panel counts only
+     * integers (v = 0, i = n): here the rules reduced to that case, for the languages of PLURAL_RULES; every other
+     * language follows English, which for many is wrong (Hindi and Persian use key.one for 0 too, Lithuanian
+     * key.few for 2..9): this is why I18nTest wants every panel language in PLURAL_RULES, and the test in the
+     * browser compares these answers with those of Intl.PluralRules. In the language files key.(category); if
+     * a language does not have that form, key.other applies. In the scripts the browser makes the same choice.
+     */
+    public static String pluralCategory(String lang, long count) {
+        long n = Math.abs(count), mod10 = n % 10, mod100 = n % 100;
+        return switch (lang == null ? "" : lang) {
+            // one = i = 1 and v = 0; many = i != 0 and i % 1000000 = 0 (it, es, pt-PT; fr and pt with one = i = 0..1)
+            case "it", "es" -> n == 1 ? "one" : n != 0 && n % 1_000_000 == 0 ? "many" : "other";
+            case "fr", "pt" -> n <= 1 ? "one" : n % 1_000_000 == 0 ? "many" : "other";
+            case "pl" -> n == 1 ? "one" : mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14) ? "few" : "many";
+            case "ru", "uk" -> mod10 == 1 && mod100 != 11 ? "one"
+                    : mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14) ? "few" : "many";
+            case "cs", "sk" -> n == 1 ? "one" : n >= 2 && n <= 4 ? "few" : "other";
+            case "ro" -> n == 1 ? "one" : n == 0 || (mod100 >= 1 && mod100 <= 19) ? "few" : "other";
+            case "ar" -> n == 0 ? "zero" : n == 1 ? "one" : n == 2 ? "two" : mod100 >= 3 && mod100 <= 10 ? "few"
+                    : mod100 >= 11 ? "many" : "other";
+            case "he" -> n == 1 ? "one" : n == 2 ? "two" : "other";
+            case "ja", "zh", "ko", "vi", "th", "id" -> "other";
+            default -> n == 1 ? "one" : "other";
+        };
+    }
+
+    /**
+     * The languages whose rule pluralCategory knows: those written above and those for which the English rule
+     * (one, otherwise other) is right for CLDR too. A new panel language must be here.
+     */
+    public static final java.util.Set<String> PLURAL_RULES = java.util.Set.of(
+            "it", "es", "fr", "pt", "pl", "ru", "uk", "cs", "sk", "ro", "ar", "he", "ja", "zh", "ko", "vi", "th", "id",
+            "en", "de", "nl", "sv", "da", "nb", "fi", "et", "el", "hu", "tr", "bg");
 
     /**
      * A language file. If it is broken the panel does not stop: the problem is written down (the
@@ -106,11 +189,19 @@ public final class I18n {
         return lang != null && LANGUAGES.contains(lang) ? lang : SOURCE_LANGUAGE;
     }
 
-    /** A text in the requested language; if missing, in Italian; if missing there too, the key itself. */
+    /** A text in the requested language; if missing, in English, then in Italian; if missing there too, the key itself. */
     public static String t(String lang, String key) {
-        String text = BUNDLES.get(normalize(lang)).get(key);
-        if (text == null) text = BUNDLES.get(SOURCE_LANGUAGE).get(key);
-        return text != null ? text : key;
+        for (String l : chain(lang)) {
+            String text = BUNDLES.getOrDefault(l, Map.of()).get(key);
+            if (text != null) return text;
+        }
+        return key;
+    }
+
+    /** Whether the language's chain has a text for the key. */
+    static boolean has(String lang, String key) {
+        for (String l : chain(lang)) if (BUNDLES.getOrDefault(l, Map.of()).containsKey(key)) return true;
+        return false;
     }
 
     /** A text with its values: {name} becomes params.get("name"). The result is not HTML. */
@@ -165,19 +256,21 @@ public final class I18n {
     }
 
     private static String buildScript(String lang) {
-        // Complete: what English does not have yet it takes from Italian, like t() above.
-        Map<String, String> all = new TreeMap<>(BUNDLES.get(SOURCE_LANGUAGE));
-        all.putAll(BUNDLES.get(lang));
+        // Complete, like t() above: Italian underneath, then English, then the language itself.
+        List<String> c = new ArrayList<>(chain(lang));
+        java.util.Collections.reverse(c);
+        Map<String, String> all = new TreeMap<>();
+        for (String l : c) all.putAll(BUNDLES.getOrDefault(l, Map.of()));
         return "window.I18N_LANG=" + JSONObject.quote(lang) + ";\n"
              + "window.I18N=" + new JSONObject(all) + ";\n"
              + T_FUNCTIONS;
     }
 
     /**
-     * t(key, values) and tn(key, number, values) for the scripts. tn picks key.one or
-     * key.other: Italian and English have the same rule (one, otherwise many), and the number
-     * is already among the values as {n}. The values go in as they are: the result is text, to
-     * be set with textContent or passed through escHtml() before innerHTML.
+     * t(key, values) and tn(key, number, values) for the scripts. tn picks the plural form of the page's language
+     * with Intl.PluralRules (the CLDR categories: key.one, key.few, key.many...), and if the file does not
+     * have that form it uses key.other; the number is already among the values as {n}. The values go in as they
+     * are: the result is text, to be set with textContent or passed through escHtml() before innerHTML.
      */
     private static final String T_FUNCTIONS = """
         function t(key, params) {
@@ -200,7 +293,10 @@ public final class I18n {
         }
         function tn(key, count, params) {
             var values = Object.assign({ n: count }, params || {});
-            return t(key + (count === 1 ? '.one' : '.other'), values);
+            var category = count === 1 ? 'one' : 'other';
+            try { category = new Intl.PluralRules(window.I18N_LANG).select(count); } catch (e) { /* the browser does not know it */ }
+            var full = key + '.' + category;
+            return t(Object.prototype.hasOwnProperty.call(window.I18N, full) ? full : key + '.other', values);
         }
         // A count in its sentence: as tn when read, the "other" form with "-" when not (shownCount).
         function tnShown(key, count, params) {
@@ -292,11 +388,15 @@ public final class I18n {
         return t(current(), key, params);
     }
 
-    /** Like tn() in the scripts: key.one or key.other depending on the number, which goes in as {n}. */
+    /**
+     * Like tn() in the scripts: the plural form of the language (pluralCategory), or key.other; the number goes in
+     * as {n}.
+     */
     public static String trn(String key, long count, Map<String, ?> params) {
         Map<String, Object> values = new java.util.HashMap<>(params);
         values.put("n", count);
-        return t(current(), key + (count == 1 ? ".one" : ".other"), values);
+        String lang = current(), full = key + "." + pluralCategory(lang, count);
+        return t(lang, has(lang, full) ? full : key + ".other", values);
     }
 
     /**
@@ -346,7 +446,7 @@ public final class I18n {
 
     /**
      * The language the browser prefers among the panel's ones, by the q weights ("it-IT,it;q=0.9,
-     * en;q=0.8"); on a tie the one written first wins. Neither of the two: English.
+     * en;q=0.8"); on a tie the one written first wins. None of the panel's: English.
      */
     public static String fromAcceptLanguage(String header) {
         if (header == null || header.isBlank()) return FALLBACK_LANGUAGE;

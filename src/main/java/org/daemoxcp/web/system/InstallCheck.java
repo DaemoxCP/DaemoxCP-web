@@ -82,6 +82,8 @@ public final class InstallCheck {
         boolean nginx, nginxRuns, php, phpRuns, mysql, mysqlRuns;
         /** Which PHP the sites run on: the jails' (as every installation makes it), the server's own, or both. */
         boolean phpInJails = true, phpOnServer, phpOnServerRuns;
+        /** PHP is missing because its jail starts from patches this server does not have. */
+        boolean patchesFirst;
         /** MySQL not installed (its installation did not finish) and one set aside: what to write to put it back; or empty. */
         String mysqlAside = "";
         Boolean guarded;
@@ -174,7 +176,8 @@ public final class InstallCheck {
 
     private static void services(Facts f, List<Item> out) {
         out.add(service(f, "nginx", f.nginx, f.nginxRuns));
-        if (f.nginx && (f.phpInJails || !f.php)) out.add(service(f, "php", f.php, f.phpRuns));
+        if (f.nginx && !f.php && f.patchesFirst) out.add(look("phpPatches", Map.of()));
+        else if (f.nginx && (f.phpInJails || !f.php)) out.add(service(f, "php", f.php, f.phpRuns));
         if (f.nginx && f.php && f.phpOnServer) out.add(service(f, "phpOnServer", true, f.phpOnServerRuns));
         if (!f.mysql && !f.mysqlAside.isEmpty()) out.add(look("mysqlAside", Map.of("command", f.mysqlAside)));
         else out.add(service(f, "mysql", f.mysql, f.mysqlRuns));
@@ -220,7 +223,7 @@ public final class InstallCheck {
             Map.entry("certificateNone", "certificate"), Map.entry("certificateOwn", "certificate"), Map.entry("certificateProxy", "certificate"),
             Map.entry("portOff", "port"), Map.entry("portTaken", "port"), Map.entry("procAtBoot", "proc"),
             Map.entry("pfOff", "pf"), Map.entry("pfEveryone", "pf"), Map.entry("pfNotYet", "pf"),
-            Map.entry("nginxNone", "nginx"), Map.entry("phpNone", "php"), Map.entry("phpOnServer", "php"), Map.entry("mysqlNone", "mysql"), Map.entry("mysqlAside", "mysql"),
+            Map.entry("nginxNone", "nginx"), Map.entry("phpNone", "php"), Map.entry("phpPatches", "php"), Map.entry("phpOnServer", "php"), Map.entry("mysqlNone", "mysql"), Map.entry("mysqlAside", "mysql"),
             Map.entry("signInEmail", "signIn"), Map.entry("signInNone", "signIn"),
             Map.entry("bootNone", "boot"), Map.entry("bootOff", "boot"), Map.entry("bootOthers", "boot"));
 
@@ -250,6 +253,7 @@ public final class InstallCheck {
             boolean name = PemTls.dnsName(r.getString("panel_ip"));
             boolean nginx = r.getInt("nginx_installed") == 1, php = r.getInt("php_installed") == 1, mysql = r.getInt("mysql_installed") == 1;
             boolean canSignIn = AuthStore.admins().stream().anyMatch(a -> a.hasEmail() || !AuthStore.passkeysOf(a.id()).isEmpty());
+            if (name && nginx && !php && PhpJails.serverBehind()) return I18n.tr("console.next.patches");
             return next(name, nginx, php, mysql, canSignIn, Files.exists(Path.of(RcService.SCRIPT_PATH)));
         } catch (Exception e) {
             LOGGER.log(java.util.logging.Level.FINE, "The next step is not known", e);
@@ -410,6 +414,7 @@ public final class InstallCheck {
             List<String> versions = PhpJails.present();
             f.phpOnServer = phpOnServer(!PhpJails.hostVersion().isEmpty(), SitesToJails.moved(), versions.isEmpty(), SitesToJails.onHost());
             f.phpInJails = !versions.isEmpty() || !f.phpOnServer;
+            f.patchesFirst = !f.php && PhpJails.serverBehind();
             if (f.phpOnServer) f.phpOnServerRuns = run(20, "/usr/sbin/service", "php_fpm", "onestatus").success();
             f.phpRuns = !versions.isEmpty() && versions.stream().allMatch(v -> PhpJails.running(v) && !PhpJails.withoutPhp(v));
         }

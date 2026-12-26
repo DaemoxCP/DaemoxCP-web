@@ -1,0 +1,44 @@
+/* The styles only DaemoxCP Web has, after the shared panel.css (PageShapeTest). */
+/*
+ * Small utilities for what the pages and their scripts build (CLASS-SPLIT.md, stage 2e): the strict policy refuses
+ * style= in the HTML, and these few repeat across the system pages. start-hidden: hidden until a script shows the
+ * element with style.display = 'block' (a script that shows with style.display = '' needs the hidden attribute).
+ */
+.start-hidden { display: none; }
+/* The red "Restart now" of a program still running the code from before its update (home.js): an emergency, so a target
+   of 44 by 44 px at least on every screen, its words in the middle. */
+.restart-now { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
+.mh-200 { max-height: 200px; }
+.mh-220 { max-height: 220px; }
+.mh-240 { max-height: 240px; }
+.mh-260 { max-height: 260px; }
+.mh-280 { max-height: 280px; }
+.mh-320 { max-height: 320px; }
+.mh-420 { max-height: 420px; }
+.mh-22rem { max-height: 22rem; }
+.mh-24rem { max-height: 24rem; }
+.w-8rem { width: 8rem; }
+.w-16rem { width: 16rem; }
+.w-17rem { width: 17rem; }
+.w-35p { width: 35%; }
+.mw-36rem { max-width: 36rem; }
+
+/* The field of a new password: as wide as a generated one (20 characters); where the screen has no room, its buttons go below. */
+.input-group > .new-password { min-width: calc(20ch + 1.75rem); }
+
+/*
+ * The code editor (CodeMirror): the colours of its themes that do not reach 4.5:1 on their own background, made to.
+ * (DaemoxCP Mail has no editor: they are here, not in the shared readable.css.)
+ * Light (its default theme, the file manager): the line numbers on the grey gutter, quotes, the second strings
+ * (regular expressions, templates), rules, errors. Dark: dracula's comments and line numbers (php.ini, www.conf, my.cnf), material-darker's
+ * comments and line numbers (the file manager), #545454 on #212121 (2.1:1), and white on its error's pink (3.1:1).
+ */
+.CodeMirror.cm-s-default .CodeMirror-linenumber { color: #666; }
+.CodeMirror.cm-s-default .cm-quote { color: #007a00; }
+.CodeMirror.cm-s-default .cm-string-2 { color: #b33c00; }
+.CodeMirror.cm-s-default .cm-hr { color: #666; }
+.CodeMirror.cm-s-default .cm-error { color: #d00000; }
+.CodeMirror.cm-s-dracula .CodeMirror-linenumber { color: #a3b8b6; }
+.CodeMirror.cm-s-dracula span.cm-comment { color: #9aa6d1; }
+.CodeMirror.cm-s-material-darker :is(.CodeMirror-gutters, .CodeMirror-linenumber, .CodeMirror-guttermarker-subtle, .cm-comment) { color: #a0a0a0; }
+.CodeMirror.cm-s-material-darker .cm-error { background-color: #c4314b; }

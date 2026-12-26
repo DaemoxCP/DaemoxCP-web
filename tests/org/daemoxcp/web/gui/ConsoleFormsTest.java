@@ -115,8 +115,10 @@ public class ConsoleFormsTest {
                     altered = console.indexOf("ALTER USER 'root'@'localhost'");
             check("the console's MySQL root password checked before MySQL is asked", asked > 0 && checked > asked && altered > checked);
             String main = Files.readString(src.resolve("Main.java"));
-            int zoneAt = main.indexOf("console.tz.ask");
-            check("the time zone checked as typed", zoneAt > 0 && !main.substring(zoneAt, main.indexOf("SystemTimeZone.problem(zone)", zoneAt)).contains("trim()"));
+            int zoneAt = main.indexOf("console.tz.ask"), zoneEnd = main.indexOf("executeScript(", Math.max(zoneAt, 0));
+            String list = Files.readString(src.resolve("gui/ZoneList.java"));
+            check("the time zone checked as typed", zoneAt > 0 && zoneEnd > zoneAt && !main.substring(zoneAt, zoneEnd).matches("(?s).*(trim|strip)\\(\\).*")
+                    && list.contains("SystemTimeZone::problem") && !list.matches("(?s).*(trim|strip)\\(\\).*"));
         } else {
             check("the sources are here (run from the folder with src/)", false);
         }

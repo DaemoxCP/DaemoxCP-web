@@ -98,7 +98,7 @@ let currentDatabase = '';
         if (searchTerm) filtered = filtered.filter(tab => tab.name.toLowerCase().includes(searchTerm));
         document.getElementById('table-count').textContent = tn('pk.tableCount', filtered.length);
         if (filtered.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-4"><i class="fas fa-search" aria-hidden="true"></i> ' + t('pk.noTables') + '</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="' + (panelHas('kafka') ? 7 : 6) + '" class="text-center text-muted py-4"><i class="fas fa-search" aria-hidden="true"></i> ' + t('pk.noTables') + '</td></tr>';
             return;
         }
         // Table, column and engine names are the site's own (its MySQL user has every right on its database, and a
@@ -111,7 +111,7 @@ let currentDatabase = '';
                 <td>${table.primaryKeyColumns && table.primaryKeyColumns.length > 0 ? table.primaryKeyColumns.map(c => '<code class="me-1">' + escHtml(c) + '</code>').join('') : '<span class="text-muted">-</span>'}</td>
                 <td>${Number.isFinite(table.rowCount) ? panelNumber(table.rowCount) : '-'}</td>
                 <td><small class="text-muted">${escHtml(table.engine || '-')}</small></td>
-                <td>${table.hasPrimaryKey ? '<span class="status-ok"><i class="fas fa-check" aria-hidden="true"></i> ' + t('pk.compatible') + '</span>' : '<span class="status-error"><i class="fas fa-exclamation-triangle" aria-hidden="true"></i> ' + t('pk.notTrackable') + '</span>'}</td>
+                ${!panelHas('kafka') ? '' : '<td>' + (table.hasPrimaryKey ? '<span class="status-ok"><i class="fas fa-check" aria-hidden="true"></i> ' + t('pk.compatible') + '</span>' : '<span class="status-error"><i class="fas fa-exclamation-triangle" aria-hidden="true"></i> ' + t('pk.notTrackable') + '</span>') + '</td>'}
             </tr>
         `).join('');
     }

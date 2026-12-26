@@ -166,8 +166,7 @@ public final class RcService {
 
     /** sysrc writes YES/NO, but by hand you find anything: here the real forms are accepted. */
     private static boolean isOn(String value) {
-        return "YES".equalsIgnoreCase(value) || "TRUE".equalsIgnoreCase(value)
-                || "ON".equalsIgnoreCase(value) || "1".equals(value);
+        return org.daemoxcp.web.util.RcValue.on(value);
     }
 
     // ---------- status ----------

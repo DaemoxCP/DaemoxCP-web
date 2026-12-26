@@ -216,9 +216,9 @@ final class PhpIni {
             }
         }
 
-        // Check if open_basedir is not set (recommended to set it)
-        if (!content.contains("open_basedir") ||
-            Pattern.compile("^\\s*;\\s*open_basedir", Pattern.MULTILINE).matcher(content).find()) {
+        // open_basedir not set: only a line in use counts, never a commented one beside it (until 27/12/2026 PHP's own
+        // ";open_basedir =" left in the file gave the notice even with the setting there).
+        if (!Pattern.compile("^[ \\t]*open_basedir[ \\t]*=[ \\t]*\"?[^\\s\";]", Pattern.MULTILINE).matcher(content).find()) {
             JSONObject warning = new JSONObject();
             warning.put("setting", "open_basedir");
             warning.put("current_value", I18n.tr("server.php.notSet"));

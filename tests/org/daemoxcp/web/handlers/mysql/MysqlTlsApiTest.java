@@ -517,9 +517,13 @@ public class MysqlTlsApiTest {
         Files.createDirectories(debezium.getParent());
         Files.writeString(debezium, "not a certificate\n");
         ex = act("mysql_ssl_diagnostics");
+        check("diagnostics on a server without Kafka: the CA and the server's certificate, Debezium's not named",
+                ex.status == 200 && json(ex).getJSONObject("diagnostics").getJSONArray("items").length() == 2 && !ex.text().toLowerCase().contains("debezium"));
+        org.daemoxcp.web.Main.dbManager.setServiceInstalled("kafka", true);
+        ex = act("mysql_ssl_diagnostics");
         JSONArray items = json(ex).optJSONObject("diagnostics") == null ? new JSONArray()
                 : json(ex).getJSONObject("diagnostics").getJSONArray("items");
-        check("diagnostics: the CA and the server's certificate valid, signed by the CA", ex.status == 200 && items.length() == 3
+        check("  with it: the CA and the server's certificate valid, signed by the CA", ex.status == 200 && items.length() == 3
                 && items.getJSONObject(0).optBoolean("ok") && items.getJSONObject(1).optBoolean("ok")
                 && items.getJSONObject(1).optBoolean("signedByCurrentCa"));
         check("  no row for the panel's client certificate of before (19/12/2026: there is none)", items.length() == 3
@@ -527,6 +531,7 @@ public class MysqlTlsApiTest {
         check("  Debezium's not readable: said, without an exception's text", items.length() == 3 && items.getJSONObject(2).optBoolean("exists")
                 && !items.getJSONObject(2).optBoolean("ok") && items.getJSONObject(2).optString("detail").equals(tr("server.mysqlSsl.cert.unreadable"))
                 && !ex.text().contains("Exception"));
+        org.daemoxcp.web.Main.dbManager.setServiceInstalled("kafka", false);
         Files.delete(debezium);
         Files.delete(debezium.getParent());
         Files.delete(debezium.getParent().getParent());
@@ -883,6 +888,33 @@ public class MysqlTlsApiTest {
         String inUse = hashes(IN_USE);
         check("the panel's own certificate already: nothing done, nothing taken", MysqlServerCertMove.move() == null
                 && hashes(IN_USE).equals(inUse) && takings.get() == 0);
+
+        // The panel's CA's, without the names clients check it by, as the installation made it until 27/12/2026; then a public
+        // address set after the certificate was made. The CA, and what it signed, stay.
+        String caKept = hashes("ca-cert.pem", "ca-key.pem"), publicHost = cfgDb().optString("publicHost");
+        if (!openssl("req", "-new", "-key", ssl + "/server-key.pem", "-out", base + "/nameless.csr", "-subj", "/CN=DaemoxCP-Web-Server")
+                || !openssl("x509", "-req", "-in", base + "/nameless.csr", "-CA", ssl + "/ca-cert.pem", "-CAkey", ssl + "/ca-key.pem",
+                        "-set_serial", "1", "-days", "30", "-out", ssl + "/server-cert.pem"))
+            throw new IllegalStateException("the certificate without names not made");
+        String n = MysqlServerCertMove.move();
+        X509Certificate named = certAt(ssl.resolve("server-cert.pem"));
+        check("the installation's certificate, without names: a new one with them, of the same CA, taken once (" + n + ")", n != null
+                && n.contains("with the names clients check it by") && n.contains("taken by the test") && !n.contains("the TLS page gives") && !n.contains("NOT")
+                && takings.get() == 1 && serverOfCa() && hashes("ca-cert.pem", "ca-key.pem").equals(caKept)
+                && sans(named).containsAll(List.of("127.0.0.1", "0:0:0:0:0:0:0:1", "localhost")) && named.getSerialNumber().bitLength() > 64);
+        check("  the next start: nothing done", MysqlServerCertMove.move() == null && takings.get() == 1);
+        for (String host : List.of("198.51.100.7", "2001:db8::10", "db2.bench.test")) {
+            int before = takings.get();
+            Main.dbManager.updateMysqlSslConfigDb(host, "required", 0, 0, "selfsigned", "", "3306");
+            n = MysqlServerCertMove.move();
+            check("a public address set after (" + host + "): a new certificate that names it, once, the CA kept", n != null && takings.get() == before + 1
+                    && MysqlServerCertMove.move() == null && takings.get() == before + 1 && hashes("ca-cert.pem", "ca-key.pem").equals(caKept)
+                    && org.daemoxcp.web.system.MysqlSslDir.names(certAt(ssl.resolve("server-cert.pem")), host));
+        }
+        Main.dbManager.updateMysqlSslConfigDb(publicHost, "required", 0, 0, "selfsigned", "", "3306");
+        MysqlServerCertMove.move();
+        check("  the address as it was: named again, the next start nothing to do", MysqlServerCertMove.move() == null);
+        takings.set(0);
 
         // Let's Encrypt's, as the page of before put it; a certificate the CA signed before, as an account's.
         Path le = base.resolve("le");

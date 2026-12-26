@@ -32,6 +32,9 @@ import org.json.JSONObject;
  *       the server, signed by that CA (the Let's Encrypt case). The CA, and every certificate it signed, stay;</li>
  *   <li>the CA in use not the one whose key is there (an import): a new set, as the page's button makes it. No client
  *       certificate the old key signed was taken by MySQL since the import, so none stops working;</li>
+ *   <li>the server's certificate the panel's CA's, without the names clients check it by (the installation's until
+ *       27/12/2026 had none, so a site following the databases page's lines was refused; or a public address set after
+ *       it was made): a new one with them, signed by that CA. The CA, and every certificate it signed, stay;</li>
  *   <li>Let's Encrypt's chain (le-chain.pem) left, or the settings still naming another type: removed, put back.</li>
  * </ul>
  * The running MySQL takes new files by RELOAD TLS, restarted only when it refuses them. Then MysqlSharedCerts and
@@ -61,7 +64,7 @@ public final class MysqlServerCertMove {
         }
     }
 
-    /** What was done; null when the certificate is the panel's already; a line starting with NOT when it could not be. */
+    /** What was done; null when the certificate is the panel's already, with its names; a line starting with NOT when it could not be. */
     static String move() throws IOException {
         if (conf.get() == null) return null;   // the panel has not configured MySQL's TLS
         String dir = MysqlTlsFiles.sslDir();
@@ -72,7 +75,8 @@ public final class MysqlServerCertMove {
         synchronized (MysqlTlsServerCert.WRITING) {
             boolean caOurs = MysqlTlsClientCert.caKeyFits(dir);
             X509Certificate server = MysqlTlsActions.certificate(ssl.resolve("server-cert.pem"));
-            boolean serverOurs = caOurs && server != null && MysqlTlsActions.signedBy(server, ssl.resolve("ca-cert.pem"));
+            boolean ofOurCa = caOurs && server != null && MysqlTlsActions.signedBy(server, ssl.resolve("ca-cert.pem"));
+            boolean serverOurs = ofOurCa && org.daemoxcp.web.system.MysqlSslDir.names(server, cfg.optString("publicHost", ""));
             boolean chainLeft = Files.exists(chain, LinkOption.NOFOLLOW_LINKS);
             if (serverOurs && !chainLeft && type.equals(MysqlTlsServerCert.PANEL_TYPE)) return null;
             List<String> done = new ArrayList<>();
@@ -81,7 +85,9 @@ public final class MysqlServerCertMove {
                 if (!MysqlTlsServerCert.made(dir, new StringBuilder(), !caOurs))
                     return "NOT moved: MySQL's certificate (" + type + ") could not be made by the panel's CA; it stays as it was,"
                             + " tried again at the next start";
-                done.add(caOurs ? "a new server certificate signed by the panel's CA, which stays with the certificates it signed"
+                done.add(ofOurCa ? "a new server certificate with the names clients check it by (127.0.0.1 for this server's sites), which"
+                        + " the one in use did not have; the CA and the certificates it signed stay"
+                        : caOurs ? "a new server certificate signed by the panel's CA, which stays with the certificates it signed"
                         : "a new CA and server certificate: the CA in use was not the one whose key the panel has");
             }
             if (chainLeft) {
@@ -97,7 +103,7 @@ public final class MysqlServerCertMove {
             }
             if (!serverOurs) {
                 done.add(taking.get());
-                done.add("clients from outside check MySQL with the panel's CA, which the TLS page gives");
+                if (!ofOurCa) done.add("clients from outside check MySQL with the panel's CA, which the TLS page gives");
             }
             return String.join("; ", done);
         }
@@ -105,8 +111,10 @@ public final class MysqlServerCertMove {
 
     /** The running MySQL given the new files: RELOAD TLS, a restart when it refuses them. What happened, for the log. */
     static String taken() {
-        if (!Shell.run(Duration.ofSeconds(15), "service", "mysql-server", "status").success()) return "MySQL reads them at its start";
-        try (Connection c = org.daemoxcp.web.db.MysqlLocal.connect("root", org.daemoxcp.web.security.PanelSecrets.mysqlRootPassword(), "mysql", 5000);
+        if (!org.daemoxcp.web.system.PackageServices.runsOrStarts("mysql-server")) return "MySQL reads them at its start";
+        String root = org.daemoxcp.web.security.PanelSecrets.mysqlRootPassword();
+        org.daemoxcp.web.db.MysqlLocal.ready(root);   // starting still: waited for, not restarted
+        try (Connection c = org.daemoxcp.web.db.MysqlLocal.connect("root", root, "mysql", 5000);
              Statement st = c.createStatement()) {
             st.execute("ALTER INSTANCE RELOAD TLS");
             return "MySQL took them without a restart";

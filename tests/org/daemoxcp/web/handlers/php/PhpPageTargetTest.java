@@ -100,6 +100,12 @@ public class PhpPageTargetTest {
             System.out.println("== 1. php.ini of the jail ==");
             String ini = PhpIni.readPhpIni(t);
             check("missing: made from the jail's template", ini.contains("memory_limit = 128M") && Files.isRegularFile(jail.resolve("usr/local/etc/php.ini")));
+            // The notice "open_basedir not set": until 27/12/2026 PHP's own commented line gave it even with the setting there.
+            java.util.function.Predicate<String> notice = text -> PhpIni.validateSecuritySettings(text).toList().toString().contains("open_basedir");
+            check("open_basedir set, with PHP's own commented line still there: no notice", !notice.test(";open_basedir =\nopen_basedir = /usr/local/www/\n")
+                    && !notice.test("  open_basedir=\"/a:/b\"\n;open_basedir =\n"));
+            check("  commented only, empty, or not there: the notice", notice.test(";open_basedir = /x\n") && notice.test("open_basedir =\n")
+                    && notice.test("open_basedir = \"\"\n") && notice.test("open_basedir = ; none\n") && notice.test("memory_limit = 128M\n"));
             check("its quick settings: " + PhpIni.getQuickParams(t), PhpIni.getQuickParams(t).optString("memory_limit").equals("128M"));
             PhpRefusal r = PhpIni.savePhpIni(t, "memory_limit = 256M\nextension=mysqli\nextension=jailonly\n");
             List<Path> copies;

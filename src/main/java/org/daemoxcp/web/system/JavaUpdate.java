@@ -306,10 +306,12 @@ public final class JavaUpdate {
 
     /**
      * The download, on a copy of pkg's database where the packages are not locked: nothing is unlocked on the real one
-     * while the panel runs. $1 pkg's database, $2 the package, then the packages to unlock there.
+     * while the panel runs. $1 pkg's database, $2 the package, then the packages to unlock there. A copy that a download
+     * killed halfway left goes first (six hours old: no download lasts that long).
      */
-    public static final String FETCH = "t=$(mktemp -d /var/tmp/daemoxcp-web-java.XXXXXX) || exit 1; trap 'rm -rf \"$t\"' EXIT; "
-            + "cp -Rp \"$1\"/. \"$t\"/ || exit 1; p=$2; shift 2; "
+    public static final String FETCH = "find /var/tmp -maxdepth 1 -type d -user root -name 'daemoxcp-web-java.??????' -mmin +360 -exec rm -rf {} + 2>/dev/null; "
+            + "t=$(mktemp -d /var/tmp/daemoxcp-web-java.XXXXXX) || exit 1; trap 'rm -rf \"$t\"' EXIT; trap 'exit 1' HUP INT TERM; "
+            + "cp -Rp \"$1\"/. \"$t\"/ || exit 1; touch \"$t\"; p=$2; shift 2; "
             + "for n in \"$@\"; do pkg -o PKG_DBDIR=\"$t\" unlock -qy \"$n\" >/dev/null 2>&1; done; "
             + "pkg -o PKG_DBDIR=\"$t\" upgrade -F -y -U \"$p\" 2>&1";
 

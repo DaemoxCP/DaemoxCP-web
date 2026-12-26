@@ -33,7 +33,7 @@ async function my84Preflight() {
         html += '<div class="alert alert-warning py-2">'
               + '<strong>' + escHtml(t('my84.allPassed')) + '</strong> ' + escHtml(t('my84.whatHappens'))
               + '<ol class="mb-2 mt-2 small">'
-              + '<li>' + escHtml(t('my84.step1')) + '</li>'
+              + (panelHas('kafka') ? '<li>' + escHtml(t('my84.step1')) + '</li>' : '')
               + '<li>' + escHtml(t('my84.step2')) + '</li>'
               + '<li>' + t('my84.step3.html', { dir: escHtml(r.dataDir), mb: escHtml(shownCount(r.dataDirMb)) }) + '</li>'
               + '<li>' + t('my84.step4.html') + '</li>'
