@@ -19,6 +19,8 @@ nginx · PHP-FPM · MySQL · Apache Kafka® + Debezium · fail2ban · Cloudflare
 <a href="https://www.paypal.com/paypalme/pietrogdamico28"><img alt="Dona con PayPal" src="https://img.shields.io/badge/PayPal-donate-00457C" /></a>
 <a href="https://www.patreon.com/cw/pietrogdamico"><img alt="Dona con Patreon" src="https://img.shields.io/badge/Patreon-donate-000000" /></a>
 
+[Novità su Telegram](https://t.me/DaemoxCP) · [Chat su Telegram](https://t.me/DaemoxCPchat)
+
 [English](README.md) · **Italiano**
 
 Scritta: 17 novembre 2026 · Ultima modifica: 28 dicembre 2026
@@ -1292,6 +1294,10 @@ Accetto donazioni, da questi link:
 - [Patreon](https://www.patreon.com/cw/pietrogdamico)
 
 **Bug e richieste** vanno nelle [Issues](../../issues) di questo repository.
+
+**Domande, idee e aiuto**: il [gruppo Telegram](https://t.me/DaemoxCPchat). Le novità del progetto: il
+[canale Telegram](https://t.me/DaemoxCP). Non scriverci mai password, codici di accesso, chiavi private o l'indirizzo del
+tuo server.
 
 ---
 
