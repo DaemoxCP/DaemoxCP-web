@@ -1,7 +1,6 @@
 package org.daemoxcp.web.system;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -98,7 +97,7 @@ public final class SiteLogs {
     public static synchronized boolean ensure() throws IOException {
         List<Site> sites = sites();
         Path root = VirtualHost.sitesRoot();
-        boolean changed = write(conf, text(root, sites));
+        boolean changed = Redrawn.tend(rotation(root, sites));
         if (!Files.isDirectory(siteConfs, LinkOption.NOFOLLOW_LINKS)) {
             Files.deleteIfExists(siteConfs);
             Files.createDirectories(siteConfs);
@@ -109,7 +108,7 @@ public final class SiteLogs {
         java.util.Set<String> wanted = new java.util.TreeSet<>();
         for (Site s : sites) {
             wanted.add(s.domain() + ".conf");
-            changed |= write(siteConfs.resolve(s.domain() + ".conf"), siteText(root, s));
+            changed |= Redrawn.tend(own(root, s));
         }
         // A site that is gone: its file too (only the panel's names: a site's name and ".conf").
         try (java.util.stream.Stream<Path> in = Files.list(siteConfs)) {
@@ -117,20 +116,33 @@ public final class SiteLogs {
                 String n = p.getFileName().toString();
                 if (wanted.contains(n) || !n.endsWith(".conf") || !VirtualHost.acceptableName(n.substring(0, n.length() - 5))) continue;
                 Files.deleteIfExists(p);
+                Redrawn.forget("site-rotation:" + n.substring(0, n.length() - 5));
                 changed = true;
             }
         }
         if (!Files.isDirectory(cronFile.getParent(), LinkOption.NOFOLLOW_LINKS)) Files.createDirectories(cronFile.getParent());
-        changed |= write(cronFile, cronText(sites));
+        changed |= Redrawn.tend(nightly(sites));
         return changed;
     }
 
-    /** One file as it should be, root's rw-r--r--: true when written. A link in its place is never read nor followed. */
-    private static boolean write(Path f, String want) throws IOException {
-        if (Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS) && Files.readString(f, StandardCharsets.UTF_8).equals(want)) return false;
-        if (!Files.isDirectory(f.getParent(), LinkOption.NOFOLLOW_LINKS)) Files.createDirectories(f.getParent());
-        AtomicReplace.text(f, want, "rw-r--r--");
-        return true;
+    /** newsyslog's file with nginx's logs of every site: a site more is two lines more. */
+    private static Redrawn.File rotation(Path root, List<Site> sites) { return new Redrawn.File("site-logs", conf, () -> text(root, sites), Redrawn.plain(conf)); }
+
+    /** The rotation of the logs a site writes itself. */
+    private static Redrawn.File own(Path root, Site s) {
+        Path f = siteConfs.resolve(s.domain() + ".conf");
+        return new Redrawn.File("site-rotation:" + s.domain(), f, () -> siteText(root, s), Redrawn.plain(f));
+    }
+
+    /** cron's file that rotates them, a line for each site. */
+    private static Redrawn.File nightly(List<Site> sites) { return new Redrawn.File("site-logs-cron", cronFile, () -> cronText(sites), Redrawn.plain(cronFile)); }
+
+    static List<HandEdits.Place> places() throws IOException {
+        List<Site> sites = sites();
+        Path root = VirtualHost.sitesRoot();
+        List<HandEdits.Place> out = new java.util.ArrayList<>(List.of(Redrawn.place(rotation(root, sites)), Redrawn.place(nightly(sites))));
+        for (Site s : sites) out.add(Redrawn.place(own(root, s)));
+        return out;
     }
 
     /** At every start, and after a site is made or deleted: never an error of its own, only said. */
@@ -138,7 +150,7 @@ public final class SiteLogs {
         try {
             if (ensure()) LOGGER.info("[SiteLogs] DONE: " + conf + " written: the logs of " + sites().size() + " sites rotated every night, " + KEEP + " kept");
         } catch (Throwable t) {
-            LOGGER.warning("[SiteLogs] " + conf + " not written: " + t.getMessage());
+            LOGGER.log(org.daemoxcp.web.util.LinkTarget.level(t), "[SiteLogs] " + conf + " not written: " + t.getMessage());
         }
     }
 }

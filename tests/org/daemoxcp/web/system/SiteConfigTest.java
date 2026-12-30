@@ -1,6 +1,8 @@
 package org.daemoxcp.web.system;
 
 
+import org.json.JSONObject;
+
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -28,9 +30,9 @@ import java.util.stream.Stream;
  *     removed, the reload's outcome, a name that is not a site's;
  *  5. the changes from the pages: caching, PHP's error settings, regenerate keeping them, a certificate change put back
  *     with its settings;
- *  6. the start: a file the template draws left alone, files of before and edited by hand drawn (their lines not kept
- *     recorded, the creation script's with nothing to say), nginx refusing them put back, the second start silent, a
- *     later hand edit found, the machine changing (IPv6, a chain) drawn again without a word, a deleted site forgotten;
+ *  6. the start: a file the template draws left alone, files of before drawn, those edited by hand left and shown, nginx
+ *     refusing them put back, the second start silent, a later hand edit left too, the machine changing (IPv6, a chain)
+ *     drawn again without a word, a deleted site forgotten; then a page's change in a file edited by hand: only its lines;
  *  7. in the sources: nothing but SiteConfig writes a site's file.
  *
  * Stage 3's lines (HTTPS: TLS, the chain sent, stapling, the headers, caching by version) are SiteHttpsTest's.
@@ -412,7 +414,7 @@ public class SiteConfigTest {
         nginx.ok = true;
         SiteConfig.write(D, SiteConfig.settings(D).withCaching(7), false);
         Files.writeString(conf, read(conf).replace("    server_name", "    # touched\n    server_name"));
-        SiteConfig.Outcome o = SiteConfig.write(D, SiteConfig.settings(D), true);
+        SiteConfig.Outcome o = SiteConfig.drawWhole(D, true);
         check("regenerate draws from the settings: caching and PHP kept (until stage 2 it threw them away)", o.ok()
                 && read(conf).equals(SiteConfig.render(D, new SiteConfig.Settings("www." + D, 7, "debug", null), SiteConfig.env(D))));
 
@@ -452,54 +454,173 @@ public class SiteConfigTest {
         nginx.probes = 0; nginx.reloads = 0;
         nginx.ok = false;
         List<SiteConfig.Drawn> d = SiteConfig.ensureAtBoot();
-        check("nginx refusing them: b, c and e NOT drawn (" + d + "), every file as it was, nginx not reloaded, b, c and e stored nowhere (the next start tries again)",
-                d.size() == 3 && d.stream().allMatch(x -> x.what().startsWith("NOT drawn")) && read(v.resolve("b.example.net.conf")).equals(b)
+        check("nginx refusing them: b and e NOT drawn (" + d + "), every file as it was, nginx not reloaded, b, c and e stored nowhere (the next start tries again)",
+                d.size() == 2 && d.stream().allMatch(x -> x.what().startsWith("NOT drawn")) && read(v.resolve("b.example.net.conf")).equals(b)
                         && read(v.resolve("c.example.net.conf")).equals(c) && read(v.resolve("e.example.net.conf")).equals(e) && nginx.reloads == 0
                         && SiteConfig.stored("b.example.net") == null && SiteConfig.stored("c.example.net") == null && SiteConfig.stored("e.example.net") == null);
         check("  a file the template draws as it is (its settings lost): left alone, its settings stored", read(v.resolve("a.example.net.conf")).equals(a)
                 && SiteConfig.stored("a.example.net") != null && SiteConfig.drawnFingerprint("a.example.net").equals(SiteConfig.sha256(a)));
         nginx.ok = true;
         d = SiteConfig.ensureAtBoot();
-        String bNow = read(v.resolve("b.example.net.conf")), cNow = read(v.resolve("c.example.net.conf"));
-        check("nginx taking them: b, c and e drawn again (" + d + "), nginx reloaded once", d.size() == 3 && d.stream().allMatch(x -> x.what().startsWith("drawn again"))
+        String bNow = read(v.resolve("b.example.net.conf"));
+        check("nginx taking them: b and e drawn again (" + d + "), nginx reloaded once", d.size() == 2 && d.stream().allMatch(x -> x.what().equals("drawn again"))
                 && nginx.reloads == 1);
-        check("  e, the creation script's file of before: drawn as today's template with nothing to say (its lines of before are the panel's own)",
+        check("  e, the creation script's file of before: drawn as today's template",
                 read(v.resolve("e.example.net.conf")).equals(SiteConfig.render("e.example.net", new SiteConfig.Settings("www.e.example.net", 0, "production", null),
-                        new SiteConfig.Env(sites, true, false))) && SiteConfig.notKeptNote("e.example.net").isEmpty()
-                        && d.stream().anyMatch(x -> x.domain().equals("e.example.net") && x.what().equals("drawn again") && x.notKept().isEmpty()));
-        check("  b, a file of before: IPv6, no link, no hidden file, HSTS with its caching, its PHP settings; nothing to say",
+                        new SiteConfig.Env(sites, true, false))) && !SiteConfig.byHand("e.example.net"));
+        check("  b, a file of before: IPv6, no link, no hidden file, HSTS with its caching, its PHP settings",
                 bNow.contains("listen [::]:443 ssl;") && bNow.contains(SiteConfig.SYMLINKS) && bNow.contains(SiteConfig.HIDDEN)
                         && bNow.contains("expires 30d;") && bNow.contains(SiteConfig.HEADERS_AGAIN) && bNow.contains(SiteConfig.PHP_ERRORS.get("development"))
-                        && SiteConfig.notKeptNote("b.example.net").isEmpty());
-        check("  c, edited by hand: its lines not kept recorded (" + SiteConfig.notKeptNote("c.example.net").replace("\n", " | ") + "), its file of before in its history",
-                SiteConfig.notKeptNote("c.example.net").equals("gzip on;\nlocation /api/ {\nproxy_pass http://127.0.0.1:8080;")
-                        && !cNow.contains("gzip") && historyHas("c.example.net", "gzip on;"));
+                        && !SiteConfig.byHand("b.example.net"));
+        check("  c, edited by hand before this panel first saw it: as it was, and shown", read(v.resolve("c.example.net.conf")).equals(c)
+                && SiteConfig.byHand("c.example.net") && shown("c.example.net") != null && shown("c.example.net").getJSONArray("yours").toString().contains("gzip on;"));
         int probes = nginx.probes, reloads = nginx.reloads, writes = storeWrites;
         d = SiteConfig.ensureAtBoot();
         check("the second start: nothing (" + d + "), nginx neither tested nor reloaded, nothing written in the panel's settings",
                 d.isEmpty() && nginx.probes == probes && nginx.reloads == reloads && storeWrites == writes);
-        Files.writeString(v.resolve("b.example.net.conf"), bNow.replace("    index index.php", "    gzip on;\n    index index.php").replace("expires 30d;", "expires 7d;"));
+
+        String bHand = bNow.replace("    index index.php", "    gzip on;\n    index index.php").replace("expires 30d;", "expires 7d;");
+        Files.writeString(v.resolve("b.example.net.conf"), bHand);
         d = SiteConfig.ensureAtBoot();
-        check("b edited by hand after (a line added, its caching changed): drawn again from its settings (" + d + "), both lines said, never merged",
-                d.size() == 1 && read(v.resolve("b.example.net.conf")).equals(bNow) && SiteConfig.notKeptNote("b.example.net").equals("gzip on;\nexpires 7d;"));
+        check("b edited by hand after (a line added, its caching changed): left as it is (" + d + "), nginx not asked",
+                d.isEmpty() && read(v.resolve("b.example.net.conf")).equals(bHand) && nginx.probes == probes && nginx.reloads == reloads);
+        check("  the page reads what is written there: 7 days", SiteConfig.settings("b.example.net").cachingDays() == 7 && SiteConfig.settings("b.example.net").phpErrors().equals("development"));
+        JSONObject said = shown("b.example.net");
+        check("  and says the two lines that are not the panel's, with the panel's (" + said + ")", said != null
+                && said.getJSONArray("yours").toList().stream().map(l -> l.toString().strip()).toList().equals(List.of("gzip on;", "expires 7d;"))
+                && said.getJSONArray("panels").toList().stream().map(l -> l.toString().strip()).toList().equals(List.of("expires 30d;")) && said.getString("where").equals(v.resolve("b.example.net.conf").toString()));
+
         ipv6 = false;
         Path aSsl = sites.resolve("a.example.net/ssl");
         Files.writeString(aSsl.resolve("a.example.net.crt"), "-----BEGIN CERTIFICATE-----\nMIIA\n-----END CERTIFICATE-----\n");
         Files.writeString(aSsl.resolve("a.example.net.ca-bundle.crt"), "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n");
         d = SiteConfig.ensureAtBoot();
-        check("the machine without IPv6, a chain for a: the four drawn again (" + d + ") with nothing to say, a's note still empty, c's as it was",
-                d.size() == 4 && d.stream().allMatch(x -> x.what().equals("drawn again") && x.notKept().isEmpty())
+        check("the machine without IPv6, a chain for a: a and e drawn again (" + d + "), b and c as they were",
+                d.size() == 2 && d.stream().allMatch(x -> x.what().equals("drawn again"))
                         && !read(v.resolve("a.example.net.conf")).contains("[::]") && read(v.resolve("a.example.net.conf")).contains("a.example.net.fullchain.crt;")
                         && read(aSsl.resolve("a.example.net.fullchain.crt")).equals("-----BEGIN CERTIFICATE-----\nMIIA\n-----END CERTIFICATE-----\n"
                                 + "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n")
-                        && SiteConfig.notKeptNote("a.example.net").isEmpty() && SiteConfig.notKeptNote("c.example.net").startsWith("gzip on;"));
+                        && read(v.resolve("b.example.net.conf")).equals(bHand) && read(v.resolve("c.example.net.conf")).equals(c));
         probes = nginx.probes;
         check("  and the start after: nothing", SiteConfig.ensureAtBoot().isEmpty() && nginx.probes == probes);
+
+        String eNow = read(v.resolve("e.example.net.conf"));
+        Files.writeString(v.resolve("e.example.net.conf"), eNow.replace("server_name e.example.net www.e.example.net;", "server_name e.example.net;"));
+        check("a value the page has too, changed by hand: the page reads the file's, which stays, and the change is said",
+                SiteConfig.ensureAtBoot().isEmpty() && SiteConfig.settings("e.example.net").aliases().isEmpty()
+                && shown("e.example.net").getJSONArray("yours").toList().stream().allMatch(l -> l.toString().strip().equals("server_name e.example.net;")));
+
+        STORE.put(SiteConfig.KEY + "notkept_c.example.net", "gzip on;");
+        check("the lines an earlier version lost: still said by the site check, until seen", SiteConfig.notKeptNote("c.example.net").equals("gzip on;"));
         SiteConfig.notKeptSeen("c.example.net");
-        check("the note seen (the site check's fix): no longer said", SiteConfig.notKeptNote("c.example.net").isEmpty());
+        check("  then no longer", SiteConfig.notKeptNote("c.example.net").isEmpty());
+        ipv6 = true;
+        SiteConfig.ensureAtBoot();
+        byHandChanges(sites, v, c);
         SiteConfig.forget("b.example.net");
         check("a deleted site forgotten: no settings, no note", SiteConfig.stored("b.example.net") == null && SiteConfig.notKeptNote("b.example.net").isEmpty()
                 && SiteConfig.drawnFingerprint("b.example.net").isEmpty());
+    }
+
+    /** What the page of the changes made by hand says of a site; null when it says nothing. */
+    static JSONObject shown(String domain) {
+        org.json.JSONArray all = HandEdits.shown(List.of(SiteConfig.place(domain)));
+        return all.isEmpty() ? null : all.getJSONObject(0);
+    }
+
+    // ===================== a page's change in a file changed by hand =====================
+
+    static void byHandChanges(Path sites, Path v, String c) throws Exception {
+        System.out.println("\n== A page's change in a file changed by hand ==");
+        String site = "b.example.net";
+        Path conf = v.resolve(site + ".conf");
+        SiteConfig.Settings s = SiteConfig.settings(site);
+        String was = read(conf);
+        nginx.ok = true;
+        int reloads = nginx.reloads;
+        SiteConfig.Outcome o = SiteConfig.write(site, s.withCaching(14), true);
+        check("the caching: only its line changes, their gzip stays (" + o.why() + ")", o.ok() && read(conf).equals(was.replace("expires 7d;", "expires 14d;")) && nginx.reloads == reloads + 1);
+        check("  and it is still somebody's file", SiteConfig.byHand(site));
+        o = SiteConfig.write(site, SiteConfig.settings(site).withCaching(7), true);
+        check("  back: the file of before, letter by letter", o.ok() && read(conf).equals(was));
+        int probes = nginx.probes;
+        check("the same settings again: nothing written, nginx not asked", SiteConfig.write(site, SiteConfig.settings(site), true).ok() && nginx.probes == probes && read(conf).equals(was));
+
+        o = SiteConfig.write(site, s.withAliases("www." + site + " shop." + site), true);
+        check("an alias added: in its line only", o.ok() && read(conf).contains("server_name " + site + " www." + site + " shop." + site + ";") && read(conf).contains("    gzip on;\n"));
+        o = SiteConfig.write(site, s, true);
+        check("  and taken away", o.ok() && read(conf).equals(was));
+
+        String regex = was.replaceAll("server_name [^;]+;", "server_name " + site + " www." + site + " ~^m[0-9]+;");
+        Files.writeString(conf, regex);
+        o = SiteConfig.write(site, SiteConfig.settings(site).withAliases("www." + site + " shop." + site), true);
+        check("an alias where they wrote names of their own: refused, the line said (" + o.why() + ")", !o.ok() && read(conf).equals(regex)
+                && SiteConfig.said(o.why()).contains("server_name " + site + " www." + site + " shop." + site + ";") && !SiteConfig.said(o.why()).equals(o.why()));
+
+        String elsewhere = was.replace("unix:" + s.phpSocket() + ";", "unix:/var/run/mine.sock;").replace("    gzip on;\n", "    gzip on;\n    location /old/ {\n        fastcgi_pass unix:/var/run/mine.sock;\n    }\n");
+        Files.writeString(conf, elsewhere);
+        check("PHP sent elsewhere by hand: known", SiteConfig.phpByHand(site) && !SiteConfig.phpByHand("a.example.net"));
+        o = SiteConfig.write(site, SiteConfig.settings(site).withCaching(14), true);
+        check("  the caching still changes, their socket stays (" + o.why() + ")", o.ok() && read(conf).equals(elsewhere.replace("expires 7d;", "expires 14d;")));
+        o = SiteConfig.write(site, SiteConfig.settings(site).withPhpSocket(SiteUser.SHARED_SOCKET), true);
+        check("  PHP moved from the page: in both places that ask it (" + o.why() + ")", o.ok() && !read(conf).contains("mine.sock") && read(conf).split(java.util.regex.Pattern.quote("unix:" + SiteUser.SHARED_SOCKET + ";"), -1).length == 3);
+
+        String errors = was.replace(SiteConfig.PHP_ERRORS.get("development"), "display_errors=On\nmemory_limit=512M").replace("expires 7d;", "expires 1h;")
+                .replace(SiteConfig.FRAMES, "add_header X-Frame-Options \"DENY\" always;");
+        Files.writeString(conf, errors);
+        check("what no choice of the page says is shown as it is written: " + SiteConfig.own(site, SiteConfig.Part.CACHING) + SiteConfig.own(site, SiteConfig.Part.HEADERS),
+                SiteConfig.own(site, SiteConfig.Part.CACHING).equals(List.of("expires 1h;")) && SiteConfig.own(site, SiteConfig.Part.HEADERS).equals(List.of("add_header X-Frame-Options \"DENY\" always;"))
+                        && !SiteConfig.own(site, SiteConfig.Part.PHP_ERRORS).isEmpty() && SiteConfig.own("a.example.net", SiteConfig.Part.HEADERS).isEmpty() && SiteConfig.own("a.example.net", SiteConfig.Part.PHP_ERRORS).isEmpty());
+        o = SiteConfig.write(site, SiteConfig.settings(site).withHeaders(SiteConfig.Headers.DEFAULT), true);
+        check("  a header of the page's beside theirs of the same name: refused and said (" + o.why() + ")", !o.ok() && read(conf).equals(errors) && o.why().contains(SiteConfig.FRAMES));
+        o = SiteConfig.writePhpErrors(site, SiteConfig.settings(site).withPhpErrors("production"), true);
+        check("  PHP's errors chosen on the page: in the place of theirs", o.ok() && read(conf).contains(SiteConfig.PHP_ERRORS.get("production")) && !read(conf).contains("memory_limit=512M") && read(conf).contains("expires 1h;"));
+
+        Files.writeString(conf, was);
+        nginx.ok = false;
+        o = SiteConfig.write(site, SiteConfig.settings(site).withCaching(14), true);
+        check("nginx refusing the change: their file put back", !o.ok() && read(conf).equals(was) && SiteConfig.byHand(site));
+        nginx.ok = true;
+
+        // A certificate: renewed, the file is not touched; with a chain it had not, its line only
+        Path ssl = sites.resolve(site).resolve("ssl");
+        Files.writeString(ssl.resolve(site + ".crt"), "-----BEGIN CERTIFICATE-----\nMIIA\n-----END CERTIFICATE-----\n");
+        o = SiteConfig.writeCertificate(site, SiteConfig.settings(site), false);
+        check("a certificate renewed: their file as it is (" + o.why() + ")", o.ok() && read(conf).equals(was));
+        Files.writeString(ssl.resolve(site + ".ca-bundle.crt"), "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n");
+        o = SiteConfig.writeCertificate(site, SiteConfig.settings(site), false);
+        check("  one with a chain: the line of the certificate only (" + o.why() + " " + HandEdits.only(HandEdits.lines(read(conf)), HandEdits.lines(was)) + ")", o.ok() && read(conf).replace("    # The certificate with its chain, and its key", "    # The certificate, and its key").equals(was.replace("/ssl/" + site + ".crt;", "/ssl/" + site + ".fullchain.crt;"))
+                && Files.exists(ssl.resolve(site + ".fullchain.crt")));
+        String other = read(conf).replaceAll("ssl_certificate [^;]+;", "ssl_certificate /usr/local/etc/ssl/mine.crt;");
+        Files.writeString(conf, other);
+        o = SiteConfig.writeCertificate(site, SiteConfig.settings(site), false);
+        check("  where the file names a certificate of their own: refused and said (" + o.why() + ")", !o.ok() && read(conf).equals(other) && o.why().contains("ssl_certificate "));
+
+        // The button
+        Files.writeString(conf, was);
+        String copy = HandEdits.use(SiteConfig.place(site));
+        check("\"Use the panel's\": the whole file drawn from what was written in it, theirs in " + copy, !read(conf).contains("gzip on;") && read(conf).contains("expires 7d;")
+                && !SiteConfig.byHand(site) && read(Path.of(copy).resolve(site + ".conf")).equals(was) && historyHas(site, "gzip on;") && shown(site) == null);
+        check("  and the start after: nothing", SiteConfig.ensureAtBoot().isEmpty());
+
+        // Their file kept elsewhere (their configuration in git), and a link to it in nginx's folder
+        Path kept = Files.writeString(Files.createDirectories(sites.getParent().resolve("git")).resolve("site.conf"), was);
+        Files.setPosixFilePermissions(kept.getParent(), java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-xr-x"));
+        Files.delete(conf);
+        Files.createSymbolicLink(conf, kept);
+        check("a link to a file of theirs: still a site, and shown", VirtualHost.exists(site) && SiteConfig.byHand(site) && shown(site) != null);
+        check("  the start leaves it", SiteConfig.ensureAtBoot().isEmpty() && Files.isSymbolicLink(conf) && read(kept).equals(was));
+        o = SiteConfig.write(site, SiteConfig.settings(site).withCaching(14), true);
+        check("  a change from the page goes in their file, and the link stays (" + o.why() + ")", o.ok() && Files.isSymbolicLink(conf) && read(kept).equals(was.replace("expires 7d;", "expires 14d;")));
+        nginx.ok = false;
+        o = SiteConfig.write(site, SiteConfig.settings(site).withCaching(7), true);
+        nginx.ok = true;
+        check("  one nginx refuses: their file as it was", !o.ok() && Files.isSymbolicLink(conf) && read(kept).equals(was.replace("expires 7d;", "expires 14d;")));
+        HandEdits.use(SiteConfig.place(site));
+        check("  \"Use the panel's\": the panel's file in the link's place, theirs not touched", !Files.isSymbolicLink(conf) && !read(conf).contains("gzip on;")
+                && read(kept).equals(was.replace("expires 7d;", "expires 14d;")) && shown(site) == null);
+        check("c, the panel's lines changed from a page before it was ever drawn: only those", SiteConfig.write("c.example.net", SiteConfig.settings("c.example.net").withCaching(3), true).ok()
+                && read(v.resolve("c.example.net.conf")).contains("expires 3d;") && read(v.resolve("c.example.net.conf")).contains("proxy_pass http://127.0.0.1:8080;"));
     }
 
     static boolean historyHas(String domain, String text) throws Exception {
@@ -533,7 +654,7 @@ public class SiteConfigTest {
         check("  SiteUpdate and the Let's Encrypt renewals through SiteCertificateInstall, which draws with SiteConfig",
                 read(src.resolve("system/SiteUpdate.java")).contains("SiteCertificateInstall.install(")
                         && read(src.resolve("system/SiteAcme.java")).contains("SiteCertificateInstall.install(")
-                        && read(src.resolve("system/SiteCertificateInstall.java")).contains("SiteConfig.write(domain, settings, false)"));
+                        && read(src.resolve("system/SiteCertificateInstall.java")).contains("SiteConfig.writeCertificate(domain, settings, false)"));
         for (String f : List.of("system/SiteMaking", "system/SiteOps", "system/SiteChecker"))
             check("  " + f + " changes a site's file through SiteConfig", read(src.resolve(f + ".java")).contains("SiteConfig.write("));
         check("  isolation and the PHP move too", read(src.resolve("system/SiteUser.java")).contains("SiteConfig.write(domain, settings.withPhpSocket(socket), false)")

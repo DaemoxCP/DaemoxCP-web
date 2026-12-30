@@ -59,7 +59,6 @@ public final class FreebsdSupport {
     static final int MAX_BODY = 1024 * 1024;
     static final int MAX_ROWS = 40;
 
-    private static final DateTimeFormatter SHOWN = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final DateTimeFormatter ON_THE_PAGE = DateTimeFormatter.ofPattern("MMMM d, uuuu", Locale.ENGLISH);
     private static final Pattern SERIES = Pattern.compile("[1-9][0-9]\\.[0-9]{1,2}");
 
@@ -68,8 +67,7 @@ public final class FreebsdSupport {
      * lists it.
      */
     public record Release(String series, LocalDate released, LocalDate end, boolean listed) {
-        public String releasedShown() { return SHOWN.format(released); }
-        public String endShown() { return SHOWN.format(end); }
+        public String releasedShown() { return I18n.date(released); }
 
         int major() { return Integer.parseInt(series.substring(0, series.indexOf('.'))); }
         int minor() { return Integer.parseInt(series.substring(series.indexOf('.') + 1)); }
@@ -136,7 +134,7 @@ public final class FreebsdSupport {
 
     /** The day the list was read, as the pages show it. */
     public static String readOn() {
-        return SHOWN.format(known().readOn());
+        return I18n.date(known().readOn());
     }
 
     /**

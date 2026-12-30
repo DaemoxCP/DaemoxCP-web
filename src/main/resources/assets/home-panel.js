@@ -37,7 +37,7 @@ function panelInfoDate(iso) {
         return new Intl.DateTimeFormat(panelInfoLang(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
             hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }).format(d);
     } catch (e) {
-        return d.toLocaleString(window.I18N_LANG);
+        return panelDateTime(iso);
     }
 }
 
@@ -64,9 +64,19 @@ function panelInfoStatus(text) {
     if (el) el.textContent = text || '';
 }
 
+// The hour on the server's own clock, whatever the zone of whoever looks.
+function panelInfoClock(zone) {
+    try {
+        return new Intl.DateTimeFormat(panelInfoLang(), { hour: '2-digit', minute: '2-digit', timeZone: zone }).format(new Date(panelInfoNow()));
+    } catch (e) {
+        return '?';
+    }
+}
+
 function panelInfoTick() {
     const el = document.getElementById('panelInfoUptime');
     if (el && panelInfo.startedMs) el.textContent = panelInfoDuration((panelInfoNow() - panelInfo.startedMs) / 1000);
+    if (panelInfo.zone) document.getElementById('panelInfoZone').textContent = t('hp.serverTimeLine', { time: panelInfoClock(panelInfo.zone), zone: panelInfo.zone });
 }
 
 async function panelInfoLoad() {
@@ -81,6 +91,9 @@ async function panelInfoLoad() {
     started.textContent = panelInfoDate(r.startedAt);
     started.setAttribute('datetime', r.startedAt);
     started.title = r.startedAt;
+    panelInfo.zone = r.zone || '';
+    document.getElementById('panelInfoServer').hidden = !r.zone;
+    document.getElementById('panelInfoDns').textContent = r.dns || '';
     panelInfoTick();
     panelInfoStatus('');
     document.getElementById('panelInfoToggle').hidden = !r.details;

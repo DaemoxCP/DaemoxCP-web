@@ -1,10 +1,10 @@
 package org.daemoxcp.web.system;
 
+import org.daemoxcp.web.util.FileText;
 import org.daemoxcp.web.util.Shell;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -136,7 +136,7 @@ public final class KafkaUninstall {
             Path r = at(HOSTS_RECORD);
             if (!Files.isRegularFile(r)) return List.of();
             List<String> out = new ArrayList<>();
-            for (String l : Files.readAllLines(r, StandardCharsets.UTF_8))
+            for (String l : FileText.lines(r))
                 if (l.matches("(127\\.0\\.0\\.1|::1) [A-Za-z0-9.-]{1,253}")) out.add(l);
             return out;
         } catch (Exception e) {
@@ -204,11 +204,11 @@ public final class KafkaUninstall {
             log.accept("6. /etc/hosts: " + (added.isEmpty() ? "no line noted by the installation, left as it is" : added.size() + " lines the installation added"));
             if (!added.isEmpty()) {
                 Path hosts = at("/etc/hosts");
-                String before = Files.readString(hosts, StandardCharsets.UTF_8);
+                String before = FileText.read(hosts);
                 String after = withoutLines(before, added);
                 if (!after.equals(before)) {
                     Path tmp = hosts.resolveSibling("hosts.daemoxcp-new");
-                    Files.writeString(tmp, after, StandardCharsets.UTF_8);
+                    Files.write(tmp, FileText.bytes(after));
                     Files.setPosixFilePermissions(tmp, Files.getPosixFilePermissions(hosts));
                     Files.move(tmp, hosts, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
                 }

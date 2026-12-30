@@ -45,6 +45,7 @@ const PAGES = [
     { path: '/php_config', file: 'phpconfig' },
     { path: '/primary_keys', file: 'primarykeys' },
     { path: '/server', file: 'server' },
+    { path: '/security', file: 'security' },
     { path: '/settings', file: 'settings' },
     { path: '/sql_export', file: 'sqlexport' },
     { path: '/sql_import', file: 'sqlimport' },

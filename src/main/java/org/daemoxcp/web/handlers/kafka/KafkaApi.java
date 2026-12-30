@@ -99,7 +99,6 @@ public class KafkaApi implements HttpHandler {
             Map.entry("create_topic", KafkaTopics::actionCreateTopic),
             Map.entry("delete_topic", KafkaTopics::actionDeleteTopic),
             Map.entry("list_connectors_with_status", KafkaConnectors::actionListConnectorsWithStatus),
-            Map.entry("pause_connector", KafkaConnectors::actionPauseConnector),
             Map.entry("resume_connector", KafkaConnectors::actionResumeConnector),
             Map.entry("delete_connector", KafkaConnectors::actionDeleteConnector),
             Map.entry("connector_status", KafkaConnectors::actionConnectorStatus),
@@ -190,7 +189,7 @@ public class KafkaApi implements HttpHandler {
         return switch (action == null ? "" : action) {
             case "create_topic", "delete_topic", "orphan_topics_delete" -> I18n.tr("server.kafka.turn.topics");
             case "start_all", "stop_all", "repair" -> I18n.tr("server.kafka.turn.services");
-            case "pause_connector", "resume_connector", "restart_connector", "copy_connector_again" -> I18n.tr("server.kafka.turn.connector");
+            case "resume_connector", "restart_connector", "copy_connector_again" -> I18n.tr("server.kafka.turn.connector");
             case "delete_connector" -> I18n.tr("server.kafka.turn.delete");
             case "cleanup_failed_connectors" -> I18n.tr("server.kafka.turn.cleanupFailed");
             case "update_broker_config", "update_memory_config", "migration_set_compression" -> I18n.tr("server.kafka.turn.settings");

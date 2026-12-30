@@ -56,12 +56,11 @@ public final class AcmeLog {
 
     /** The file as it should be now: true when written or removed, false when it already was. */
     public static synchronized boolean ensure() throws IOException {
-        boolean wanted = AcmeSh.installed() && !rotates(SmallFiles.read(packageConf, 64 << 10));
-        if (!wanted) return Files.deleteIfExists(conf);
-        if (text().equals(SmallFiles.read(conf, 64 << 10))) return false;
-        if (!Files.isDirectory(conf.getParent(), LinkOption.NOFOLLOW_LINKS)) Files.createDirectories(conf.getParent());
-        AtomicReplace.text(conf, text(), "rw-r--r--");
-        return true;
+        return Redrawn.tend(file());
+    }
+
+    static Redrawn.File file() {
+        return new Redrawn.File("acme-log", conf, () -> AcmeSh.installed() && !rotates(SmallFiles.read(packageConf, 64 << 10)) ? text() : null, Redrawn.plain(conf));
     }
 
     /** Never an error of its own, only said. */
@@ -70,7 +69,7 @@ public final class AcmeLog {
             if (ensure()) LOGGER.info("[AcmeLog] DONE: " + conf + (Files.exists(conf, LinkOption.NOFOLLOW_LINKS)
                     ? " written: acme.sh's log rotated every night, " + KEEP + " kept" : " removed (acme.sh not installed, or its package's line in use)"));
         } catch (Throwable t) {
-            LOGGER.warning("[AcmeLog] " + conf + " not written: " + t.getMessage());
+            LOGGER.log(org.daemoxcp.web.util.LinkTarget.level(t), "[AcmeLog] " + conf + " not written: " + t.getMessage());
         }
     }
 }

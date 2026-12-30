@@ -20,6 +20,7 @@ final class WorkPartMain {
      * daemon(8) starts it again if it stops.
      */
     static int runWorkPart() {
+        System.out.println("Starting the work part");   // the update program looks for it: what is said from here on, this start said
         org.daemoxcp.web.util.Shell.workPartOnly();
         java.nio.file.Path tmp = java.nio.file.Path.of("work", "tmp");
         try {
@@ -46,6 +47,7 @@ final class WorkPartMain {
         } catch (IOException | UnsupportedOperationException e) {
             System.out.println("Work part: its files' permissions not set: " + e.getMessage());
         }
+        org.daemoxcp.web.system.TimeSetup.follow();
         Main.sessionsManager = new org.daemoxcp.web.webserver.ForwardedSessions();
         // What its handlers ask the root part for (WorkOps): the copy before a deletion, the passkey confirmation.
         org.daemoxcp.web.system.DeleteDatabase.useWorkPart();

@@ -1,6 +1,7 @@
 package org.daemoxcp.web.system;
 
 import org.daemoxcp.web.i18n.I18n;
+import org.daemoxcp.web.util.FileText;
 import org.daemoxcp.web.util.Shell;
 import org.json.JSONObject;
 
@@ -55,11 +56,11 @@ public final class OsPatchSteps {
     static Path state = Path.of(RcService.DATA_DIR, "os-patch.json");
 
     /**
-     * Is a freebsd-update at work? Not "updatesready", which only reads: the page of the updates asks it every time it is
+     * Is a freebsd-update of root's at work on this server? Not a program of somebody else's with that name, nor "updatesready", which only reads: the page of the updates asks it every time it is
      * opened, and a second tab opened during a search made the search fail (seen on the VM on 25/12/2026).
      */
     private static boolean otherRunning() {
-        Shell.Result r = quiet(10, pgrep, "-lf", freebsdUpdate);
+        Shell.Result r = quiet(10, pgrep, "-U", "0", "-j", "none", "-lf", freebsdUpdate);
         return r.success() && r.output().lines().anyMatch(l -> !l.isBlank() && !l.contains(" updatesready"));
     }
 
@@ -227,7 +228,7 @@ public final class OsPatchSteps {
     /** The panel's configuration for freebsd-update, from the system's; false if not written, and the job says it. */
     private static boolean configWritten(UpdateJob j, String be) {
         try {
-            writeRootOnly(config, OsPatch.installConfig(Files.readString(systemConfig, StandardCharsets.UTF_8)));
+            writeRootOnly(config, OsPatch.installConfig(FileText.read(systemConfig)));
             return true;
         } catch (Exception e) {
             LOGGER.log(Level.WARNING, "[OsPatchSteps] cannot write " + config, e);
@@ -367,7 +368,7 @@ public final class OsPatchSteps {
 
     static String read(Path p) {
         try {
-            return Files.readString(p, StandardCharsets.UTF_8);
+            return FileText.read(p);
         } catch (Exception e) {
             return "";
         }
@@ -377,7 +378,7 @@ public final class OsPatchSteps {
     private static void writeRootOnly(Path file, String text) throws java.io.IOException {
         Files.createDirectories(file.getParent());
         Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-        Files.writeString(tmp, text, StandardCharsets.UTF_8);
+        Files.write(tmp, FileText.bytes(text));
         Files.setPosixFilePermissions(tmp, PosixFilePermissions.fromString("rw-------"));
         Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     }

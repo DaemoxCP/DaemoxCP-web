@@ -152,7 +152,7 @@ public class SoftwareVersionsTest {
         // every language).
         java.util.function.BiFunction<String, String, String> at = (lang, iso) -> java.time.LocalDateTime.parse(iso).atZone(ROME).format(
                 java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.MEDIUM, java.time.format.FormatStyle.SHORT)
-                        .withLocale(java.util.Locale.forLanguageTag(lang)));
+                        .withLocale(java.util.Locale.forLanguageTag(lang))).replace('\u202f', ' ');
         String here = I18n.current();
         check("nginx started on 28/09, package of 02/10: needs a restart — " + ng.optString("restartNote"), ng.optBoolean("restart")
                 && ng.getString("restartNote").contains(at.apply(here, "2026-09-28T08:15")) && ng.getString("restartNote").contains(at.apply(here, "2026-10-02T09:00")));
@@ -174,7 +174,7 @@ public class SoftwareVersionsTest {
         check("in English: \"" + ngEn.getString("role") + "\", and the note: " + ngEn.optString("restartNote"),
                 ngEn.getString("role").equals(I18n.t("en", "server.versions.role.nginx"))
                 && ngEn.getString("restartNote").equals(I18n.t("en", "server.versions.restart.started",
-                        Map.of("name", "nginx", "started", "Sep 28, 2026, 8:15\u202fAM", "installed", "Oct 2, 2026, 9:00\u202fAM"))));
+                        Map.of("name", "nginx", "started", "Sep 28, 2026, 8:15 AM", "installed", "Oct 2, 2026, 9:00 AM"))));
         check("  and OpenSSL's release day the same way: " + other(english, "openssl").optString("detail"),
                 other(english, "openssl").optString("detail").equals(I18n.t("en", "server.versions.released", Map.of("date", "Jul 1, 2025"))));
         JSONObject php = s.getJSONObject("php");

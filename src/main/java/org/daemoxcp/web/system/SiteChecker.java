@@ -1,11 +1,11 @@
 package org.daemoxcp.web.system;
 
 import org.daemoxcp.web.i18n.I18n;
+import org.daemoxcp.web.util.FileText;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -77,7 +77,9 @@ public final class SiteChecker {
                     JSONObject issue = domainIssues.getJSONObject(i);
                     String type = issue.optString("type");
                     String action = REDRAWN.get(type);
-                    if (action != null) {
+                    if (action != null && "requires_manual".equals(issue.optString("fix"))) {
+                        failed.put(issue);
+                    } else if (action != null) {
                         if (redrawn == null) redrawn = redraw(domain);
                         if (redrawn) {
                             drawn.add(domain);
@@ -118,7 +120,7 @@ public final class SiteChecker {
         JSONArray issues = new JSONArray();
 
         try {
-            String content = Files.readString(confFile, StandardCharsets.UTF_8);
+            String content = FileText.read(confFile);
 
             // 1. Check server_name for issues
             Pattern serverNamePattern = Pattern.compile("server_name\\s+([^;]+);");
@@ -128,6 +130,8 @@ public final class SiteChecker {
                 String[] names = serverNames.split("\\s+");
 
                 for (String name : names) {
+                    // nginx's own way of saying "any name like this" and "no name", written by hand
+                    if (name.startsWith("~") || name.equals("_") || name.equals("\"\"")) continue;
                     // Check for truncated aliases (e.g., "www." without domain)
                     if (name.endsWith(".") && !name.equals(domain + ".")) {
                         issues.put(new JSONObject()
@@ -166,20 +170,19 @@ public final class SiteChecker {
             }
 
             // 2. Check SSL certificate files
-            String sslDir = basePath + "/" + domain + "/ssl/";
-            Path certPath = Paths.get(sslDir + domain + ".crt");
-            Path keyPath = Paths.get(sslDir + domain + ".key");
+            SiteConfig.Certificate named = SiteConfig.certificate(domain, content, Paths.get(basePath, domain, "ssl"));
+            Path certPath = named.file(), keyPath = named.key();
 
-            // Never followed, never a FIFO, never more than a certificate (SmallFiles, security review of 01/12/2026, F68).
-            if (!org.daemoxcp.web.util.SmallFiles.present(certPath)) {
+            // The ones its file names: a path only nginx knows (a variable) is not looked for. Never followed, never a FIFO, never more than a certificate (SmallFiles, security review of 01/12/2026, F68).
+            if (certPath != null && !(named.panels() ? org.daemoxcp.web.util.SmallFiles.present(certPath) : Files.exists(certPath))) {
                 issues.put(new JSONObject()
                     .put("domain", domain)
                     .put("type", "missing_certificate")
                     .put("message", I18n.tr("server.vhost.check.certMissing", java.util.Map.of("path", certPath.toString())))
                     .put("fix", "requires_manual"));
-            } else {
+            } else if (certPath != null) {
                 // Check if certificate is valid PEM
-                String certContent = org.daemoxcp.web.util.SmallFiles.certificate(certPath);
+                String certContent = named.text();
                 if (!certContent.contains("-----BEGIN CERTIFICATE-----")) {
                     issues.put(new JSONObject()
                         .put("domain", domain)
@@ -189,15 +192,15 @@ public final class SiteChecker {
                 }
             }
 
-            if (!org.daemoxcp.web.util.SmallFiles.present(keyPath)) {
+            if (keyPath != null && !(named.panels() ? org.daemoxcp.web.util.SmallFiles.present(keyPath) : Files.exists(keyPath))) {
                 issues.put(new JSONObject()
                     .put("domain", domain)
                     .put("type", "missing_key")
                     .put("message", I18n.tr("server.vhost.check.keyMissing", java.util.Map.of("path", keyPath.toString())))
                     .put("fix", "requires_manual"));
-            } else {
+            } else if (keyPath != null) {
                 // Check if key is valid PEM
-                String keyContent = org.daemoxcp.web.util.SmallFiles.certificate(keyPath);
+                String keyContent = named.keyText();
                 if (!keyContent.contains("-----BEGIN") || !keyContent.contains("PRIVATE KEY-----")) {
                     issues.put(new JSONObject()
                         .put("domain", domain)
@@ -208,11 +211,10 @@ public final class SiteChecker {
             }
 
             // 3. Check SSL paths in config match actual paths
-            Pattern sslCertPattern = Pattern.compile("ssl_certificate\\s+([^;]+);");
-            Matcher certMatcher = sslCertPattern.matcher(content);
-            if (certMatcher.find()) {
+            Matcher certMatcher = Pattern.compile("ssl_certificate\\s+([^;]+);").matcher(content);
+            if (named.panels() && certMatcher.find()) {
                 String configCertPath = certMatcher.group(1).trim();
-                if (!Files.exists(Paths.get(configCertPath))) {
+                if (!Files.exists(NGINX.resolve(configCertPath.replaceAll("^[\"']|[\"']$", "")))) {
                     issues.put(new JSONObject()
                         .put("domain", domain)
                         .put("type", "cert_path_mismatch")
@@ -271,6 +273,15 @@ public final class SiteChecker {
                 LOGGER.warning("Cannot check key permissions for " + domain + ": " + e2.getMessage());
             }
 
+            // A file changed by hand is not drawn again by the "fix" of every site: its issues are said, and the site's page can
+            // draw it whole when its administrator asks for that.
+            if (SiteConfig.byHand(domain, content))
+                for (int i = 0; i < issues.length(); i++) {
+                    JSONObject issue = issues.getJSONObject(i);
+                    if (REDRAWN.containsKey(issue.optString("type")))
+                        issue.put("fix", "requires_manual").put("message", issue.optString("message") + " " + I18n.tr("server.vhost.check.byHand"));
+                }
+
         } catch (Exception e) {
             // The kind of error on the page, its text in the log (rule r19).
             LOGGER.log(Level.WARNING, "Cannot check " + domain, e);
@@ -283,6 +294,9 @@ public final class SiteChecker {
 
         return issues;
     }
+
+    /** Where nginx looks for a path that does not begin with a slash. */
+    private static final Path NGINX = Path.of("/usr/local/etc/nginx");
 
     /** The issues a drawing of the file fixes, with what is said for each. */
     private static final java.util.Map<String, String> REDRAWN = java.util.Map.of(

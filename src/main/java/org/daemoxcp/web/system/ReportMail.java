@@ -85,6 +85,23 @@ public final class ReportMail {
     record Bullets(String label, List<String> lines) implements Block {}
     record Section(String title, List<Block> blocks) {}
 
+    /** "at work, 3 sites, FreeBSD 15.1-RELEASE-p8, 2 packages to update, none vulnerable". Pure. */
+    static String jailLine(String lang, JSONObject j) {
+        List<String> parts = new ArrayList<>();
+        parts.add(I18n.t(lang, j.optBoolean("running") ? "mail.report.php.running" : "mail.report.php.stopped"));
+        parts.add(plural(lang, "mail.report.php.sites", j.optInt("sites"), Map.of()));
+        if (j.optBoolean("running")) {
+            if (!j.optString("freebsd").isEmpty()) parts.add("FreeBSD " + j.optString("freebsd"));
+            JSONArray packages = j.optJSONArray("packages"), vulnerable = j.optJSONArray("vulnerable");
+            parts.add(packages == null ? I18n.t(lang, "mail.report.php.packagesNotRead") : plural(lang, "mail.report.php.packages", packages.length(), Map.of()));
+            List<String> names = new ArrayList<>();
+            for (int i = 0; vulnerable != null && i < vulnerable.length(); i++) names.add(vulnerable.optString(i));
+            parts.add(vulnerable == null ? I18n.t(lang, "mail.report.php.vulnerableNotRead")
+                    : names.isEmpty() ? I18n.t(lang, "mail.report.php.vulnerableNone") : I18n.t(lang, "mail.report.php.vulnerable", Map.of("names", String.join(", ", names))));
+        }
+        return String.join("; ", parts);
+    }
+
     /**
      * A line of the list of packages to update: "curl-8.21.0 -> 8.22.0". The JSON object printed as it was, with braces
      * and quotes, is not for an email meant to be read.
@@ -98,10 +115,10 @@ public final class ReportMail {
         return d.isEmpty() ? p : p + ": " + d;
     }
 
-    /** A date of the support table (dd/MM/yyyy, copied by hand) as a long date in the report's language. */
+    /** A date of the support table ("2027-09-30") as a long date in the report's language. */
     static String tableDate(String lang, String d) {
         try {
-            return PanelMail.longDate(lang, java.time.LocalDate.parse(d, java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+            return PanelMail.longDate(lang, java.time.LocalDate.parse(d)
                     .atStartOfDay(ZoneId.systemDefault()));
         } catch (Exception e) {
             return String.valueOf(d);
@@ -156,13 +173,16 @@ public final class ReportMail {
                 List<String[]> rows = new ArrayList<>();
                 rows.add(new String[]{I18n.t(lang, "mail.report.fact.packagesUpdatable"), String.valueOf(pk.optInt("toUpdate"))});
                 // The number without the catalog's date is not a measurement: it is just a number.
-                rows.add(new String[]{I18n.t(lang, "mail.report.fact.catalog"), catalogValue(lang, pk.optJSONObject("catalog"))});
+                rows.add(new String[]{I18n.t(lang, "mail.report.fact.catalog"), catalogValue(lang, pk.optJSONObject("catalog"))
+                        + ("refreshed".equals(d.optString("catalogAsked")) ? ", " + I18n.t(lang, "mail.report.fact.checkedNow") : "")});
                 b.add(new Facts(rows));
                 JSONObject cat = pk.optJSONObject("catalog");
                 List<String> repos = catalogRepositories(lang, cat);
                 if (!repos.isEmpty()) b.add(new Bullets(I18n.t(lang, "mail.report.list.repositories"), repos));
                 if (cat != null && !cat.optBoolean("dated") && !cat.optString("note").isEmpty()) b.add(new Note(cat.optString("note")));
-                b.add(new Note(I18n.t(lang, "mail.report.catalogNotDownloaded")));
+                String asked = d.optString("catalogAsked");
+                if (asked.isEmpty()) b.add(new Note(I18n.t(lang, "mail.report.catalogNotDownloaded")));
+                else if (!asked.equals("refreshed")) b.add(new Note(I18n.t(lang, "mail.report.catalogAsked." + asked)));
                 JSONArray el = pk.optJSONArray("list");
                 List<String> lines = new ArrayList<>();
                 for (int i = 0; el != null && i < el.length() && i < PACKAGES_LISTED; i++) lines.add(packageLine(el.optJSONObject(i)));
@@ -186,7 +206,8 @@ public final class ReportMail {
                 b.add(new Note(notMeasured(lang, vu)));
             } else {
                 b.add(new Facts(List.<String[]>of(new String[]{I18n.t(lang, "mail.report.fact.vulnDb"),
-                        vu.optString("databaseAge", "").isEmpty() ? I18n.t(lang, "mail.report.fact.ageUnknown") : vu.optString("databaseAge")})));
+                        (vu.optString("databaseAge", "").isEmpty() ? I18n.t(lang, "mail.report.fact.ageUnknown") : vu.optString("databaseAge"))
+                        + (d.optBoolean("vulnListAsked") ? ", " + I18n.t(lang, "mail.report.fact.checkedNow") : "")})));
                 if (vu.optInt("count") == 0) {
                     b.add(new Note(I18n.t(lang, "mail.report.vulnNone")));
                 } else if (vd != null && vd.optBoolean("measured")) {
@@ -250,19 +271,23 @@ public final class ReportMail {
 
         // --- services ---
         {
-            JSONArray sv = d.optJSONArray("services");
-            int active = 0, total = sv == null ? 0 : sv.length();
-            List<String> down = new ArrayList<>();
-            for (int i = 0; i < total; i++) {
-                JSONObject x = sv.getJSONObject(i);
-                if (x.optBoolean("active")) active++;
-                else down.add(x.optString("name") + " (" + x.optString("what") + ")");
-            }
+            JSONArray sv = d.optJSONArray("services") == null ? new JSONArray() : d.optJSONArray("services");
+            List<String> running = ReportServices.running(sv), down = ReportServices.named(sv, false), off = ReportServices.named(sv, true);
             List<Block> b = new ArrayList<>();
             b.add(new Facts(List.<String[]>of(new String[]{I18n.t(lang, "mail.report.fact.servicesRunning"),
-                    I18n.t(lang, "mail.report.fact.nOfTotal", Map.of("n", active, "total", total))})));
+                    I18n.t(lang, "mail.report.fact.nOfTotal", Map.of("n", running.size(), "total", running.size() + down.size()))
+                            + (running.isEmpty() ? "" : ": " + String.join(", ", running))})));
             if (!down.isEmpty()) b.add(new Bullets(I18n.t(lang, "mail.report.list.notRunning"), down));
+            if (!off.isEmpty()) b.add(new Bullets(I18n.t(lang, "mail.report.list.turnedOff"), off));
             out.add(new Section(I18n.t(lang, "mail.report.section.services"), b));
+        }
+
+        // --- PHP's jails ---
+        JSONArray jails = d.optJSONObject("php") == null ? null : d.getJSONObject("php").optJSONArray("jails");
+        if (jails != null && jails.length() > 0) {
+            List<String[]> rows = new ArrayList<>();
+            for (int i = 0; i < jails.length(); i++) rows.add(new String[]{"PHP " + jails.getJSONObject(i).optString("version"), jailLine(lang, jails.getJSONObject(i))});
+            out.add(new Section(I18n.t(lang, "mail.report.section.php"), List.of(new Facts(rows))));
         }
 
         // --- Kafka's connectors, when Kafka is installed ---
@@ -406,7 +431,7 @@ public final class ReportMail {
             for (Block b : s.blocks()) t.append(text(b));
             t.append('\n');
         }
-        t.append("-- \n").append(PanelMail.wrap(footerWhy, 72, "")).append(PanelMail.wrap(footerHow, 72, ""));
+        t.append("-- \n").append(PanelMail.wrap(footerWhy, 72, "")).append(PanelMail.wrap(footerHow, 72, "")).append(PanelInfo.named()).append('\n');
 
         // --- HTML ---
         StringBuilder h = new StringBuilder();
@@ -428,7 +453,7 @@ public final class ReportMail {
             h.append(PanelMail.h3(s.title()));
             for (Block b : s.blocks()) h.append(html(b, s.title()));
         }
-        String footer = PanelMail.footerLine(footerWhy) + PanelMail.footerLine(footerHow);
+        String footer = PanelMail.footerLine(footerWhy) + PanelMail.footerLine(footerHow) + PanelMail.footerLine(PanelInfo.named());
 
         String preheader = n == 0 ? I18n.t(lang, "mail.report.preheader.none", Map.of("server", server))
                 : statusTitle + ": " + titles(toDo, 3, lang);

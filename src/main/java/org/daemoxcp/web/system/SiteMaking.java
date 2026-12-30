@@ -2,6 +2,7 @@ package org.daemoxcp.web.system;
 
 import org.daemoxcp.web.handlers.kafka.KafkaJob;
 import org.daemoxcp.web.i18n.I18n;
+import org.daemoxcp.web.util.DiskCopy;
 import org.daemoxcp.web.webserver.SSLWebServer;
 import org.daemoxcp.web.webserver.SecurityUtils;
 import org.json.JSONArray;
@@ -315,21 +316,21 @@ public final class SiteMaking {
             // ssl/ root's 0700 before the key is written: nobody else reaches it even for a moment (SiteKeys)
             SiteKeys.secureQuietly(Paths.get(basePath, safeDomain));
 
-            // Write certificate files directly
+            // On the disk before the site's nginx file is written: with the power gone after it nginx would find them empty, and not start.
             Path certPath = Paths.get(sslDir + "/" + safeDomain + ".crt");
             Path keyPath = Paths.get(sslDir + "/" + safeDomain + ".key");
 
             LOGGER.info("Writing certificate to: " + certPath);
-            Files.writeString(certPath, certificate, StandardCharsets.UTF_8);
+            DiskCopy.write(certPath, certificate.getBytes(StandardCharsets.UTF_8));
 
             LOGGER.info("Writing key to: " + keyPath);
-            Files.writeString(keyPath, certificateKey, StandardCharsets.UTF_8);
+            DiskCopy.write(keyPath, certificateKey.getBytes(StandardCharsets.UTF_8));
 
             // Write CA certificate if provided
             if (!caCertificate.isEmpty()) {
                 Path caPath = Paths.get(sslDir + "/" + safeDomain + ".ca-bundle.crt");
                 LOGGER.info("Writing CA bundle to: " + caPath);
-                Files.writeString(caPath, caCertificate, StandardCharsets.UTF_8);
+                DiskCopy.write(caPath, caCertificate.getBytes(StandardCharsets.UTF_8));
             }
 
             // The certificate, the key and the chain root's only, ssl/ 0700 (SiteKeys): nginx's master reads them as root.

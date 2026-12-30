@@ -339,7 +339,7 @@ public final class FtpServer {
                 return;
             }
             if (!pkgThere()) {
-                LOGGER.warning("[FtpServer] turned on, but its package is not installed: turn it on again from the FTP users page");
+                LOGGER.info("[FtpServer] turned on, but its package is not installed: turn it on again from the FTP users page");
                 return;
             }
             FtpUsers.Saved saved = FtpUsers.read();
@@ -420,10 +420,18 @@ public final class FtpServer {
         Path made = FtpJail.base.resolve("tree.new"), old = FtpJail.base.resolve("tree.old");
         removeTree(made);
         FtpJail.build(made, sites, Files.readString(pemFile()), passive(s), JAIL_UID);
+        // On the disk before it takes the place of the one in use: with the power gone in the next seconds its files would be empty.
+        Shell.run(Duration.ofMinutes(2), "/bin/sync");
         if (Files.isRegularFile(rcScript)) step(log, Duration.ofMinutes(2), "/usr/sbin/service", FtpJail.NAME, "onestop");
         removeTree(old);
         if (Files.exists(FtpJail.tree(), LinkOption.NOFOLLOW_LINKS)) Files.move(FtpJail.tree(), old, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
         Files.move(made, FtpJail.tree(), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        for (Redrawn.File f : FtpJail.files(FtpJail.tree(), passive(s), JAIL_UID))
+            try {
+                Redrawn.made(f);
+            } catch (Exception e) {
+                throw new IOException(e.getMessage(), e);
+            }
         removeTree(old);
     }
 
@@ -435,6 +443,31 @@ public final class FtpServer {
     }
 
     /** The files drawn from the users and the sites: who enters, the jail's mounts and its configuration. */
+    private static Redrawn.File conf(String id, String name, String wanted) {
+        Path f = FtpJail.conf.resolve(name);
+        return new Redrawn.File(id, f, () -> wanted, Redrawn.plain(f));
+    }
+
+    /** For the page: nothing with the server off, its files go away with it. */
+    static List<HandEdits.Place> places() throws IOException {
+        State s = read();
+        if (!s.on() || !Files.isDirectory(FtpJail.tree(), LinkOption.NOFOLLOW_LINKS)) return List.of();
+        List<HandEdits.Place> out = new ArrayList<>(FtpGuard.places());
+        out.add(readAgain(conf("ftp-mounts", "fstab", FtpJail.fstab(sites(FtpUsers.read().users(), owners())))));
+        out.add(readAgain(conf("ftp-jail", "jail.conf", FtpJail.jailConf())));
+        for (Redrawn.File f : FtpJail.files(FtpJail.tree(), passive(s), JAIL_UID)) out.add(readAgain(f));
+        return out;
+    }
+
+    /** The file as the page's button writes it: the server starts again with it. */
+    private static HandEdits.Place readAgain(Redrawn.File f) {
+        return Redrawn.place(new Redrawn.File(f.id(), f.where(), f.path(), f.now(), f.wanted(), text -> {
+            if (!f.put().to(text)) return false;
+            if (jailRuns()) started(line -> LOGGER.info("[FtpServer] " + line));
+            return true;
+        }, f.older()));
+    }
+
     private static void written(FtpUsers.Saved saved, Map<String, FtpUsers.Owner> owners, TreeSet<String> sites) throws IOException {
         for (String site : sites) {
             Path at = FtpJail.tree().resolve(FtpJail.SITES.substring(1)).resolve(site);
@@ -442,9 +475,9 @@ public final class FtpServer {
             Files.createDirectory(at);
             Files.setPosixFilePermissions(at, PosixFilePermissions.fromString("rwxr-xr-x"));
         }
-        AtomicReplace.text(FtpJail.conf.resolve("fstab"), FtpJail.fstab(sites), "rw-r--r--");
-        AtomicReplace.text(FtpJail.conf.resolve("jail.conf"), FtpJail.jailConf(), "rw-r--r--");
-        AtomicReplace.text(signInFile(), FtpUsers.signInFile(saved, owners).toString(), "rw-r-----", FtpSignIn.USER);
+        Redrawn.tend(conf("ftp-mounts", "fstab", FtpJail.fstab(sites)));
+        Redrawn.tend(conf("ftp-jail", "jail.conf", FtpJail.jailConf()));
+        AtomicReplace.textIfOther(signInFile(), FtpUsers.signInFile(saved, owners).toString(), "rw-r-----", FtpSignIn.USER);
     }
 
     // ---------- running ----------

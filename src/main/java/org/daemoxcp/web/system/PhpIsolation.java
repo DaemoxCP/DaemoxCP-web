@@ -1,7 +1,6 @@
 package org.daemoxcp.web.system;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -45,7 +44,7 @@ public final class PhpIsolation {
 
     static final List<String> LINES = List.of(
             "; Written by DaemoxCP Web: the sites share one OPcache (one PHP-FPM master); none may look into it or empty it.",
-            "; Read after php.ini, so it wins over it. Do not edit: the panel writes it again at its start.",
+            "; Read after php.ini, so it wins over it.",
             "opcache.restrict_api = /var/empty/",
             "opcache.validate_permission = 1",
             "opcache.validate_root = 1",
@@ -83,13 +82,14 @@ public final class PhpIsolation {
         }
     }
 
-    /** The file written if PHP is there and the file is not already the same; true if written. */
+    /** The file written if the sites' PHP is there and the file is not already the same; true if written. */
     static boolean apply() throws IOException {
-        if (!Files.isDirectory(scanFolder, LinkOption.NOFOLLOW_LINKS)) return false;
+        if (SitesToJails.theirPhp() || !Files.isDirectory(scanFolder, LinkOption.NOFOLLOW_LINKS)) return false;    // no site runs on it
+        return Redrawn.tend(file());
+    }
+
+    static Redrawn.File file() {
         Path f = scanFolder.resolve(FILE);
-        if (Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS) && Files.readString(f, StandardCharsets.UTF_8).equals(text())) return false;
-        if (Files.isSymbolicLink(f)) Files.delete(f);
-        AtomicReplace.lines(f, lines(), "rw-r--r--");
-        return true;
+        return new Redrawn.File("php-isolation", f, () -> Files.isDirectory(scanFolder, LinkOption.NOFOLLOW_LINKS) ? text() : null, Redrawn.plain(f));
     }
 }

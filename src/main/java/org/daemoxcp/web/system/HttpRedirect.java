@@ -1,9 +1,10 @@
 package org.daemoxcp.web.system;
 
+import org.daemoxcp.web.util.FileText;
+
 import org.json.JSONObject;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.logging.Logger;
@@ -69,7 +70,7 @@ public final class HttpRedirect {
     /** nginx.conf with the include after the virtual hosts' one; the same text when it is there; null when it is not the panel's. Pure. */
     static String withInclude(String conf) {
         if (conf == null) return null;
-        if (conf.contains(INCLUDE)) return conf;
+        if (included(conf)) return conf;
         int at = conf.indexOf(VHOSTS_INCLUDE);
         if (at < 0) return null;
         int lineStart = conf.lastIndexOf('\n', at) + 1;
@@ -80,9 +81,15 @@ public final class HttpRedirect {
         return conf.substring(0, lineEnd) + "\n" + indent + INCLUDE + conf.substring(lineEnd);
     }
 
+    /** Whether nginx.conf reads the panel's folder: a line taken away with a # in front of it does not count. Pure. */
+    static boolean included(String conf) { return conf.lines().anyMatch(l -> l.strip().startsWith(INCLUDE)); }
+
     static Path file() {
         return dir.resolve("redirect.conf");
     }
+
+    /** Its place while the switch goes off, until nginx has said that it does without: a name nginx does not read. */
+    private static Path away() { return dir.resolve(".redirect.conf.off"); }
 
     /** The switch: nginx first (checked), then the setting, then pf. */
     public static synchronized JSONObject set(boolean wanted) {
@@ -90,8 +97,8 @@ public final class HttpRedirect {
         String confBefore;
         String fileBefore;
         try {
-            confBefore = Files.isRegularFile(nginxConf) ? Files.readString(nginxConf, StandardCharsets.UTF_8) : null;
-            fileBefore = Files.isRegularFile(file()) ? Files.readString(file(), StandardCharsets.UTF_8) : null;
+            confBefore = Files.isRegularFile(nginxConf) ? FileText.read(nginxConf) : null;
+            fileBefore = Files.isRegularFile(file()) ? FileText.read(file()) : null;
         } catch (IOException e) {
             return r.put("success", false).put("error", org.daemoxcp.web.i18n.I18n.tr("server.http.notRead"));
         }
@@ -103,9 +110,11 @@ public final class HttpRedirect {
                 // place, so a stop half way left an nginx.conf nginx refused, every site down at its next reload.
                 if (!conf.equals(confBefore)) AtomicReplace.textKeepingRights(nginxConf, conf, "rw-r--r--");
                 if (!Files.isDirectory(dir)) Files.createDirectories(dir);
-                AtomicReplace.text(file(), serverText(VhostIpv6.available()), "rw-r--r--");
-            } else {
-                Files.deleteIfExists(file());
+                HandEdits.putAside(place());
+                AtomicReplace.textKeepingRights(file(), serverText(VhostIpv6.available()), "rw-r--r--");
+            } else if (Files.exists(file(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                HandEdits.putAside(place());
+                Files.move(file(), away(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (IOException e) {
             putBack(confBefore, fileBefore);
@@ -117,10 +126,16 @@ public final class HttpRedirect {
             LOGGER.warning("[HttpRedirect] nginx -t did not pass: put back as it was. " + lastLine(test.output()));
             return r.put("success", false).put("error", org.daemoxcp.web.i18n.I18n.tr("server.http.nginxRefused", java.util.Map.of("detail", lastLine(test.output()))));
         }
+        try {
+            Files.deleteIfExists(away());
+        } catch (IOException e) {
+            LOGGER.info("[HttpRedirect] " + away() + " stays, nginx does not read it: " + e.getMessage());
+        }
         VirtualHost.Outcome reload = VirtualHost.nginx.reload();
         if (org.daemoxcp.web.Main.dbManager == null || !org.daemoxcp.web.Main.dbManager.saveSetting(SETTING, wanted ? "on" : "off"))
             LOGGER.warning("[HttpRedirect] the setting not saved");
         pf.run();
+        HandEdits.settle(java.util.List.of(place()));
         LOGGER.info("[HttpRedirect] DONE: port 80 " + (wanted ? "sends every name to https://, pf lets it in" : "closed in pf, nginx does not listen on it")
                 + (reload.ok() ? "" : "; nginx not reloaded: " + lastLine(reload.output())));
         return status();
@@ -129,7 +144,8 @@ public final class HttpRedirect {
     private static void putBack(String confBefore, String fileBefore) {
         try {
             if (confBefore != null) AtomicReplace.textKeepingRights(nginxConf, confBefore, "rw-r--r--");
-            if (fileBefore != null) AtomicReplace.text(file(), fileBefore, "rw-r--r--");
+            if (Files.exists(away(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) Files.move(away(), file(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            else if (fileBefore != null) AtomicReplace.textKeepingRights(file(), fileBefore, "rw-r--r--");
             else Files.deleteIfExists(file());
         } catch (IOException e) {
             LOGGER.severe("[HttpRedirect] NOT put back: " + e.getClass().getSimpleName());
@@ -138,15 +154,25 @@ public final class HttpRedirect {
 
     /** At startup: the file follows the setting (written again if it got lost; taken away when the switch is off). */
     public static void ensureAtBoot() {
-        try {
-            if (!Files.isRegularFile(nginxConf)) return;
-            boolean wanted = on(), there = Files.isRegularFile(file());
-            if (wanted == there) return;
-            JSONObject r = set(wanted);
-            if (!r.optBoolean("success")) LOGGER.warning("[HttpRedirect] port 80 not set as the switch says: " + r.optString("error"));
-        } catch (Exception e) {
-            LOGGER.warning("[HttpRedirect] not checked at this start: " + e.getClass().getSimpleName());
-        }
+        if (Files.isRegularFile(nginxConf)) HandEdits.tend(place());
+    }
+
+    /** The file that is there with the switch on. Put there or taken away by hand, the switch follows it; changed, it stays. */
+    static HandEdits.Place place() {
+        return HandEdits.Place.part("port-80", file(), () -> java.util.Objects.requireNonNullElse(HandEdits.text(file()), ""), () -> on() ? serverText(VhostIpv6.available()) : "", () -> {
+            try {
+                boolean wanted = on();
+                if (wanted == Files.isRegularFile(file()) && (!wanted || serverText(VhostIpv6.available()).equals(HandEdits.text(file())))) return;
+                JSONObject r = set(wanted);
+                if (!r.optBoolean("success")) LOGGER.warning("[HttpRedirect] port 80 not set as the switch says: " + r.optString("error"));
+            } catch (Exception e) {
+                LOGGER.warning("[HttpRedirect] not checked at this start: " + e.getClass().getSimpleName());
+            }
+        }).follow(() -> {
+            boolean there = Files.isRegularFile(file());
+            // pf too: the port is open when nginx listens there, and closed when it does not
+            if (there != on() && org.daemoxcp.web.Main.dbManager != null && org.daemoxcp.web.Main.dbManager.saveSetting(SETTING, there ? "on" : "off")) pf.run();
+        }).service("nginx").since(Redrawn.BEFORE);
     }
 
     /** For the page: the switch, nginx on 80 (which families), pf. */
@@ -157,7 +183,7 @@ public final class HttpRedirect {
                 .put("pfOpen", org.daemoxcp.web.security.PfPolicy.portOpen(80));
     }
 
-    private static String lastLine(String output) {
+    static String lastLine(String output) {
         if (output == null || output.isBlank()) return "";
         String[] l = output.strip().split("\n");
         return l[l.length - 1];

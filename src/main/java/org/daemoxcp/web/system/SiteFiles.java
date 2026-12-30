@@ -408,7 +408,7 @@ public final class SiteFiles {
                 if (!Files.exists(f, LinkOption.NOFOLLOW_LINKS)) continue;
                 PosixFileAttributes a = Files.readAttributes(f, PosixFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
                 if (!a.isDirectory() || !"root".equals(a.owner().getName())) {
-                    LOGGER.warning("[SiteFiles] " + f + " is not a folder of root: left as it is");
+                    LOGGER.info("[SiteFiles] " + f + " is not a folder of root: left as it is");
                     continue;
                 }
                 if (!a.permissions().equals(FOLDER_0700)) {

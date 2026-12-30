@@ -601,6 +601,7 @@ public class SiteHttpsTest {
         FakeNginx nginx = new FakeNginx();
         try {
             Files.createDirectories(dir);
+            HandEdits.in(dir.resolve("notes"));
             NginxRealIp.dir = dir.resolve("daemoxcp-http.d");
             HttpRedirect.nginxConf = dir.resolve("nginx.conf");
             CloudflareRanges.STATE = dir.resolve("cloudflare-ranges.json");
@@ -614,19 +615,32 @@ public class SiteHttpsTest {
             check("the panel's nginx.conf (" + r + "): the file with Cloudflare's ranges, the include added once, nginx tested and reloaded",
                     r != null && r.startsWith("DONE") && read(file).equals(NginxRealIp.text(CloudflareRanges.v4(), CloudflareRanges.v6()))
                             && read(HttpRedirect.nginxConf).equals(HttpRedirect.withInclude(conf)) && count(read(HttpRedirect.nginxConf), HttpRedirect.INCLUDE) == 1
-                            && nginx.probes == 1 && nginx.reloads == 1);
+                            && nginx.probes == 2 && nginx.reloads == 2);
             check("  the file and nginx.conf rw-r--r--, the folder rwxr-xr-x", perms(file).equals("rw-r--r--") && perms(HttpRedirect.nginxConf).equals("rw-r--r--")
                     && perms(NginxRealIp.dir).equals("rwxr-xr-x"));
-            check("  again: nothing, nginx not asked", NginxRealIp.apply() == null && nginx.probes == 1);
+            check("  again: nothing, nginx not asked", NginxRealIp.apply() == null && nginx.probes == 2);
             check("  Cloudflare's list unchanged: nothing said after it", NginxRealIp.afterRangesChanged().isEmpty());
             Files.writeString(CloudflareRanges.STATE, new JSONObject().put("v4", new JSONArray(CloudflareRanges.v4().subList(1, CloudflareRanges.v4().size())))
                     .put("v6", new JSONArray(CloudflareRanges.v6())).toString());
             CloudflareRanges.reload();
             String after = NginxRealIp.afterRangesChanged();
             check("Cloudflare's list changed: the file follows (" + after + ")", after.startsWith("; nginx: DONE")
-                    && read(file).equals(NginxRealIp.text(CloudflareRanges.v4(), CloudflareRanges.v6())) && nginx.reloads == 2);
+                    && read(file).equals(NginxRealIp.text(CloudflareRanges.v4(), CloudflareRanges.v6())) && nginx.reloads == 3);
+            String withInclude = read(HttpRedirect.nginxConf);
+            Files.writeString(HttpRedirect.nginxConf, conf);
+            r = NginxRealIp.apply();
+            check("the include taken out by hand: it stays out (" + r + ")", read(HttpRedirect.nginxConf).equals(conf) && nginx.reloads == 3);
+            Files.writeString(HttpRedirect.nginxConf, withInclude);
+            Files.writeString(file, read(file) + "# mine\nset_real_ip_from 10.9.0.0/16;\n");
+            CloudflareRanges.STATE.toFile().delete();
+            CloudflareRanges.reload();
+            NginxRealIp.afterRangesChanged();
+            check("a range of somebody's in the file: it stays while Cloudflare's change", read(file).endsWith("# mine\nset_real_ip_from 10.9.0.0/16;\n")
+                    && read(file).contains("set_real_ip_from " + CloudflareRanges.v4().get(0) + ";"));
+            HandEdits.in(dir.resolve("notes-2"));
             Files.delete(file);
             Files.writeString(HttpRedirect.nginxConf, conf);
+            nginx.reloads = 2;
             nginx.ok = false;
             r = NginxRealIp.apply();
             check("nginx refusing (" + r + "): the file not left, nginx.conf as it was, not reloaded", r != null && r.startsWith("LEFT")
@@ -703,9 +717,10 @@ public class SiteHttpsTest {
         String start = read(SRC.resolve("RootPartStart.java"));
         int realip = start.indexOf("NginxRealIp.ensureAtBoot();"), sites = start.indexOf("SiteConfig.ensureAtBoot();"), def = start.indexOf("DefaultTlsServer.ensureAtBoot();");
         check("every start: the panel's folder and its include before the sites are drawn and before the default server", realip > 0 && sites > realip && def > realip);
-        String main = read(SRC.resolve("Main.java"));
-        check("  after NGINX's installation too, before the default server", main.indexOf("NginxRealIp.ensureAtBoot();") > 0
-                && main.indexOf("NginxRealIp.ensureAtBoot();") < main.indexOf("DefaultTlsServer.ensureAtBoot();"));
+        String main = read(SRC.resolve("ServerSetup.java"));
+        String places = read(SRC.resolve("system/HandPlaces.java"));
+        check("  after NGINX's installation too, before the default server", main.contains("HandPlaces.installed(\"nginx\")")
+                && places.indexOf("NginxRealIp.") > 0 && places.indexOf("NginxRealIp.") < places.indexOf("DefaultTlsServer."));
         String cf = read(SRC.resolve("system/CloudflareRanges.java"));
         check("Cloudflare's list changed: nginx's file follows, after pf, wherever the list changes (check and accept)",
                 cf.contains("CloudflareRanges.touchSystem ? reloadPfTable() + NginxRealIp.afterRangesChanged() : \"\";") && count(cf, "String pf = handOver(after, state);") == 2 && !cf.contains("touchPf"));
@@ -795,7 +810,8 @@ public class SiteHttpsTest {
         long nginxPid = -1;
         try {
             Run started = nginx(conf);
-            for (int i = 0; i < 50 && !Files.exists(base.resolve("nginx.pid")); i++) Thread.sleep(100);
+            // The file is there an instant before the number is in it.
+            for (int i = 0; i < 50 && (!Files.exists(base.resolve("nginx.pid")) || read(base.resolve("nginx.pid")).isBlank()); i++) Thread.sleep(100);
             nginxPid = Files.exists(base.resolve("nginx.pid")) ? Long.parseLong(read(base.resolve("nginx.pid")).trim()) : -1;
             check("nginx started (" + last(started.out) + ")", started.code == 0 && nginxPid > 0);
 

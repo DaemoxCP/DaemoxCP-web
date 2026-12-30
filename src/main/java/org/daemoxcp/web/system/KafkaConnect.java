@@ -208,7 +208,7 @@ public final class KafkaConnect {
             for (int i = 0; i < a.length(); i++) {
                 String n = a.optString(i, "");
                 if (validName(n)) out.add(n);
-                else LOGGER.warning("[KafkaConnect] a connector with a name the panel does not accept is left alone (" + n.length() + " characters)");
+                else LOGGER.info("[KafkaConnect] a connector with a name the panel does not accept is left alone (" + n.length() + " characters)");
             }
         } catch (Exception e) {
             return null;

@@ -1,5 +1,7 @@
 package org.daemoxcp.web.system;
 
+import org.daemoxcp.web.util.FileText;
+
 import org.json.JSONObject;
 
 import java.security.cert.X509Certificate;
@@ -103,7 +105,7 @@ public final class MysqlAccountState {
     /** The port my.cnf gives MySQL (MysqlListen), 3306 when it gives none or cannot be read. */
     static int cnfPort() {
         try {
-            return MysqlListen.port(java.nio.file.Files.readString(MysqlListen.myCnf));
+            return MysqlListen.port(FileText.read(MysqlListen.myCnf));
         } catch (java.io.IOException | RuntimeException e) {
             return 3306;
         }

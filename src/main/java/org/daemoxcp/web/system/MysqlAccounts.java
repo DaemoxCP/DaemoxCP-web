@@ -180,8 +180,7 @@ public final class MysqlAccounts {
         try {
             if (password != null && !password.isEmpty()) applyAll(password, SiteMysqlHost.requireClient());
         } catch (IOException e) {
-            LOGGER.warning("[MysqlAccounts] the accounts of the deleted site " + site + ": the rule not applied now (" + e.getMessage()
-                    + "): it is at the next start");
+            org.daemoxcp.web.db.MysqlLocal.notDone(LOGGER, "[MysqlAccounts] the accounts of the deleted site " + site + ": the rule not applied now, it is at the next start", e);
         }
         if (cleared > 0) LOGGER.info("[MysqlAccounts] DONE: the deleted site " + site + " used " + cleared + " account" + (cleared == 1 ? "" : "s")
                 + ": now with no site, their certificates made again");
@@ -295,14 +294,15 @@ public final class MysqlAccounts {
         // ConnectorOwnUsers.bind at the start, once its connector gives that certificate (never before: it would stop it).
         if ("127.0.0.1".equals(a.host()) && DebeziumUser.isOwn(a.user())) return 0;
         if (!org.daemoxcp.web.security.SafeNames.mysqlUser(a.user()) || a.host() == null || !HOST.matcher(a.host()).matches()) {
-            LOGGER.warning("[MysqlAccounts] a MySQL account left as it is: its name or host is not one the panel gives");
+            LOGGER.info("[MysqlAccounts] a MySQL account left as it is: its name or host is not one the panel gives");
             return -1;
         }
         boolean local = MysqlAccountRequire.localHost(a.host());
         String want;
         if (ours.containsKey(a.user()) && connectorsUse.contains(a.user())) {
-            LOGGER.warning("[MysqlAccounts] " + a.user() + "@" + a.host() + " left as it is: a connector of before logs in with it"
-                    + " (with Debezium's certificate): delete that connector and make it again on the Kafka page");
+            LOGGER.info("[MysqlAccounts] " + a.user() + "@" + a.host() + " left as it is: " + (usersKnown ? "a connector of before logs in with it"
+                    + " (with Debezium's certificate): delete that connector and make it again on the Kafka page"
+                    : "it has the rights of a connector, and Kafka Connect did not say whether one logs in with it"));
             return -1;
         }
         if (ours.containsKey(a.user())) {
@@ -317,7 +317,7 @@ public final class MysqlAccounts {
             // the switch; without the panel's CA left as it is (nothing could be signed for it).
             String caSubject = MysqlAccountCert.caSubject();
             if (caSubject == null) {
-                LOGGER.warning("[MysqlAccounts] " + a.user() + "@" + a.host() + " left as it is: bound, but the CA is not the panel's");
+                LOGGER.info("[MysqlAccounts] " + a.user() + "@" + a.host() + " left as it is: bound, but the CA is not the panel's");
                 return -1;
             }
             want = MysqlAccountRequire.bound(MysqlAccountCert.subject(a.user()), caSubject);
@@ -386,7 +386,7 @@ public final class MysqlAccounts {
             Done d = applyAll(c, requireClient);
             return d == null ? -1 : d.left();
         } catch (Exception e) {
-            LOGGER.warning("[MysqlAccounts] MySQL's accounts not checked: " + e.getMessage());
+            org.daemoxcp.web.db.MysqlLocal.notDone(LOGGER, "[MysqlAccounts] MySQL's accounts not checked", e);
             return -1;
         }
     }
@@ -397,21 +397,29 @@ public final class MysqlAccounts {
      * since logs in with its own user, so the set only shrinks until the next start.
      */
     static volatile java.util.Set<String> connectorsUse = java.util.Set.of();
-    /** Whether the start has known those users: the daily renewal (MysqlAccountRenewal) waits for it. */
+    /** Whether {@link #connectorsUse} is filled in, so that the accounts can be gone through (MysqlAccountRenewal). */
     static volatile boolean lookedAtStart = false;
+    /** Whether Kafka Connect said them; otherwise they are all the ones that may be, and it is asked again every day. */
+    static volatile boolean usersKnown = false;
 
     /**
      * At every start, in SiteUserGrants' thread once the work part and the start's Kafka work have answered, with the
-     * users the connectors log in with (null: not known, nothing done). Silent when nothing changed.
+     * users the connectors log in with (null: not known, and then the ones that may be are left as they are). Silent when
+     * nothing changed.
      */
     static void atBoot(java.util.Set<String> used) {
         try {
-            if (used == null) {
-                if (org.daemoxcp.web.Main.dbManager != null && org.daemoxcp.web.Main.dbManager.isServiceInstalled("mysql"))
-                    LOGGER.warning("[MysqlAccounts] the users the connectors log in with are not known: MySQL's accounts are checked at the next start");
-                return;
+            boolean known = used != null;
+            if (!known) {
+                if (org.daemoxcp.web.Main.dbManager == null || !org.daemoxcp.web.Main.dbManager.isServiceInstalled("mysql")) return;
+                used = SiteUserGrants.mayBeConnectors();
+                if (used == null) {
+                    LOGGER.info("[MysqlAccounts] the users the connectors log in with are not known: MySQL's accounts are left as they are for now");
+                    return;
+                }
             }
             connectorsUse = java.util.Set.copyOf(used);
+            usersKnown = known;
             lookedAtStart = true;
             // The first start after the move from FreeBSD Web Panel: its accounts given their sites before they are
             // written, so that each site's copy is placed with its certificate.
@@ -420,7 +428,7 @@ public final class MysqlAccounts {
             boolean requireClient = org.daemoxcp.web.Main.dbManager.getMysqlSslConfigDb().optInt("requireClient", 0) == 1;
             applyAll(org.daemoxcp.web.security.PanelSecrets.mysqlRootPassword(), requireClient);
         } catch (Throwable e) {
-            LOGGER.warning("[MysqlAccounts] not checked at this start: " + e.getClass().getSimpleName());
+            org.daemoxcp.web.db.MysqlLocal.notDone(LOGGER, "[MysqlAccounts] not checked at this start", e);
         }
     }
 }

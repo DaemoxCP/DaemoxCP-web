@@ -28,7 +28,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * MySQL installed again from the terminal menu (option 4; MysqlScript then makes a new CA and a new server certificate):
+ * MySQL installed again from the terminal menu (Maintenance; MysqlScript then makes a new CA and a new server certificate):
  * what the MySQL of before had is set aside, and can be put back.
  *
  * <p>Renamed in their own folders with the time (UTC), nothing deleted:

@@ -1,7 +1,6 @@
 package org.daemoxcp.web.system;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -60,23 +59,18 @@ public final class DefaultTlsServer {
     }
 
     /** What happened, or null if there was nothing to do. */
-    static String apply() throws IOException {
+    static synchronized String apply() throws IOException {
         if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) return null;
-        Path f = dir.resolve(FILE);
-        String want = text(VhostIpv6.available(), TlsProfile.groups());
-        if (Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS) && Files.readString(f, StandardCharsets.UTF_8).equals(want)) return null;
-        String before = Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS) ? Files.readString(f, StandardCharsets.UTF_8) : null;
-        if (Files.isSymbolicLink(f)) Files.delete(f);
-        AtomicReplace.lines(f, List.of(want.strip().split("\n")), "rw-r--r--");
-        VirtualHost.Outcome test = VirtualHost.nginx.probe();
-        if (!test.ok()) {
-            if (before == null) Files.deleteIfExists(f);
-            else AtomicReplace.lines(f, List.of(before.strip().split("\n")), "rw-r--r--");
-            String[] lines = test.output() == null ? new String[0] : test.output().strip().split("\n");
-            return "LEFT: nginx -t did not pass with a default server for 443, so there is none: "
-                    + (lines.length > 0 ? lines[lines.length - 1] : "");
-        }
-        VirtualHost.Outcome reload = VirtualHost.nginx.reload();
-        return "DONE: a name that is no site's gets no certificate on 443" + (reload.ok() ? ", nginx reloaded" : "; nginx reloads it at its next start");
+        not = null;
+        boolean drawn = Redrawn.tend(file());
+        if (not != null) return "LEFT: a name that is no site's has no server of its own on 443: " + not;
+        return drawn ? "DONE: a name that is no site's gets no certificate on 443, nginx reloaded" : null;
+    }
+
+    /** Why nginx refused the last text shown to it here; null when it took it. */
+    private static String not;
+
+    static Redrawn.File file() {
+        return new Redrawn.File("other-names", dir.resolve(FILE), () -> text(VhostIpv6.available(), TlsProfile.groups()), text -> (not = NginxFile.put(dir.resolve(FILE), text)) == null);
     }
 }

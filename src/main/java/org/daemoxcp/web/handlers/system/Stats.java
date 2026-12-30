@@ -161,6 +161,9 @@ public class Stats implements HttpHandler {
                         // Only how many (ConnectorRecovery's last look): the names and the reasons are the Kafka page's.
                         .put("connectorsStopped", org.daemoxcp.web.system.ConnectorRecovery.stopped())
                         .put("mysqlSsl", mysqlSslInfo)
+                        // The name this page was opened with, when it is not the panel's own (PanelName).
+                        .put("openedAs", org.daemoxcp.web.system.PanelName.status(org.daemoxcp.web.webserver.HostCheck.hostName(
+                                exchange.getRequestHeaders().getFirst("Host"))).optString("other", ""))
                         .put("services", servicesInstalled);
 
                 ExchangeHelpers.json(exchange, 200, response);

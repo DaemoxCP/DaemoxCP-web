@@ -1,5 +1,7 @@
 package org.daemoxcp.web.system;
 
+import org.daemoxcp.web.util.DiskCopy;
+
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
@@ -51,12 +53,12 @@ public final class VhostHistory {
      * file. The oldest copies beyond the last three removed.
      */
     public static Path keep(String domain, Path conf) throws IOException {
-        if (!Files.isRegularFile(conf, LinkOption.NOFOLLOW_LINKS)) return null;
+        if (!Files.isRegularFile(conf)) return null;
         Path dir = made(folder(conf, domain));
         long ms = System.currentTimeMillis();
         Path copy = dir.resolve(domain + ".conf." + ms);
         while (Files.exists(copy, LinkOption.NOFOLLOW_LINKS)) copy = dir.resolve(domain + ".conf." + (++ms));
-        Files.copy(conf, copy, StandardCopyOption.COPY_ATTRIBUTES, LinkOption.NOFOLLOW_LINKS);
+        DiskCopy.copy(conf, copy, StandardCopyOption.COPY_ATTRIBUTES);
         prune(dir, domain);
         return copy;
     }

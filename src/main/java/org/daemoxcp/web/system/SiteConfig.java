@@ -1,11 +1,11 @@
 package org.daemoxcp.web.system;
 
+import org.daemoxcp.web.i18n.Translated;
+import org.daemoxcp.web.util.FileText;
 import org.json.JSONObject;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -27,9 +27,13 @@ import java.util.regex.Pattern;
  * the directives the template writes, the site's own paths, a socket the panel makes), keeps a copy (VhostHistory),
  * writes it atomically, runs nginx -t and, refused, puts the file and the settings of before back; then a graceful
  * reload. The template draws exactly the files the panel made until now (the creation script's text and VhostHardening's
- * lines), so the migration at the start ({@link #ensureAtBoot}) changes nothing in a site the panel made; a file with
- * lines the template does not know (edited by hand) is drawn too, its file of before kept in the history and the lines
- * not kept recorded and said, never merged.
+ * lines), so the migration at the start ({@link #ensureAtBoot}) changes nothing in a site the panel made.
+ *
+ * <p>A file somebody changed by hand stays as it is (29/12/2026; until then the start drew it again, and only said which
+ * lines were lost): the fingerprint of the last drawing tells one from the other ({@link #byHand}). Its settings are then
+ * the ones written in it, and a change made on a page goes into its own lines and nowhere else (ThreeWay); where there is
+ * no place for it nothing is written, and the page says which lines. Only "draw it again", on the site's page or on the
+ * Server page's "Changed by hand", writes the panel's whole file.
  *
  * <p>Stage 3 (HTTPS of today): HTTP/2; Mozilla's intermediate TLS profile (TlsProfile) with a session cache and no
  * session tickets; the certificate sent with its chain and OCSP stapling where the certificate has a responder
@@ -136,7 +140,7 @@ public final class SiteConfig {
                 String n = a.toLowerCase(java.util.Locale.ROOT);
                 String host = n.startsWith("*.") ? n.substring(2) : n;
                 if (org.daemoxcp.web.security.SafeNames.hostName(host) && host.contains(".") && !host.endsWith(".")) names.add(n);
-                else LOGGER.warning("[SiteConfig] an alias that is not a host name left out");
+                else LOGGER.info("[SiteConfig] an alias that is not a host name left out");
             }
             aliases = String.join(" ", names);
             cachingDays = Math.max(0, Math.min(365, cachingDays));
@@ -172,14 +176,53 @@ public final class SiteConfig {
         Env(Path sitesRoot, boolean ipv6, boolean chain) {
             this(sitesRoot, ipv6, chain, TlsProfile.GROUPS, null);
         }
+
+        JSONObject json() {
+            return new JSONObject().put("ipv6", ipv6).put("chain", chain).put("groups", groups).putOpt("stapling", stapling == null ? null : new org.json.JSONArray(stapling));
+        }
+
+        /** The facts a file was drawn with, as stored; null when they are not. */
+        static Env of(Path sitesRoot, JSONObject j) {
+            if (j == null) return null;
+            org.json.JSONArray s = j.optJSONArray("stapling");
+            return new Env(sitesRoot, j.optBoolean("ipv6"), j.optBoolean("chain"), j.optString("groups", TlsProfile.GROUPS),
+                    s == null ? null : s.toList().stream().map(String::valueOf).toList());
+        }
+
+        /** These facts with another's certificate files: what a new certificate changes, and nothing else. */
+        Env withCertificate(Env now) { return new Env(sitesRoot, ipv6, now.chain, groups, now.stapling); }
     }
 
     /** The site's facts, its chain and stapling files made first (SiteChain). */
     static Env env(String domain) {
+        String text;
+        try {
+            text = HandEdits.text(conf(domain));
+            if (text == null || !byHand(domain, text)) text = "";
+        } catch (IOException e) {
+            text = "";
+        }
+        return env(domain, text);
+    }
+
+    private static Env env(String domain, String used) {
         Path root = VirtualHost.sitesRoot();
         boolean v6 = VhostIpv6.available();
-        SiteChain.State st = SiteChain.sync(root, domain, v6);
+        SiteChain.State st = SiteChain.sync(root, domain, v6, used);
         return new Env(root, v6, st.chainSent(), TlsProfile.groups(), st.stapling());
+    }
+
+    /** The facts of a file nothing is stored of, as it says itself. Pure but for the sites' folder. */
+    static Env envIn(String text) {
+        List<String> l = lines(text), stapling = null;
+        String groups = TlsProfile.GROUPS;
+        for (String s : l) {
+            if (s.startsWith("ssl_ecdh_curve ")) groups = s.substring(15).replaceAll(";$", "").strip();
+            if (s.equals("ssl_stapling on;") && stapling == null) stapling = List.of();
+            if (s.startsWith("resolver ")) stapling = java.util.Arrays.stream(s.substring(9).replaceAll(";$", "").split(" ")).filter(SiteConfig::nameServer).toList();
+        }
+        return new Env(VirtualHost.sitesRoot(), l.contains("listen [::]:443 ssl;"), l.stream().anyMatch(s -> s.startsWith("ssl_certificate ") && s.endsWith(".fullchain.crt;")),
+                groups, stapling);
     }
 
     // ===================== drawing =====================
@@ -317,8 +360,9 @@ public final class SiteConfig {
      * for a file of before, which had none of them to turn off. Pure.
      */
     static Headers headersIn(String text) {
-        if (!lines(text).contains("http2 on;")) return Headers.DEFAULT;
         List<String> l = lines(text);
+        // A file of before stage 3 had none of them and gets the panel's; one of today with a line taken away by hand is read as it is
+        if (!l.contains("http2 on;") && l.stream().noneMatch(x -> x.startsWith("ssl_ecdh_curve "))) return Headers.DEFAULT;
         return new Headers(l.contains(NOSNIFF), l.contains(REFERRER), l.contains(FRAMES), l.contains(hstsLine(true)));
     }
 
@@ -384,6 +428,8 @@ public final class SiteConfig {
             "disable_symlinks", "index", "location", "deny", "try_files", "fastcgi_split_path_info", "fastcgi_pass", "fastcgi_index",
             "fastcgi_read_timeout", "fastcgi_param", "include", "expires", "error_page", "internal", "access_log", "error_log");
 
+    private static final String NOT_A_SOCKET = "a socket the panel does not make: ";
+
     /**
      * A name server as resolver takes it: an IPv4 address in dotted digits, or an IPv6 one in brackets of hexadecimal
      * digits and colons only (no zone such as %vtnet0, which Java's parser takes and nginx does not). Pure.
@@ -429,7 +475,7 @@ public final class SiteConfig {
                 String sock = l.replaceAll("^fastcgi_pass unix:|;$", "");
                 boolean own = sock.equals(SiteUser.SHARED_SOCKET) || (user != null && (sock.equals(SiteUser.socketOf(user))
                         || sock.matches(Pattern.quote(PhpJails.jailsRoot) + "/php[0-9]{2,3}/var/run/php-fpm-" + Pattern.quote(user) + "\\.sock")));
-                if (!own) bad.add("a socket the panel does not make: " + l);
+                if (!own) bad.add(NOT_A_SOCKET + l);
             }
         }
         if (servers != 1) bad.add("server blocks: " + servers);
@@ -456,9 +502,145 @@ public final class SiteConfig {
         }
     }
 
-    /** The settings and the fingerprint of the file drawn from them (how the start knows the panel's own file). */
-    static void save(String domain, Settings s, String drawn) {
-        store.set(KEY + domain, s == null ? "" : s.json().put("drawn", sha256(drawn)).toString());
+    /** The settings, the fingerprint of the file drawn from them (how the panel knows its own file) and the facts it was drawn with. */
+    static void save(String domain, Settings s, String drawn, Env e) {
+        store.set(KEY + domain, s == null ? "" : s.json().put("drawn", sha256(drawn)).put("env", e.json()).toString());
+    }
+
+    /** What the last drawing of a site found on the machine; null when it is not stored (a panel up to 1.0.6). */
+    static Env drawnWith(String domain) {
+        String v = store.get(KEY + domain);
+        try {
+            return v == null || v.isBlank() ? null : Env.of(VirtualHost.sitesRoot(), new JSONObject(v).optJSONObject("env"));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * Whether somebody changed the site's file by hand: it is not the last one the panel drew. A file the panel never drew
+     * (a server coming from FreeBSD Web Panel) is, when it has lines that are neither the template's nor the ones the panel of
+     * before wrote.
+     */
+    public static boolean byHand(String domain, String text) {
+        String drawn = drawnFingerprint(domain);
+        if (!drawn.isEmpty()) return !drawn.equals(sha256(text));
+        return !notKept(text, render(domain, read(text, domain), envIn(text)), domain, VirtualHost.sitesRoot()).isEmpty();
+    }
+
+    /** The same, of the file as it is now. A file that cannot be read is taken for the panel's: writing it says why not. */
+    public static boolean byHand(String domain) {
+        try {
+            String text = HandEdits.text(conf(domain));
+            return text != null && byHand(domain, text);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /** A file's PHP error settings when they are none of the panel's; null when they are one. Pure. */
+    static String ownPhpErrors(String text) {
+        Matcher p = PHP_VALUE.matcher(text);
+        return !p.find() || PHP_ERRORS.containsValue(p.group(1)) || p.group(1).equals(PRODUCTION_BEFORE) ? null : p.group(1);
+    }
+
+    /** What a file says by hand where the site's page has a choice of the panel's: PHP's errors, the caching, the HTTPS headers. Pure. */
+    static List<String> ownIn(String text, Part part) {
+        List<String> panels = List.of(hstsLine(false), hstsLine(true), NOSNIFF, REFERRER, FRAMES, "add_header Strict-Transport-Security \"max-age=31536000; includeSubDomains\" always;");
+        return lines(text).stream().distinct().filter(l -> switch (part) {
+            case PHP_ERRORS -> l.startsWith("fastcgi_param PHP_VALUE ") && ownPhpErrors(text) != null;
+            case CACHING -> l.startsWith("expires ") && !EXPIRES.matcher(l).find();
+            case HEADERS -> l.matches("(?i)add_header (Strict-Transport-Security|X-Content-Type-Options|Referrer-Policy|X-Frame-Options) .*") && !panels.contains(l);
+        }).toList();
+    }
+
+    /** The choices of the site's page that a file may say otherwise. */
+    public enum Part { PHP_ERRORS, CACHING, HEADERS }
+
+    /** For the site's page: the lines of its file written by hand where the panel has a choice of its own. */
+    public static List<String> own(String domain, Part part) throws IOException {
+        String text = HandEdits.text(conf(domain));
+        return text == null ? List.of() : ownIn(text, part);
+    }
+
+    /**
+     * The certificate and the key a site's file names. {@code panels}: they are the ones in the site's ssl/, which the pages install
+     * and Let's Encrypt renews; otherwise somebody wrote others in the file, and those are the site's (null: known only to nginx).
+     */
+    public record Certificate(Path file, Path key, boolean panels) {
+        public String text() { return read(file); }
+        public String keyText() { return read(key); }
+
+        /** Never followed, never a FIFO, never more than a certificate (SmallFiles). */
+        private String read(Path p) { return p == null ? "" : org.daemoxcp.web.util.SmallFiles.certificate(reached(p)); }
+
+        /** Where to look for one of the two: a link is followed only where root wrote the path, never in the sites' folders, where a site could put one. */
+        Path reached(Path p) {
+            try {
+                return panels || p.startsWith(VirtualHost.sitesRoot()) ? p : p.toRealPath();
+            } catch (IOException e) {
+                return p;
+            }
+        }
+    }
+
+    /** What the site's file says of its certificate now. */
+    public static Certificate certificate(String domain) {
+        String text = null;
+        try {
+            text = HandEdits.text(conf(domain));
+        } catch (IOException e) {
+            LOGGER.fine(e::toString);
+        }
+        return certificate(domain, text, VirtualHost.sslFolder(domain));
+    }
+
+    /** The same from its file's text. Pure. */
+    static Certificate certificate(String domain, String text, Path ssl) {
+        Path crt = ssl.resolve(domain + ".crt"), key = ssl.resolve(domain + ".key");
+        Certificate panels = new Certificate(crt, key, true);
+        String c = text == null ? null : named(text, "ssl_certificate"), k = text == null ? null : named(text, "ssl_certificate_key");
+        if (c == null || k == null) return panels;
+        Path own = path(c), ownKey = path(k);
+        if (key.equals(ownKey) && (crt.equals(own) || ssl.resolve(domain + ".fullchain.crt").equals(own))) return panels;
+        return new Certificate(own, ownKey, false);
+    }
+
+    /** What the first directive of that name says, without its quotes; null when there is none. Pure. */
+    private static String named(String text, String directive) {
+        return lines(text).stream().filter(l -> l.startsWith(directive + " ")).findFirst()
+                .map(l -> l.substring(directive.length()).replaceAll(";.*$", "").strip().replaceAll("^[\"']|[\"']$", "")).orElse(null);
+    }
+
+    /** nginx's way with a path: one that begins nowhere is its own folder's. With a variable, only nginx knows it. */
+    private static Path path(String said) {
+        return said.contains("$") || said.startsWith("data:") || said.startsWith("engine:") || said.startsWith("store:") ? null : HttpRedirect.nginxConf.resolveSibling(said).normalize();
+    }
+
+    /** The folder the site's file serves, as it is written there; the panel's when it says none. */
+    public static String folder(String domain) {
+        String panels = VirtualHost.sitesRoot().resolve(domain).resolve("public_html").toString();
+        try {
+            String text = HandEdits.text(conf(domain));
+            return text == null ? panels : lines(text).stream().filter(l -> l.startsWith("root ")).map(l -> l.substring(5).replaceAll(";.*$", "").strip()).findFirst().orElse(panels);
+        } catch (IOException e) {
+            return panels;
+        }
+    }
+
+    /**
+     * Whether somebody sent the site's PHP elsewhere by hand: the start, which isolates the sites that are not, leaves it there.
+     * In a file the panel never drew, the shared PHP of before is not somebody's choice.
+     */
+    static boolean phpByHand(String domain) {
+        try {
+            String text = HandEdits.text(conf(domain));
+            if (text == null || !byHand(domain, text)) return false;
+            Settings s = stored(domain);
+            return !(s == null ? SiteUser.SHARED_SOCKET : s.phpSocket()).equals(SiteUser.socketInConf(text));
+        } catch (IOException e) {
+            return true;
+        }
     }
 
     /** The fingerprint of the last file drawn for the site, "" when none is stored. */
@@ -474,7 +656,7 @@ public final class SiteConfig {
 
     static String sha256(String text) {
         try {
-            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(FileText.bytes(text)));
         } catch (java.security.NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
@@ -497,11 +679,17 @@ public final class SiteConfig {
         notKeptSeen(domain);
     }
 
-    /** A site's settings: the stored ones, else read from its file as it is. */
+    /** A site's settings: the stored ones; read from its file when none are, or when somebody changed it by hand. */
     public static Settings settings(String domain) throws IOException {
         Settings s = stored(domain);
-        if (s != null) return s;
-        return read(Files.readString(conf(domain), StandardCharsets.UTF_8), domain);
+        String text = s == null ? FileText.read(conf(domain)) : HandEdits.text(conf(domain));
+        return s != null && (text == null || !byHand(domain, text)) ? s : read(text, domain);
+    }
+
+    /** The settings the panel draws a site's file from, whatever a hand wrote in it since: the stored ones; without any, what the file says. */
+    static Settings panels(String domain) throws IOException {
+        Settings s = stored(domain);
+        return s != null ? s : settings(domain);
     }
 
     static Path conf(String domain) {
@@ -515,30 +703,87 @@ public final class SiteConfig {
         public boolean ok() { return why == null; }
     }
 
+    /** What a write is for: a setting of the site's, its certificate, or the whole file as the panel draws it, whatever is there. */
+    private enum Of { SETTING, PHP_ERRORS, CERTIFICATE, WHOLE }
+
+    /** The beginning of the reason when a file changed by hand has no place for a change; the lines come after it. */
+    private static final String NO_PLACE = "the site's nginx file was changed by hand and has no place for: ";
+
+    /** A write's reason for who reads the page: the one of a file changed by hand in their language, the others as they are. */
+    public static String said(String why) {
+        return why == null || !why.startsWith(NO_PLACE) ? why
+                : org.daemoxcp.web.i18n.I18n.tr("server.vhost.noPlace", Map.of("lines", why.substring(NO_PLACE.length())));
+    }
+
+    /** The same for a reason kept in both languages; null when it is another one. */
+    static Translated noPlace(String why) {
+        return why == null || !why.startsWith(NO_PLACE) ? null : Translated.of("server.vhost.noPlace", Map.of("lines", why.substring(NO_PLACE.length())));
+    }
+
     /**
      * The site's file drawn from these settings and written: checked, a copy kept, nginx -t, refused put back (the file
      * and the stored settings of before). With {@code reload}, a graceful reload after (a caller that moves PHP reloads
-     * when its own steps are ready). The file of before is in the outcome, for a caller that undoes more.
+     * when its own steps are ready). The file of before is in the outcome, for a caller that undoes more. A file changed by
+     * hand gets only the lines of what changes.
      */
-    public static synchronized Outcome write(String domain, Settings s, boolean reload) throws IOException {
+    public static Outcome write(String domain, Settings s, boolean reload) throws IOException { return write(domain, s, reload, Of.SETTING); }
+
+    /** The same after the certificate's files were written: a chain or a responder more or less is a change of the file too. */
+    static Outcome writeCertificate(String domain, Settings s, boolean reload) throws IOException { return write(domain, s, reload, Of.CERTIFICATE); }
+
+    /** The same for PHP's error settings, chosen on the page: they also take the place of others written by hand. */
+    static Outcome writePhpErrors(String domain, Settings s, boolean reload) throws IOException { return write(domain, s, reload, Of.PHP_ERRORS); }
+
+    /** The whole file as the panel draws it, also over one changed by hand (its copy in the history): only when an administrator asks for it. */
+    public static Outcome drawWhole(String domain, boolean reload) throws IOException { return write(domain, panels(domain), reload, Of.WHOLE); }
+
+    private static synchronized Outcome write(String domain, Settings s, boolean reload, Of what) throws IOException {
         if (!VirtualHost.acceptableName(domain)) return new Outcome("not a site's name: " + domain, null);
         Path conf = conf(domain);
-        String before = Files.isRegularFile(conf, LinkOption.NOFOLLOW_LINKS) ? Files.readString(conf, StandardCharsets.UTF_8) : null;
+        String before = HandEdits.text(conf);
         String storedBefore = store.get(KEY + domain);
         String user = SiteUser.siteUserOf(domain).map(SiteUser.User::name).orElse(null);
-        String text = render(domain, s, env(domain));
+        boolean theirs = before != null && what != Of.WHOLE && byHand(domain, before);
+        Env now = env(domain, theirs ? before : ""), was = !theirs ? null : drawnWith(domain) == null ? envIn(before) : drawnWith(domain);
+        Env drawnFor = !theirs ? now : what == Of.CERTIFICATE ? was.withCertificate(now) : was;
+        String text = render(domain, s, drawnFor);
         List<String> bad = guard(text, domain, VirtualHost.sitesRoot(), user);
+        // A socket root wrote there by hand is not the web part's asking
+        if (theirs && s.phpSocket().equals(read(before, domain).phpSocket())) bad.removeIf(b -> b.startsWith(NOT_A_SOCKET));
         if (!bad.isEmpty()) return new Outcome("the drawn file is not the template's: " + String.join("; ", bad), before);
-        if (text.equals(before)) {
-            save(domain, s, text);
+        String put = text;
+        if (theirs) {
+            Settings has = read(before, domain);
+            // PHP's socket everywhere it is named: a place of theirs that asks PHP too goes on answering
+            String base = before.replace("unix:" + has.phpSocket() + ";", "unix:" + s.phpSocket() + ";"), own = ownPhpErrors(before);
+            if (what == Of.PHP_ERRORS && own != null) base = base.replace("PHP_VALUE \"" + own + "\";", "PHP_VALUE \"" + PHP_ERRORS.get(has.phpErrors()) + "\";");
+            org.daemoxcp.web.util.ThreeWay.Merged m = org.daemoxcp.web.util.ThreeWay.merge(render(domain, has.withPhpSocket(s.phpSocket()), was), text, base);
+            List<String> stuck = new ArrayList<>(m.stuck());
+            // A header of theirs already says otherwise: a second one beside it would make the browser choose
+            List<String> panels = lines(render(domain, has, was));
+            for (String l : lines(text)) {
+                if (!l.startsWith("add_header ") || panels.contains(l) || stuck.contains(l)) continue;
+                String name = l.split(" ")[1];
+                if (lines(before).stream().anyMatch(t -> t.toLowerCase(java.util.Locale.ROOT).startsWith("add_header " + name.toLowerCase(java.util.Locale.ROOT) + " ") && !panels.contains(t)))
+                    stuck.add(l);
+            }
+            if (stuck.isEmpty() && !s.phpSocket().equals(has.phpSocket()) && !m.text().contains("unix:" + s.phpSocket() + ";")) stuck.add("fastcgi_pass unix:" + s.phpSocket() + ";");
+            // A certificate installed in a file that names another one would not be the site's
+            if (what == Of.CERTIFICATE && stuck.isEmpty())
+                for (String l : lines(text)) if (l.matches("ssl_certificate(_key)? .*") && !lines(m.text()).contains(l)) stuck.add(l);
+            if (!stuck.isEmpty()) return new Outcome(NO_PLACE + String.join(" ", stuck), before);
+            put = m.text();
+        }
+        if (put.equals(before)) {
+            save(domain, s, text, drawnFor);
             return new Outcome(null, before);
         }
         VhostHistory.keep(domain, conf);
-        AtomicReplace.text(conf, text, "rw-r--r--");
-        save(domain, s, text);
+        put(conf, put);
+        save(domain, s, text, drawnFor);
         String refused = NginxControl.test.get();
         if (refused != null) {
-            if (before == null) Files.deleteIfExists(conf); else AtomicReplace.text(conf, before, "rw-r--r--");
+            if (before == null) Files.deleteIfExists(conf); else put(conf, before);
             store.set(KEY + domain, storedBefore == null ? "" : storedBefore);
             return new Outcome("nginx refused it, put back as it was: " + refused, before);
         }
@@ -546,18 +791,23 @@ public final class SiteConfig {
         return new Outcome(null, before);
     }
 
+    /**
+     * Nginx's to read; one that is there keeps its rights. A link stays, and what it leads to is written: "use the panel's" (HandEdits)
+     * puts a copy in its place first.
+     */
+    private static void put(Path conf, String text) throws IOException { AtomicReplace.textKeepingRights(conf, text, "rw-r--r--"); }
+
     // ===================== the start =====================
 
     /** What the start did to a site's file. */
-    public record Drawn(String domain, String what, List<String> notKept) {}
+    public record Drawn(String domain, String what) {}
 
     /**
      * At every start, each site's file compared with the one its settings draw (the stored ones, else read from the file):
-     * the same, nothing written. Different, it is drawn again (a copy kept, nginx -t, put back if refused): a file the
-     * panel drew itself (its fingerprint stored) only follows the template or the machine (IPv6, a chain), with nothing to
-     * say; any other file (made before this stage, or edited by hand) has its lines the drawing does not keep recorded
-     * ({@code site_config_notkept_<site>}) and said on the site check. One reload when something was drawn. The second
-     * start: nothing. Never an error of its own.
+     * the same, nothing written. Different, and still as the panel drew it or as the panel of before made it: drawn again
+     * (a copy kept, nginx -t, put back if refused), since it only follows the template or the machine (IPv6, a chain).
+     * Different because somebody changed it by hand: left as it is, said once in the log and shown on the Server page
+     * ({@link #place}). One reload when something was drawn. The second start: nothing. Never an error of its own.
      */
     public static List<Drawn> ensureAtBoot() {
         List<Drawn> out = new ArrayList<>();
@@ -565,32 +815,35 @@ public final class SiteConfig {
             for (String domain : VirtualHost.inventory()) {
                 try {
                     Path conf = conf(domain);
-                    String before = Files.readString(conf, StandardCharsets.UTF_8);
+                    String before = FileText.read(conf);
                     Settings kept = stored(domain);
+                    if (byHand(domain, before) || org.daemoxcp.web.util.LinkTarget.link(conf) != null) {
+                        // The facts of its last drawing, which a panel up to 1.0.6 did not store: these, when they draw that same file
+                        if (kept != null && drawnWith(domain) == null) {
+                            Env now = env(domain, before);
+                            String last = render(domain, kept, now);
+                            if (sha256(last).equals(drawnFingerprint(domain))) save(domain, kept, last, now);
+                        }
+                        HandEdits.tend(place(domain));
+                        continue;
+                    }
                     Settings s = kept != null ? kept : read(before, domain);
-                    Env e = env(domain);
+                    Env e = env(domain, "");
                     String drawn = render(domain, s, e);
                     if (drawn.equals(before)) {
-                        if (kept == null || !drawnFingerprint(domain).equals(sha256(drawn))) save(domain, s, drawn);
+                        if (kept == null || !drawnFingerprint(domain).equals(sha256(drawn)) || !e.equals(drawnWith(domain))) save(domain, s, drawn, e);
                         continue;
                     }
-                    List<String> lost = kept != null && drawnFingerprint(domain).equals(sha256(before)) ? List.of()
-                            : notKept(before, drawn, domain, e.sitesRoot());
                     Outcome o = write(domain, s, false);
-                    if (!o.ok()) {
-                        out.add(new Drawn(domain, "NOT drawn: " + o.why(), lost));
-                        continue;
-                    }
-                    if (!lost.isEmpty()) store.set(KEY + "notkept_" + domain, String.join("\n", lost));
-                    out.add(new Drawn(domain, lost.isEmpty() ? "drawn again" : "drawn again, lines not kept", lost));
+                    out.add(new Drawn(domain, o.ok() ? "drawn again" : "NOT drawn: " + o.why()));
                 } catch (Exception e) {
-                    out.add(new Drawn(domain, "NOT drawn: " + e.getMessage(), List.of()));
+                    out.add(new Drawn(domain, "NOT drawn: " + e.getMessage()));
                 }
             }
             if (out.stream().anyMatch(d -> d.what().startsWith("drawn again"))) NginxControl.reload.getAsBoolean();
             for (Drawn d : out) {
                 if (d.what().startsWith("drawn again"))
-                    LOGGER.info("[SiteConfig] DONE: " + d.domain() + ": " + d.what() + (d.notKept().isEmpty() ? "" : " " + d.notKept()));
+                    LOGGER.info("[SiteConfig] DONE: " + d.domain() + ": " + d.what());
                 else
                     LOGGER.warning("[SiteConfig] " + d.domain() + ": " + d.what());
             }
@@ -599,4 +852,25 @@ public final class SiteConfig {
         }
         return out;
     }
+
+    // ===================== the page of what was changed by hand =====================
+
+    /** A site's file among the things the panel looks after: what is written there, and what the panel would draw. */
+    static HandEdits.Place place(String domain) {
+        return HandEdits.Place.whole("site:" + domain, conf(domain), () -> {
+            boolean v6 = VhostIpv6.available();
+            SiteChain.State st = SiteChain.look(VirtualHost.sitesRoot(), domain, v6);
+            return render(domain, panels(domain), new Env(VirtualHost.sitesRoot(), v6, st.chainSent(), TlsProfile.groups(), st.stapling()));
+        }, () -> {
+            try {
+                Outcome o = drawWhole(domain, true);
+                if (!o.ok()) LOGGER.warning("[SiteConfig] " + domain + ": NOT drawn: " + o.why());
+            } catch (IOException e) {
+                LOGGER.warning("[SiteConfig] " + domain + ": NOT drawn: " + e.getMessage());
+            }
+        }).mine(text -> text == null || !byHand(domain, text)).away();
+    }
+
+    /** Every site's file, for the page. */
+    static List<HandEdits.Place> places() { return VirtualHost.inventory().stream().map(SiteConfig::place).toList(); }
 }

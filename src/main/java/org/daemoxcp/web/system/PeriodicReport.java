@@ -66,10 +66,6 @@ public final class PeriodicReport {
     private static final java.util.logging.Logger LOGGER = java.util.logging.Logger.getLogger(PeriodicReport.class.getName());
 
 
-    /** Date and time in the format of the report's language. */
-    static DateTimeFormatter data() {
-        return DateTimeFormatter.ofPattern(I18n.tr("server.report.dateTime"));
-    }
     private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss");
 
     /** After a failed send, the next try comes no sooner than this many hours. */
@@ -164,7 +160,7 @@ public final class PeriodicReport {
         try { hour = Integer.parseInt(s.getString("hour").trim()); } catch (Exception e) { hour = 7; }
         return I18n.tr("server.report.next.when", java.util.Map.of("freq", every, "h", String.format("%02d", hour), "zone", zone.getId()))
                 + " " + (last == null ? I18n.tr("server.report.next.never")
-                               : I18n.tr("server.report.next.last", java.util.Map.of("t", last.atZone(zone).format(data()))))
+                               : I18n.tr("server.report.next.last", java.util.Map.of("t", I18n.dateTime(last.atZone(zone), false))))
                 + (outcome.startsWith(FAILED) || outcome.equals(SENDING)
                    ? " " + I18n.tr("server.report.next.failed", java.util.Map.of("res", outcome.equals(SENDING) ? I18n.tr("server.report.next.interrupted")
                            : outcome.substring(FAILED.length()), "h", String.valueOf(HOURS_AFTER_FAILURE)))
@@ -439,7 +435,7 @@ public final class PeriodicReport {
             if (!SmtpClient.isValidEmail(recipient))
                 return failed(r, automatic, I18n.tr("server.report.sendNow.1"), true);
             JSONObject data;
-            try { data = ReportData.reportData(); }
+            try { data = ReportData.reportData(automatic ? CatalogRefresh.LIMIT_SECONDS : CatalogRefresh.PAGE_WAIT_SECONDS); }
             catch (Exception e) {
                 return failed(r, automatic, I18n.tr("server.report.sendNow.2", java.util.Map.of("message", e.getClass().getSimpleName())), false);
             }
@@ -459,7 +455,7 @@ public final class PeriodicReport {
                     saveSetting("report_last", now.toString());
                     saveSetting("report_last_result", SUCCEEDED);
                 }
-                return r.put("success", true).put("when", now.atZone(ZoneId.systemDefault()).format(data()))
+                return r.put("success", true).put("when", I18n.dateTime(now.atZone(ZoneId.systemDefault()), false))
                         .put("note", outcome.optString("note"));
             }
             return failed(r, automatic, outcome.optString("error", I18n.tr("server.report.sendNow.3")), outcome.optBoolean("permanent"));

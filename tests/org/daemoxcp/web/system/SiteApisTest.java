@@ -585,9 +585,9 @@ public class SiteApisTest {
         JSONObject c = ask(CACHING, false, "site_state", named(blog)), h = ask(HTTPS, false, "site_state", named(blog)),
                 p = ask(PHP, false, "site_state", named(blog));
         check("a site's setting: each page gets its own and nothing else (" + c + " " + h + " " + p + ")",
-                c.keySet().equals(java.util.Set.of("exists", "cachingDays")) && c.getInt("cachingDays") == SiteConfig.settings(blog).cachingDays()
-                        && h.keySet().equals(java.util.Set.of("exists", "headers")) && SiteConfig.settings(blog).headers().equals(SiteConfig.Headers.strict(h.getJSONObject("headers")))
-                        && p.keySet().equals(java.util.Set.of("exists", "phpErrors")) && p.getString("phpErrors").equals(SiteConfig.settings(blog).phpErrors()));
+                c.keySet().equals(java.util.Set.of("exists", "cachingDays", "own")) && c.getInt("cachingDays") == SiteConfig.settings(blog).cachingDays()
+                        && h.keySet().equals(java.util.Set.of("exists", "headers", "own")) && SiteConfig.settings(blog).headers().equals(SiteConfig.Headers.strict(h.getJSONObject("headers")))
+                        && p.keySet().equals(java.util.Set.of("exists", "phpErrors", "own")) && p.getString("phpErrors").equals(SiteConfig.settings(blog).phpErrors()));
         check("  a name no site has, none, one with a space, a number: no site, said so (not a failure)",
                 ask(CACHING, false, "site_state", named("missing.example.com")).optBoolean("exists", true) == false
                         && ask(CACHING, false, "site_state", new JSONObject()).optBoolean("exists", true) == false
@@ -670,7 +670,7 @@ public class SiteApisTest {
             check("  the " + (e == httpsPage ? "HTTPS" : "regenerate") + " page too: 500, nginx's words without the path (" + e.text() + ")", e.status == 500
                     && e.json().getString("error").contains("unknown directive in " + blog + ".conf:3") && !e.text().contains(VirtualHost.vhosts.toString()));
         check("  the PHP page: 500, not set, said (" + phpPage.text() + ")", phpPage.status == 500 && !phpPage.json().getBoolean("success")
-                && phpPage.json().getString("error").equals(I18n.tr("server.vhost.php.presetFailed")) && SiteConfig.settings(blog).phpErrors().equals(profile));
+                && phpPage.json().getString("error").startsWith(I18n.tr("server.vhost.php.presetFailed") + " ") && !phpPage.text().contains(VirtualHost.vhosts.toString()) && SiteConfig.settings(blog).phpErrors().equals(profile));
         check("  and the settings and the file as they were", SiteConfig.settings(blog).headers().equals(was) && SiteConfig.settings(blog).cachingDays() == 0
                 && Files.readString(blogConf).equals(touched));
         Files.writeString(blogConf, drawn);
@@ -730,18 +730,18 @@ public class SiteApisTest {
                 && SiteConfig.settings(blog).cachingDays() == 0 && last("SITE_SETTING").equals(OPERATOR + "|site=" + blog + " name=regenerate success=true|" + OPERATOR_IP));
 
         OUT.println("  -- the Sites list's preload --");
-        Path unreadable = VirtualHost.vhosts.resolve("bad.example.com.conf");
-        Files.write(unreadable, new byte[] { (byte) 0xff, (byte) 0xfe, 's', 'e', 'r', 'v', 'e', 'r' });
+        Path odd = VirtualHost.vhosts.resolve("bad.example.com.conf");
+        Files.write(odd, new byte[] { (byte) 0xff, (byte) 0xfe, 's', 'e', 'r', 'v', 'e', 'r' });
         JSONObject preload = ask(HTTPS, false, "sites_preload", new JSONObject());
         FakeExchange list = call(new org.daemoxcp.web.handlers.vhost.VhostHttpsApi(), "GET", HTTPS + "?all=1", null, null);
-        Files.delete(unreadable);
+        Files.delete(odd);
         java.util.Set<String> all = new java.util.HashSet<>(VirtualHost.inventory());
         all.add("bad.example.com");
-        check("every site's preload, null for one whose settings cannot be read (" + preload + ")",
+        check("every site's preload, also of one with bytes that are not UTF-8 (" + preload + ")",
                 preload.getJSONObject("sites").keySet().equals(all)
-                        && preload.getJSONObject("sites").isNull("bad.example.com") && !preload.getJSONObject("sites").getBoolean(blog));
-        check("  the page: the same, each as {hstsPreload} and null as null (" + list.text() + ")", list.status == 200
-                && list.json().getJSONObject("sites").isNull("bad.example.com")
+                        && !preload.getJSONObject("sites").getBoolean("bad.example.com") && !preload.getJSONObject("sites").getBoolean(blog));
+        check("  the page: the same, each as {hstsPreload} (" + list.text() + ")", list.status == 200
+                && !list.json().getJSONObject("sites").getJSONObject("bad.example.com").getBoolean("hstsPreload")
                 && !list.json().getJSONObject("sites").getJSONObject(blog).getBoolean("hstsPreload"));
     }
 
@@ -920,7 +920,7 @@ public class SiteApisTest {
                 acme = Files.readString(Path.of("src/main/java/org/daemoxcp/web/system/SiteAcme.java"));
         check("  nginx's words without their paths: a change refused, a making refused, a certificate not installed, a PHP not moved",
                 Files.readString(Path.of("src/main/java/org/daemoxcp/web/system/SitePhpVersion.java")).contains("\"why\", org.daemoxcp.web.webserver.SSLWebServer.withoutPaths(why))")
-                        && update.contains("I18n.tr(\"server.vhost.changeRefused\", java.util.Map.of(\"back\", SSLWebServer.withoutPaths(o.why())))")
+                        && update.contains("I18n.tr(\"server.vhost.changeRefused\", java.util.Map.of(\"back\", SSLWebServer.withoutPaths(SiteConfig.said(o.why()))))")
                         && making.contains("I18n.tr(\"server.vhost.createFailed\", Map.of(\"output\", SSLWebServer.withoutPaths(drawn.why())))")
                         && acme.contains("Map.of(\"why\", org.daemoxcp.web.webserver.SSLWebServer.withoutPaths(o.why()))"));
     }
@@ -961,6 +961,45 @@ public class SiteApisTest {
         FakeExchange linkKey = modify.apply(new JSONObject(form.toString()).put("domain", "link.example.com"));
         check("a site whose key is a link and the field empty: 400, the link never read", linkKey.status == 400
                 && linkKey.json().optString("error").equals(I18n.tr("server.vhost.keyInvalid")));
+        // Its file changed by hand to name a certificate of somebody's, as certbot keeps them (live/ is links): the site's is that one.
+        Path conf = VirtualHost.vhosts.resolve("blog.example.com.conf"), others = Files.createDirectories(VirtualHost.sites.resolveSibling(VirtualHost.sites.getFileName() + "-of-others")),
+                live = Files.createDirectories(others.resolve("live"));
+        VhostRoutesTest.selfSigned(others, "blog.example.com");
+        for (String n : List.of("crt", "key")) Files.createSymbolicLink(live.resolve("site." + n), others.resolve("blog.example.com." + n));
+        String drawn = Files.readString(conf), named = drawn.replaceAll("ssl_certificate [^;]+;", "ssl_certificate " + live.resolve("site.crt") + ";")
+                .replaceAll("ssl_certificate_key [^;]+;", "ssl_certificate_key " + live.resolve("site.key") + ";");
+        String theirs = Files.readString(others.resolve("blog.example.com.crt")), theirKey = Files.readString(others.resolve("blog.example.com.key"));
+        check("the panel's own certificate in its file: the site's ssl/", SiteConfig.certificate("blog.example.com").panels() && SiteAcme.certificateInUse("blog.example.com").equals(blogCrt));
+        Files.writeString(conf, named);
+        SiteConfig.Certificate c = SiteConfig.certificate("blog.example.com");
+        check("another one written there by hand: that one is read, its links followed", !named.equals(drawn) && !c.panels() && c.text().equals(theirs) && c.keyText().equals(theirKey)
+                && SiteAcme.certificateInUse("blog.example.com").equals(theirs) && SiteAcme.inUse("blog.example.com") != null);
+        JSONObject card = SiteCertificate.answer("blog.example.com");
+        check("  the page's card names it, and says Let's Encrypt does not renew it", card.getString("another").equals(live.resolve("site.crt").toString()) && !card.getBoolean("letsEncrypt"));
+        org.daemoxcp.web.i18n.Translated no = SiteAcme.issue("blog.example.com", false, l -> { });
+        check("  no certificate is asked for that would not be used (" + no + ")", no != null && no.english().contains(live.resolve("site.crt").toString()));
+        JSONObject diagnosed = SslDiagnostics.diagnoseDomain("blog.example.com", conf, VirtualHost.sites.toString());
+        check("  the certificate check looks at it", diagnosed.getJSONObject("certificate").getBoolean("valid_pem") && diagnosed.getBoolean("cert_key_match")
+                && diagnosed.getJSONObject("vhost_config").getBoolean("ssl_certificate_exists"));
+        FakeExchange same = modify.apply(new JSONObject(form.toString()).put("certificate", theirs));
+        check("  the page saved with it: done, nothing written over the certificates (" + same.status + " " + same.text() + ")", same.status == 200 && Files.readString(conf).equals(named)
+                && Files.readString(blogSsl.resolve("blog.example.com.crt")).equals(blogCrt) && Files.readString(others.resolve("blog.example.com.crt")).equals(theirs));
+        FakeExchange pasted = modify.apply(new JSONObject(form.toString()).put("certificateKey", blogKey));
+        check("  another one pasted: refused, with the lines that have no place, and nothing changed (" + pasted.status + " " + pasted.text() + ")", pasted.status == 500
+                && pasted.json().getString("error").contains("ssl_certificate ") && Files.readString(conf).equals(named) && Files.readString(blogSsl.resolve("blog.example.com.crt")).equals(blogCrt));
+        Files.writeString(conf, named.replace(live.resolve("site.crt").toString(), "/usr/local/certs/$ssl_server_name.crt"));
+        c = SiteConfig.certificate("blog.example.com");
+        check("  a path with a variable: known only to nginx, not said missing", !c.panels() && c.file() == null && c.text().isEmpty()
+                && !SslDiagnostics.diagnoseDomain("blog.example.com", conf, VirtualHost.sites.toString()).getJSONObject("vhost_config").has("ssl_certificate_exists"));
+        Files.delete(blogSsl.resolve("blog.example.com.crt"));
+        Files.createSymbolicLink(blogSsl.resolve("blog.example.com.crt"), others.resolve("blog.example.com.crt"));
+        Files.writeString(conf, drawn);
+        check("  a link in the site's own folder is not followed", SiteAcme.certificateInUse("blog.example.com").isEmpty());
+        Files.writeString(conf, drawn.replaceAll("ssl_certificate_key [^;]+;", "ssl_certificate_key " + others.resolve("blog.example.com.key") + ";"));
+        check("  not even when its file names another key", !SiteConfig.certificate("blog.example.com").panels() && SiteAcme.certificateInUse("blog.example.com").isEmpty());
+        Files.delete(blogSsl.resolve("blog.example.com.crt"));
+        Files.writeString(blogSsl.resolve("blog.example.com.crt"), blogCrt);
+        Files.writeString(conf, drawn);
         // The certificate not written (a folder where its file goes, with a file in it): refused, said with the errors' kinds,
         // never a path (rule r19); everything put back by hand after.
         Path crt = blogSsl.resolve("blog.example.com.crt");
@@ -1277,18 +1316,22 @@ public class SiteApisTest {
 
     static void others(Path base, String blogCrt) throws Exception {
         OUT.println("\n== /get_vhosts: the sites the panel has, nothing else ==");
-        Path linkConf = VirtualHost.vhosts.resolve("evil.example.com.conf"), oddConf = VirtualHost.vhosts.resolve("Odd Name.conf"),
+        Path linkConf = VirtualHost.vhosts.resolve("linked.example.com.conf"), oddConf = VirtualHost.vhosts.resolve("Odd Name.conf"),
                 copyConf = VirtualHost.vhosts.resolve("blog.example.com.conf.backup");
-        Files.createSymbolicLink(linkConf, VirtualHost.vhosts.resolve("blog.example.com.conf"));
+        // A link in root's own folder to a site's file kept elsewhere (a configuration in git): nginx reads it, so it is a site. One that leads nowhere is not.
+        Path elsewhere = Files.createDirectories(base.resolve("in-git")).resolve("linked.conf"), lostConf = VirtualHost.vhosts.resolve("lost.example.com.conf");
+        write(elsewhere, "server {\n    server_name linked.example.com;\n}\n");
+        Files.createSymbolicLink(linkConf, elsewhere);
+        Files.createSymbolicLink(lostConf, base.resolve("in-git/nothing.conf"));
         write(oddConf, "server {}\n");
         write(copyConf, "server {}\n");
         org.daemoxcp.web.handlers.vhost.ListVhosts list = new org.daemoxcp.web.handlers.vhost.ListVhosts();
         FakeExchange all = call(list, "GET", "/get_vhosts", null, null);
         List<Object> names = all.json().getJSONArray("sites").toList();
-        check("the list: the panel's sites " + names + ", never a link, a name that is no site's or a copy", all.status == 200
+        check("the list: the panel's sites " + names + ", one that is a link too, never a link to nothing, a name that is no site's or a copy", all.status == 200
                 && all.json().getBoolean("success")
-                && names.equals(new ArrayList<Object>(VirtualHost.inventory())) && names.containsAll(List.of("blog.example.com", "shop.example.com"))
-                && !all.text().contains("evil") && !all.text().contains("Odd") && !all.text().contains("backup"));
+                && names.equals(new ArrayList<Object>(VirtualHost.inventory())) && names.containsAll(List.of("blog.example.com", "shop.example.com", "linked.example.com"))
+                && !all.text().contains("lost") && !all.text().contains("Odd") && !all.text().contains("backup"));
         check("  JSON with its charset, never kept", "application/json; charset=utf-8".equals(all.responseHeaders.getFirst("Content-Type"))
                 && "no-store".equals(all.responseHeaders.getFirst("Cache-Control")));
         FakeExchange listPost = call(list, "POST", "/get_vhosts", "{}", csrf);
@@ -1338,6 +1381,7 @@ public class SiteApisTest {
                 statsSource.contains("Shell.run(java.time.Duration.ofSeconds(10), \"/usr/sbin/service\", serviceName, \"status\").success()")
                         && !statsSource.contains("waitFor()"));
         Files.delete(linkConf);
+        Files.delete(lostConf);
         Files.delete(oddConf);
         Files.delete(copyConf);
 

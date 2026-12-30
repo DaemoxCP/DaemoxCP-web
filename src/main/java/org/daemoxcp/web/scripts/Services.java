@@ -6,7 +6,6 @@ import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.nio.file.StandardOpenOption;
 
 public class Services {
 
@@ -66,11 +65,8 @@ public class Services {
             // Create the directory if it doesn't exist
             Files.createDirectories(directoryPath);
 
-            // Write the content to the file (overwriting if it exists)
-            Files.writeString(filePath, this.data, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
-
-            // Set execute permissions for the owner
-            filePath.toFile().setExecutable(true, true);
+            // Another file under the name, never this one emptied: an installation at work is reading it (29/12/2026)
+            org.daemoxcp.web.system.AtomicReplace.text(filePath, this.data, "rwx------");
             this.written = true;
         } catch (IOException | URISyntaxException e) {
             LOGGER.log(java.util.logging.Level.WARNING, "An error occurred while writing the file: " + e.getMessage(), e);

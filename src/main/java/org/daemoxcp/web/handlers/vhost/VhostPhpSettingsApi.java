@@ -46,7 +46,7 @@ public class VhostPhpSettingsApi implements HttpHandler {
         JSONObject s = WorkOps.call("site_state", new JSONObject().put("domain", domain));
         if (!SiteApi.exists(exchange, s)) return;
         SiteApi.send(exchange, 200, new JSONObject().put("success", true)
-                .put("settings", settingsOf(s.getString("phpErrors"))).put("presets", new JSONArray(PHP_PRESETS.keySet())));
+                .put("settings", settingsOf(s.getString("phpErrors"))).put("own", s.getJSONArray("own")).put("presets", new JSONArray(PHP_PRESETS.keySet())));
     }
 
     private static void post(HttpExchange exchange, String sessionId) throws IOException {
@@ -70,7 +70,7 @@ public class VhostPhpSettingsApi implements HttpHandler {
         if (!SiteApi.exists(exchange, a)) return;
         if (!a.optBoolean("ok")) {
             LOGGER.warning("PHP error settings of " + domain + " not set: " + a.optString("why"));
-            SiteApi.fail(exchange, 500, "server.vhost.php.presetFailed");
+            SiteApi.failText(exchange, 500, I18n.tr("server.vhost.php.presetFailed") + " " + SiteApi.withoutPaths(org.daemoxcp.web.system.SiteConfig.said(a.optString("why"))));
             return;
         }
         SiteApi.send(exchange, 200, new JSONObject().put("success", true)

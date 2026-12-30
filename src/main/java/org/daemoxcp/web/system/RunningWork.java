@@ -103,7 +103,7 @@ public final class RunningWork {
      */
     private static String interrupted() {
         for (org.json.JSONObject job : List.of(PackageQueue.runningRecord(), JobResume.left()))
-            if (recent(job, System.currentTimeMillis())) return described(job.optString("description"), job.optString("id"));
+            if (recent(job, System.currentTimeMillis())) return described(org.daemoxcp.web.i18n.I18n.forReader(job.optString("description")), job.optString("id"));
         return VersionJump.goesOnByItself() ? org.daemoxcp.web.i18n.I18n.tr("server.w.System_API.21") : null;
     }
 

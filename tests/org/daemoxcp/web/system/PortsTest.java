@@ -79,8 +79,11 @@ public class PortsTest {
         String form = Files.readString(Path.of("src/main/java/org/daemoxcp/web/gui/ModifyData.java"));
         check("the form asks it before it saves", form.contains("OwnPorts.problem(port, savedPort, OwnPorts::listening)"));
         String start = Files.readString(Path.of("src/main/java/org/daemoxcp/web/RootPartStart.java"));
-        int from = start.indexOf("static boolean startWebServer()"), pf = start.indexOf("PfPolicy.ensure()", from), listens = start.indexOf("new SSLWebServer(", from);
-        check("the panel started from the menu opens it in pf before it listens", from > 0 && pf > from && listens > pf);
+        String main = Files.readString(Path.of("src/main/java/org/daemoxcp/web/Main.java"));
+        int repairs = start.indexOf("private static void bootRepairs()"), pf = start.indexOf("PfPolicy.ensure()", repairs);
+        int common = main.indexOf("RootPartStart.startCommon()"), listens = main.indexOf("RootPartStart.startWebServer()", common);
+        check("every start opens it in pf before it listens", repairs > 0 && pf > repairs && start.indexOf("\n    }\n", repairs) > pf
+                && start.contains("if (Main.nonInteractive) bootRepairs();") && common > 0 && listens > common);
         if ("FreeBSD".equals(System.getProperty("os.name"))) {
             try (java.net.ServerSocket s = new java.net.ServerSocket(0)) {
                 check("who listens now, from sockstat: this test itself (" + OwnPorts.listening(s.getLocalPort()) + ")", "java".equals(OwnPorts.listening(s.getLocalPort())));
@@ -90,7 +93,7 @@ public class PortsTest {
 
         System.out.println("\n== 2. The port written in");
         check("the search finds one", fixed("  // 2096\n   * 2096\n  x(\"https://127.0.0.1:2096/\"); // y\n  y = 20961;").equals(List.of("x(\"https://127.0.0.1:2096/\");")));
-        Map<String, String> may = Map.of("InstallCheck.java", "no port in the configuration", "Fail2ban.java", "an example in the comment of the file it writes",
+        Map<String, String> may = Map.of("InstallCheck.java", "no port in the configuration",
                 "OutsideCheck.java", "Cloudflare's list", "GuidedSetup.java", "the one proposed", "DatabaseManager.java", "the first configuration");
         TreeSet<String> found = new TreeSet<>();
         try (Stream<Path> w = Files.walk(Path.of("src/main/java").toRealPath())) {

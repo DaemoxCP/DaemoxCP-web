@@ -144,6 +144,7 @@ BE_PREFIX=before-daemoxcp-web-update-
 # sql_imports, sql_exports, websites_backups, the PHP sessions of admin/) belongs to the customers and is never
 # touched. work/ and work-config/ are the work part's (ROOT-REDUCTION.md, 29/11/2026).
 PANEL_DATA="database config configurations_files admin_pages install_scripts work work-config"
+SITE_BANS=/usr/local/etc/nginx/daemoxcp-http.d/banned.conf
 
 BOOT_TIMEOUT=900      # seconds: the start, then its work in threads of its own (StartWork; Kafka's may wait its turn)
 STOP_TIMEOUT=60
@@ -299,13 +300,36 @@ migration_lines() {
     grep -nE "$MIGRATIONS" "$1"
 }
 
+# What the running panel wrote at its last start in the same words is a state of this server: the update did not make it,
+# and going back would not take it away. Its last start begins and ends at the lines below (the root part's, or in their own
+# logs the web part's and the work part's); without the first nothing counts as said.
+said_before() {
+    awk '/^Starting (in web-only mode|the (web|work) part)/ { split("", said); on = 1; next }
+         /: the work at start is over/ || /^DaemoxCP Web (web part on port|work part as) / { on = 0 }
+         on && /^(WARNING|SEVERE): \[[A-Za-z0-9]+\] / { said[$0] = 1 }
+         END { for (l in said) print l }' "$1"
+}
+
+# The lines of a start (each after its number, and its log's name if there is one) that the file $1 of said_before lacks.
+not_said() {
+    awk -v f="$1" 'BEGIN { while ((getline l < f) > 0) said[l] = 1 }
+                   { t = $0; sub(/^([a-z.-]+:)?[0-9]+:/, "", t) } !(t in said)'
+}
+
 # Only the reading of a piece of log, with the rules of the update: to read a start again by hand, and to test the
 # rules on logs built on purpose (tests/upgrade-check-log-test.sh). "first": the migrations are listed, the warnings
-# stop; "second": even a single migration stops. Exits 1 if the log would stop the update.
+# stop; "second": even a single migration stops. A fourth word is the log of the panel of before. Exits 1 if the log
+# would stop the update.
 if [ "${1:-}" = "--check-log" ]; then
-    [ $# -eq 3 ] && [ -f "$2" ] || usage
+    { [ $# -eq 3 ] || { [ $# -eq 4 ] && [ -f "$4" ]; }; } && [ -f "$2" ] || usage
     case $3 in first|second) ;; *) usage ;; esac
     m=$(migration_lines "$2"); b=$(bad_lines "$2")
+    if [ $# -eq 4 ]; then
+        known=$(mktemp /var/tmp/daemoxcp-web-check.XXXXXXXX) || exit 1
+        said_before "$4" > "$known"
+        m=$(migration_lines "$2" | not_said "$known"); b=$(bad_lines "$2" | not_said "$known")
+        rm -f "$known"
+    fi
     if start_finished "$2"; then echo "start finished: yes"; else echo "start finished: no"; fi
     [ -n "$m" ] && printf 'migrations:\n%s\n' "$m"
     [ -n "$b" ] && printf 'lines that stop:\n%s\n' "$b"
@@ -480,6 +504,27 @@ stop_leftovers() {
     fi
 }
 
+# A program of the panel's at work with the jar $1: root's or one of its two users', on the server itself. Whoever has a user here, or a
+# jail, can start a program with these same words: it is not the panel's, and no update waits for it.
+panel_runs() {
+    for p in $(pgrep -j none -f -- "-jar $1" 2>/dev/null); do
+        case $(ps -o user= -p "$p" 2>/dev/null | tr -d ' ') in root|"$WEB_USER"|"$WORK_USER") return 0 ;; esac
+    done
+    return 1
+}
+
+# A pkg that only reads (the panel's pages and periodic(8) ask it) is over in moments: it is waited for, two minutes at
+# most. One that goes on is somebody's work, and no update starts beside it. Root's only: a user's can have any name.
+PKG_WAIT=120
+pkg_over() {
+    waited=0
+    while pgrep -qU 0 -x 'pkg|pkg-static' 2>/dev/null; do
+        [ $waited -lt $PKG_WAIT ] || return 1
+        [ $waited -gt 0 ] || say "A pkg is running: I wait for it to finish, two minutes at most."
+        sleep 1; waited=$((waited + 1))
+    done
+}
+
 # Stops the panel and waits for its java, the root part's and the two parts', to end ("-jar JAR" is in every one).
 stop_panel() {
     if timeout -f 30 service "$SVC" status >/dev/null 2>&1; then
@@ -489,7 +534,7 @@ stop_panel() {
     # The jar of the service, and the jar's new name the first start of the panel of before gave it.
     rj=$(rc_setting jar)
     [ -n "$rj" ] && [ "$rj" != "$JAR" ] || rj=$JAR
-    while [ $i -lt $STOP_TIMEOUT ] && { pgrep -qf -- "-jar $JAR" || pgrep -qf -- "-jar $rj"; }; do
+    while [ $i -lt $STOP_TIMEOUT ] && { panel_runs "$JAR" || panel_runs "$rj"; }; do
         [ $i -eq 10 ] && stop_leftovers supervisors
         [ $i -eq 25 ] && stop_leftovers children
         sleep 1; i=$((i + 1))
@@ -498,7 +543,7 @@ stop_panel() {
     # only those recognised by their pidfile, owner and title.
     stop_leftovers supervisors
     sleep 1
-    ! pgrep -qf -- "-jar $JAR"
+    ! panel_runs "$JAR"
 }
 
 # The mark a start's lines come after, at the end of each of the three logs that is there. A log that is not there
@@ -802,6 +847,9 @@ undo_data() {
 # told. MySQL is left running: its TLS files, in configurations_files too, stay the ones of now (mysql_certs_stay),
 # which its next start reads. Sets NGINX_NOTE.
 nginx_reload() {
+    # The list of the banned addresses nginx refuses on the sites: a panel that did not write it before the update would
+    # never take an address out of it.
+    [ -f "$WORK/no-site-bans" ] && rm -f "$SITE_BANS"
     command -v nginx >/dev/null 2>&1 || { NGINX_NOTE=; return 0; }
     if ! timeout -f 30 service nginx status >/dev/null 2>&1; then
         NGINX_NOTE="nginx is not running: nothing reloaded"
@@ -1097,10 +1145,32 @@ enabled_local() (
 panel_port() {
     p=$(cat "$PIDFILE" 2>/dev/null)
     [ -n "$p" ] || return 0
-    pids="$p $(pgrep -U "$WEB_USER" -f -- ' --web-part$' 2>/dev/null | tr '\n' ' ')"
+    pids="$p $(pgrep -j none -U "$WEB_USER" -f -- ' --web-part$' 2>/dev/null | tr '\n' ' ')"
     sockstat -46l -P tcp 2>/dev/null | awk -v pids="$pids" '
         BEGIN {n = split(pids, a, " "); for (i = 1; i <= n; i++) want[a[i]] = 1}
         ($3 in want) {n = split($6, b, ":"); print b[n]; exit}'
+}
+
+# The HTTP code a page of this server answers with, 000 if it does not: $1 scheme, $2 name, $3 port, $4 path. With
+# FreeBSD's own programs only: until 28/12/2026 it was curl's work, and on a server without curl every answer was
+# empty, before and after alike, so nothing had changed.
+http_code() {
+    host=$2
+    case $1:$3 in https:443|http:80) ;; *) host=$2:$3 ;; esac
+    sni="-servername $2"
+    [ "$2" != 127.0.0.1 ] || sni=-noservername
+    answer=$(printf 'GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: daemoxcp\r\nAccept: */*\r\nConnection: close\r\n\r\n' "$4" "$host" | {
+        if [ "$1" = https ]; then
+            # shellcheck disable=SC2086  # two words, and the name is a plain host name
+            timeout -f 15 openssl s_client -quiet $sni -connect "127.0.0.1:$3" 2>/dev/null
+        else
+            timeout -f 15 nc -w 15 127.0.0.1 "$3" 2>/dev/null
+        fi
+    } | head -1)
+    case $answer in
+        HTTP/[0-9]*' '[1-5][0-9][0-9]*) answer=${answer#* }; printf '%.3s' "$answer" ;;
+        *) printf 000 ;;
+    esac
 }
 
 # The HTTP code of one site's name on one port: $1 scheme, $2 name, $3 port, $4 its code in the state before, or
@@ -1110,7 +1180,7 @@ panel_port() {
 site_code() {
     n=0
     while :; do
-        code=$(curl -sk -m 15 --resolve "$2:$3:127.0.0.1" -o /dev/null -w '%{http_code}' "$1://$2:$3/" 2>/dev/null)
+        code=$(http_code "$1" "$2" "$3" /)
         n=$((n + 1))
         if [ -n "$4" ]; then [ "$code" = "$4" ] && break; else [ "$code" != 000 ] && break; fi
         [ $n -ge 3 ] && break
@@ -1145,7 +1215,7 @@ sites_state() {
     done
 }
 
-# The PHP jails (PhpJails, PHP-JAILS.md): started by the base system's rc, so enabled_local does not see them. Each
+# The PHP jails (PhpJails, PHP-JAILS.md): started by a service of their own, which is not in the list of the services. Each
 # one running, and its PHP-FPM tested inside it when it runs (as JailUpdates does). A jail that is not running is
 # already wrong: the panel starts the stopped ones at every start, so it would look like a change. A PHP-FPM that is
 # off with no site in its jail is how a jail is made (php_fpm_enable=NO until a site's pool is there).
@@ -1173,10 +1243,12 @@ jails_state() {
 # state before, when this one is compared with it (the sites' codes to expect).
 state() {
     # In order of name: service -e follows rcorder, which changes when a package is added. Not the panel itself.
-    for s in $(enabled_local | grep -vxF "$SVC" | sort); do
+    # daemoxcp_php_jails is new in the version of 12/2026, so the state before cannot have it: jails_state looks at the
+    # jails themselves.
+    for s in $(enabled_local | grep -vxF -e "$SVC" -e daemoxcp_php_jails | sort); do
         printf 'service %s: %s\n' "$s" "$(timeout -f 30 service "$s" status >/dev/null 2>&1 && echo up || echo DOWN)"
     done
-    printf 'mysqld: %s\n' "$(pgrep -q mysqld && echo up || echo DOWN)"
+    printf 'mysqld: %s\n' "$(pgrep -qj none -x mysqld && echo up || echo DOWN)"
     # The MySQL ports: 33060 (X protocol) and the address of 3306 may be closed by the panel itself at its first
     # start (MysqlListen, which verifies it and puts it back if it does not work). They count as one line, so that
     # closing them does not look like a fault; that MySQL runs is said by the mysqld line.
@@ -1192,7 +1264,7 @@ state() {
         && printf 'fail2ban: %s\n' \
             "$(timeout -f 20 fail2ban-client ping >/dev/null 2>&1 && echo answers || echo NOT ANSWERING)"
     printf 'panel /health on its port: %s\n' \
-        "$(curl -sk -m 15 -o /dev/null -w '%{http_code}' "https://127.0.0.1:${pp:-0}/health" 2>/dev/null)"
+        "$(http_code https 127.0.0.1 "${pp:-0}" /health)"
     jails_state
     sites_state "${1:-}"
     return 0
@@ -1278,7 +1350,7 @@ jails_changes() {
 }
 
 # Before the full way back changes anything: the jails of now must be the jails of the update. Their configuration
-# (/etc/jail.conf.d, jail_list) is in the boot environment, their datasets are not: after going back, a jail made
+# (/etc/jail.conf.d, their service) is in the boot environment, their datasets are not: after going back, a jail made
 # since would have a dataset and no configuration, one removed since a configuration and no dataset, one updated
 # since a FreeBSD newer than the system's of before, which blocks its updates (a jail's may not be newer than the
 # host's, PhpJails). So any change stops here, and is named. Unchanged jails cannot be newer than the system of
@@ -1770,10 +1842,10 @@ case $FREE_KB in ''|*[!0-9]*) fail "cannot read the free room of the pool $POOL 
 [ "$(dataset_of "$PANEL_DIR")" != "$ROOT_DS" ] || fail "the panel's folder $PANEL_DIR, with the sites, is inside the"\
 " boot environment ($ROOT_DS): going back would lose what the sites wrote after the update"
 # Not now: what this program can see by itself (the panel's page says the rest before starting it).
-pgrep -x pkg >/dev/null 2>&1 && fail "a pkg is running: wait for it to finish"
-pgrep -x pkg-static >/dev/null 2>&1 && fail "a pkg-static is running: wait for it to finish"
+# Root's only, the jails' too: a user's program can have any name.
+pkg_over || fail "a pkg is still running: wait for it to finish"
 # Not its "updatesready", which only reads: a page of the panel left on the updates asks it.
-pgrep -lf -- '/usr/sbin/freebsd-update( |$)' 2>/dev/null | grep -qv ' updatesready' \
+pgrep -U 0 -lf -- '/usr/sbin/freebsd-update( |$)' 2>/dev/null | grep -qv ' updatesready' \
     && fail "freebsd-update is running (FreeBSD's patches, or a PHP jail's update): wait for it to finish"
 # A version jump at work, or waiting for its restart or its packages: a boot environment made now would hold a system half way
 # between two versions. (The state file of before 24/11/2026, under its old name, is not read: any round since
@@ -1819,6 +1891,8 @@ mkdir -m 700 "$WORK" || fail "cannot create $WORK"
     say "panel log: $LOG"
     say "names of before: $([ "$OLD_NAMES" = yes ] && echo "$OLD_SVC" || echo none)"
 ) > "$WORK/summary.txt" || fail "cannot write $WORK/summary.txt"
+: > "$WORK/said-before.txt"
+( for before in "$LOG" "$WEB_LOG" "$WORK_LOG"; do [ ! -f "$before" ] || said_before "$before"; done ) > "$WORK/said-before.txt"
 say "Panel update from $FROM to $TARGET: everything I see goes into $WORK"
 # Still before anything changes: the sites of the panel of before and its shared certificate (sites_before).
 if [ "$OLD_NAMES" = yes ]; then
@@ -1834,15 +1908,15 @@ fi
 # running yet is not down. rc is the /etc/rc that init started, the leader of its session (an "s" in the state): what a
 # script of its leaves in the background keeps the same command and leads nothing. ps's lines on the standard input.
 rc_at_work() {
-    grep -Eq '^ *1 +[A-Za-z][^ ]*s[^ ]* .* /etc/rc autoboot$'
+    grep -Eq '^ *0 +root +1 +[A-Za-z][^ ]*s[^ ]* .* /etc/rc autoboot$'
 }
 
 wait_for_services() {
-    ps -axww -o ppid= -o stat= -o command= | rc_at_work || return 0
+    ps -axww -o jid= -o user= -o ppid= -o stat= -o command= | rc_at_work || return 0
     say "The server is still starting its services: I wait for them, fifteen minutes at most"
     status running snapshot "the server is still starting its services"
     i=0
-    while [ $i -lt 450 ] && ps -axww -o ppid= -o stat= -o command= | rc_at_work; do sleep 2; i=$((i + 1)); done
+    while [ $i -lt 450 ] && ps -axww -o jid= -o user= -o ppid= -o stat= -o command= | rc_at_work; do sleep 2; i=$((i + 1)); done
 }
 
 STEP=snapshot
@@ -1887,7 +1961,8 @@ for d in $PANEL_DATA; do { [ -e "$PANEL_DIR/$d" ] || [ -L "$PANEL_DIR/$d" ]; } &
 # shellcheck disable=SC2086
 timeout -f 3600 tar -cpf "$WORK/panel-data.tar" -C "$PANEL_DIR" $present 2>> "$WORK/service.txt" \
     || fail "the copy of the panel's data failed"
-cp -p "$JAR" "$WORK/previous.jar" || fail "the copy of $JAR failed"
+# On the disk before the new one takes its place: a copy just made is empty after a power cut.
+cp -p "$JAR" "$WORK/previous.jar" && fsync "$WORK/previous.jar" || fail "the copy of $JAR failed"
 [ "$(sha256 -q "$WORK/previous.jar")" = "$OLD_SHA" ] || fail "the copy of $JAR is not the running jar"
 # The panel of before: its rc script and its rc.conf variables, which its first start renames, for a way back.
 if [ "$OLD_NAMES" = yes ]; then
@@ -1899,6 +1974,7 @@ if [ "$OLD_NAMES" = yes ]; then
     grep -q '^enable ' "$WORK/old-rc-vars.txt" || fail "${OLD_SVC}_enable cannot be read back: nothing changed"
 fi
 ls -1 "$PANEL_DIR/configurations_files/vhosts" 2>/dev/null | grep '\.conf$' > "$WORK/vhosts-before.txt"
+[ -f "$SITE_BANS" ] || : > "$WORK/no-site-bans"
 if [ "$OLD_NAMES" = yes ]; then
     sites_handoff "$OLD_DATA" || fail "cannot write $OLD_DATA/$SITES_HANDOFF, for the accounts' sites at the first start"
 fi
@@ -1929,7 +2005,7 @@ if [ -s "$WORK/first-start-migrations.txt" ]; then
 else
     say "  none"
 fi
-( start_lines bad_lines first-start ) > "$WORK/first-start-bad.txt"
+( start_lines bad_lines first-start | not_said "$WORK/said-before.txt" ) > "$WORK/first-start-bad.txt"
 if [ -s "$WORK/first-start-bad.txt" ]; then
     cat "$WORK/first-start-bad.txt"
     fail "the first start wrote warnings: $(head -2 "$WORK/first-start-bad.txt" | cut -c1-200 | tr '\n' ' ')"
@@ -1954,8 +2030,8 @@ status running second_start "a second start, which must find nothing to do"
 old_jar_name_away || fail "cannot remove the jar's name of before ($JAR)"
 boot second-start restart; r=$?
 [ $r -eq 0 ] || [ $r -eq 3 ] || fail "$(boot_failure $r second-start)"
-( start_lines migration_lines second-start ) > "$WORK/second-start-migrations.txt"
-( start_lines bad_lines second-start ) > "$WORK/second-start-bad.txt"
+( start_lines migration_lines second-start | not_said "$WORK/said-before.txt" ) > "$WORK/second-start-migrations.txt"
+( start_lines bad_lines second-start | not_said "$WORK/said-before.txt" ) > "$WORK/second-start-bad.txt"
 if [ -s "$WORK/second-start-migrations.txt" ] || [ -s "$WORK/second-start-bad.txt" ]; then
     cat "$WORK/second-start-migrations.txt" "$WORK/second-start-bad.txt"
     fail "the second start had to be silent: $(cat "$WORK/second-start-migrations.txt" "$WORK/second-start-bad.txt" \

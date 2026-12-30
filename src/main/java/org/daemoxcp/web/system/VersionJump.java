@@ -351,10 +351,11 @@ public final class VersionJump {
         if (!o.has(to)) o.put(to, value);
     }
 
-    private static void writeJumpState(JSONObject st) {
+    static void writeJumpState(JSONObject st) {
         try {
             // Root's only, as the copies of /etc it holds (security review 01/12/2026, F10).
-            run("umask 077 && mkdir -p -m 700 " + SystemUpgrade.BACKUP_FOLDER, 20);
+            java.nio.file.Files.createDirectories(jumpState.getParent(), java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                    java.nio.file.attribute.PosixFilePermissions.fromString("rwx------")));
             st.put("when", run("date '+%Y-%m-%d %H:%M:%S'", 15).output().trim());
             // Whole or not at all (StateFiles): until 18/12/2026 written in place, so a stop half way left a file the
             // next round read as "no jump", and wrote over.

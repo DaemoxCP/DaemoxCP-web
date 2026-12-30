@@ -146,7 +146,7 @@ public final class PackageWayBack {
     }
 
     /**
-     * Removes a boot environment, whoever made it, and the snapshot it was born from if no other clone uses it: without
+     * Removes a boot environment, whoever made it, and the snapshot bectl made for it if no other clone uses it: without
      * that, what was deleted from the system since keeps its space. The caller has checked that it is not in use and does
      * not boot at the next restart. null if removed, otherwise the reason. It does not use "bectl destroy -o": after a
      * promotion the origin snapshot may belong to another boot environment.
@@ -186,8 +186,8 @@ public final class PackageWayBack {
         return root.contains("/") ? root.substring(0, root.lastIndexOf('/')) : "";
     }
 
-    /** A snapshot's name as zfs writes it. */
-    private static final String SNAPSHOT = "[A-Za-z0-9_./:-]+@[A-Za-z0-9_.:-]+";
+    /** The name bectl gives the snapshot it makes for a new boot environment. Any other is one that somebody made, and stays. */
+    private static final String SNAPSHOT = "[A-Za-z0-9_./:-]+@[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{2}:[0-9]{2}:[0-9]{2}-[0-9]+";
 
     /** Bytes as whole MB, for a text that says MB. */
     static String mb(long bytes) {

@@ -1,5 +1,6 @@
 package org.daemoxcp.web.system;
 
+import org.daemoxcp.web.util.FileText;
 import org.daemoxcp.web.util.Shell;
 
 import java.io.IOException;
@@ -34,35 +35,66 @@ final class FtpGuard {
                 + "datepattern = ^%%Y-%%m-%%dT%%H:%%M:%%SZ\n";
     }
 
-    static String jailText() {
+    /** The panel's never-banned addresses are never banned here either ({@code never}: LoginGuard's). Pure. */
+    static String jailText(java.util.List<String> never) {
         return "# " + Product.WRITTEN + ": it goes away with the FTP server.\n[" + JAIL + "]\nenabled = true\nfilter = " + JAIL + "\n"
                 + "logpath = " + FtpJail.logs.resolve("sign-in.log") + "\nlogtimezone = UTC\nbackend = polling\n"
                 + "maxretry = 10\nfindtime = 900\nbantime = 3600\n"
+                + (never.isEmpty() ? "" : "ignoreip = " + String.join(" ", never) + "\n")
                 + "action = pf[name=" + JAIL + ", port=\"" + FtpJail.PORT + " " + FtpJail.DATA_FROM + ":" + FtpJail.DATA_TO + "\"]\n";
     }
 
     static void ensure(PhpJails.Log log) {
         try {
             if (!Files.isDirectory(etc.resolve("filter.d")) || !Files.isDirectory(etc.resolve("jail.d"))) return;
-            boolean changed = put(filter(), filterText()) | put(jail(), jailText());
+            java.util.List<String> never = neverBanned.get();
+            // fail2ban did not say its list: the one this jail has stays, never an empty one in its place.
+            if (never == null) never = written();
+            java.util.List<String> all = never;
+            boolean changed = Redrawn.tend(filterFile()) | Redrawn.tend(jailFile(all));
             if (changed) reload(log);
         } catch (IOException e) {
-            LOGGER.warning("[FtpGuard] fail2ban's files not written: " + e.getMessage());
+            LOGGER.log(org.daemoxcp.web.util.LinkTarget.level(e), "[FtpGuard] fail2ban's files not written: " + e.getMessage());
         }
+    }
+
+    static java.util.function.Supplier<java.util.List<String>> neverBanned = LoginGuard::never;
+
+    /** The never-banned addresses this jail's file has now. */
+    private static java.util.List<String> written() throws IOException {
+        java.util.List<String> v = Files.isRegularFile(jail()) ? JailSection.value(FileText.read(jail()), JAIL, "ignoreip") : null;
+        return v == null ? java.util.List.of() : java.util.Arrays.stream(String.join(" ", v).split("\\s+")).filter(a -> !a.isEmpty()).toList();
+    }
+
+    /** The Fail2ban page changed the never-banned addresses: this jail too, when the FTP server is on. */
+    static void neverChanged() {
+        if (Files.isRegularFile(jail())) ensure(line -> LOGGER.info("[FtpGuard] " + line));
     }
 
     static void remove(PhpJails.Log log) {
         try {
+            HandEdits.putAside(Redrawn.place(filterFile()));
+            HandEdits.putAside(Redrawn.place(jailFile(written())));
             if (Files.deleteIfExists(jail()) | Files.deleteIfExists(filter())) reload(log);
+            Redrawn.forget("ftp-ban-filter");
+            Redrawn.forget("ftp-ban-jail");
         } catch (IOException e) {
             LOGGER.warning("[FtpGuard] fail2ban's files not removed: " + e.getMessage());
         }
     }
 
-    private static boolean put(Path f, String text) throws IOException {
-        if (Files.isRegularFile(f) && Files.readString(f).equals(text)) return false;
-        AtomicReplace.text(f, text, "rw-r--r--");
-        return true;
+    private static Redrawn.File filterFile() { return new Redrawn.File("ftp-ban-filter", filter(), FtpGuard::filterText, Redrawn.plain(filter())); }
+
+    /** Up to 1.0.6 it said nothing of the never-banned addresses. */
+    private static Redrawn.File jailFile(java.util.List<String> never) {
+        return new Redrawn.File("ftp-ban-jail", jail(), () -> jailText(never), Redrawn.plain(jail())).older(() -> jailText(java.util.List.of()));
+    }
+
+    /** For the page, with the FTP server on. */
+    static java.util.List<HandEdits.Place> places() throws IOException {
+        if (!Files.isDirectory(etc.resolve("filter.d")) || !Files.isDirectory(etc.resolve("jail.d"))) return java.util.List.of();
+        java.util.List<String> never = neverBanned.get();
+        return java.util.List.of(Redrawn.place(filterFile()), Redrawn.place(jailFile(never == null ? written() : never)));
     }
 
     private static void reload(PhpJails.Log log) {

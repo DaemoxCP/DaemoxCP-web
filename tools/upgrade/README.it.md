@@ -2,7 +2,7 @@
 
 [English](README.md) · **Italiano**
 
-Scritta: 26 novembre 2026 · Ultima modifica: 27 dicembre 2026
+Scritta: 26 novembre 2026 · Ultima modifica: 29 dicembre 2026
 
 Come sostituire il pannello che gira su un server con una release più nuova, e come tornare indietro. Fa tutto un
 solo programma, `daemoxcp-web-update.sh` (nel repository: `src/main/resources/upgrade/`; nella pagina della release,
@@ -109,6 +109,9 @@ Ci vuole qualche minuto. Cosa fa, in ordine:
 | 5 | confronta lo stato con la fotografia | una riga è cambiata (un sito viene richiesto tre volte prima che la sua risposta conti come cambiata), o un pacchetto che era bloccato non lo è più (i pacchetti bloccati in più vengono solo elencati) |
 | 6 | riavvia il pannello, e aspetta il suo lavoro in thread come al passo 4 | un registro del secondo avvio ha una migrazione o un avviso: un secondo avvio non deve trovare niente da fare |
 | 7 | confronta di nuovo lo stato con la fotografia, poi toglie le sue copie più vecchie delle tre più recenti | come al passo 5 |
+
+Un avviso che anche il pannello di prima ha scritto al suo ultimo avvio, con le stesse parole, è uno stato del tuo server e non
+ferma niente: non l'ha creato il programma, e tornare indietro non lo toglierebbe.
 
 I dati propri del pannello sono quelli che il pannello tiene nella sua cartella: `database`, `config` (i suoi
 segreti), `configurations_files` (i virtual host e i certificati di MySQL), `admin_pages`, `install_scripts`, e della

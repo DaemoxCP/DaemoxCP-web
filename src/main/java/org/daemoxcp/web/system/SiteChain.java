@@ -150,24 +150,30 @@ public final class SiteChain {
      * The site's chain and stapling files made as its certificate says, and what the drawing needs. Never an error of its
      * own: anything that cannot be read or written is in the log, and the site is drawn without what it would have given.
      */
-    public static State sync(Path sitesRoot, String domain, boolean ipv6) {
+    public static State sync(Path sitesRoot, String domain, boolean ipv6) { return sync(sitesRoot, domain, ipv6, ""); }
+
+    /** The same facts, no file made or taken away: for a page that only shows what the panel would write. */
+    static State look(Path sitesRoot, String domain, boolean ipv6) { return sync(sitesRoot, domain, ipv6, null); }
+
+    /** {@code used}: the site's nginx file, whose names are not taken away from under it; null to change nothing. */
+    static State sync(Path sitesRoot, String domain, boolean ipv6, String used) {
         Path ssl = sitesRoot.resolve(domain).resolve("ssl");
         try {
             List<String> leaf = blocks(read(sitesRoot, ssl.resolve(domain + ".crt")));
             List<String> pasted = blocks(read(sitesRoot, ssl.resolve(domain + ".ca-bundle.crt")));
             if (leaf.isEmpty()) {
-                remove(sitesRoot, ssl, domain, true, true);
+                remove(sitesRoot, ssl, domain, true, true, used);
                 return State.NONE;
             }
             List<String> full = joined(leaf, pasted);
             boolean sent = full.size() > leaf.size();
-            if (sent) put(sitesRoot, ssl.resolve(fullChainName(domain)), String.join("", full));
+            if (sent && used != null) put(sitesRoot, ssl.resolve(fullChainName(domain)), String.join("", full));
             List<String> stapling = stapling(leaf.get(0), full.size() > 1, ipv6);
-            if (stapling != null) {
+            if (stapling != null && used != null) {
                 List<String> trust = joined(full.subList(1, full.size()), roots());
                 put(sitesRoot, ssl.resolve(ocspName(domain)), String.join("", trust));
             }
-            remove(sitesRoot, ssl, domain, !sent, stapling == null);
+            remove(sitesRoot, ssl, domain, !sent, stapling == null, used);
             return new State(sent, stapling);
         } catch (IOException e) {
             LOGGER.warning("[SiteChain] " + domain + "'s ssl/ not read safely, drawn without its chain: " + e.getMessage());
@@ -206,9 +212,10 @@ public final class SiteChain {
         if (!text.equals(now)) JailFiles.replace(root, file, text, SiteKeys.CERTIFICATE_MODE);
     }
 
-    private static void remove(Path root, Path ssl, String domain, boolean fullChain, boolean ocsp) throws IOException {
-        if (fullChain) JailFiles.delete(root, ssl.resolve(fullChainName(domain)));
-        if (ocsp) JailFiles.delete(root, ssl.resolve(ocspName(domain)));
+    private static void remove(Path root, Path ssl, String domain, boolean fullChain, boolean ocsp, String used) throws IOException {
+        if (used == null) return;
+        if (fullChain && !used.contains("/" + fullChainName(domain) + ";")) JailFiles.delete(root, ssl.resolve(fullChainName(domain)));
+        if (ocsp && !used.contains("/" + ocspName(domain) + ";")) JailFiles.delete(root, ssl.resolve(ocspName(domain)));
     }
 
     /** The system's roots, from the first bundle there (root's system files: a link there is the system's own). */

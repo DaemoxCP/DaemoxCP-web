@@ -54,7 +54,7 @@ public final class RootGate {
             Map.entry("/api/website_backups/delete", POST), Map.entry("/api/website_backups/download", GET),
             // Databases
             Map.entry("/get_mysql_user_db_list", GET), Map.entry("/insert_mysql_user_db", POST), Map.entry("/delete_mysql_user", GET_POST),
-            Map.entry("/change_mysql_user", POST), Map.entry("/update_mysql_description", POST), Map.entry("/primary_keys_api", POST),
+            Map.entry("/change_mysql_user", POST), Map.entry("/mysql_user_password", POST), Map.entry("/update_mysql_description", POST), Map.entry("/primary_keys_api", POST),
             Map.entry("/mysql_user_remote", POST), Map.entry("/mysql_user_site", GET_POST),
             Map.entry("/api/sql/files", GET), Map.entry("/api/sql/databases", GET), Map.entry("/api/sql/import/prerequisites", GET),
             Map.entry("/api/sql/import/start", POST), Map.entry("/api/sql/import/status", GET), Map.entry("/api/sql/import/cancel", POST),

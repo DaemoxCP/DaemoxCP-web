@@ -11,6 +11,7 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.daemoxcp.web.i18n.I18n;
+import org.daemoxcp.web.util.FileText;
 import org.daemoxcp.web.util.Shell;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -481,7 +482,7 @@ final class KafkaServices {
     /** A file's lines, none when it cannot be read. */
     static List<String> linesOf(Path p) {
         try {
-            return Files.readAllLines(p);
+            return FileText.lines(p);
         } catch (java.io.IOException | RuntimeException e) {
             return List.of();
         }
@@ -494,9 +495,9 @@ final class KafkaServices {
     static String metaValue(String key) {
         Path meta = file("/var/db/kafka/meta.properties");
         if (!Files.isRegularFile(meta, LinkOption.NOFOLLOW_LINKS)) return null;
-        try (var in = Files.newInputStream(meta, LinkOption.NOFOLLOW_LINKS)) {
+        try {
             java.util.Properties p = new java.util.Properties();
-            p.load(new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8));
+            p.load(new java.io.StringReader(new String(org.daemoxcp.web.util.OthersFile.read(meta, 1024 * 1024), java.nio.charset.StandardCharsets.UTF_8)));
             String v = p.getProperty(key);
             return v == null ? null : v.strip();
         } catch (java.io.IOException | RuntimeException e) {

@@ -1,5 +1,6 @@
 package org.daemoxcp.web.scripts;
 
+import org.daemoxcp.web.util.LinkKept;
 import java.io.File;
 import java.io.IOException;
 import java.net.URISyntaxException;
@@ -11,8 +12,11 @@ public class MysqlScript {
     private String data;
     public boolean written = false;
 
+    /** The MySQL it installs, as people name it. */
+    public static final String VERSION = "8.4";
+
     /**
-     * The variable of the environment that brings the root password (Main.executeScriptWithSecrets). Until 29/11/2026
+     * The variable of the environment that brings the root password (ServerSetup.script). Until 29/11/2026
      * it was the script's first argument: an argument is shown by ps to every user while the script runs (FreeBSD's
      * default lets every user see every process; the panel turns that off since group C), the environment of another
      * user's process is not (procstat -e refused, measured on the VM).
@@ -23,6 +27,8 @@ public class MysqlScript {
 
         this.data = "#!/bin/sh\n" +
                 "# MySQL Installation Script for FreeBSD 15\n" +
+                "# sysrc: its new file beside rc.conf, not in /tmp: with the power gone right after, rc.conf would be empty.\n" +
+                LinkKept.SYSRC +
                 "\n" +
                 "# The root password arrives in the environment, never as an argument (ps shows arguments), and leaves\n" +
                 "# it at once: no program started below inherits it.\n" +
@@ -49,21 +55,37 @@ public class MysqlScript {
                 "    echo \"MySQL already installed: keeping ${MYSQL_VER}\"\n" +
                 "fi\n" +
                 "echo \"Installing ${MYSQL_PKGS}...\"\n" +
-                "pkg install -y ${MYSQL_PKGS} sqlite3 pv\n" +
+                "# Only what is missing: what is here stays at its version, protected (pkg lock) if it is.\n" +
+                "MISSING=\"\"\n" +
+                "for P in ${MYSQL_PKGS} sqlite3 pv; do pkg info -e \"$P\" || MISSING=\"${MISSING} $P\"; done\n" +
+                "[ -z \"${MISSING}\" ] || pkg install -F -y ${MISSING} || exit 1\n" +
+                "\n" +
+                "# Before the package puts its files there: until 30/12/2026 they went into somebody's own linked folder.\n" +
+                org.daemoxcp.web.util.LinkTarget.shell("/usr/local/etc/mysql", "/usr/local/etc/mysql/my.cnf") +
+                "[ -z \"${MISSING}\" ] || pkg install -y ${MISSING}\n" +
                 "\n" +
                 "echo \"Installation complete.\"\n" +
                 "echo \"Setting up ${MYSQL_PKGS%% *}...\"\n" +
                 "\n" +
                 "# Create MySQL config directory if needed\n" +
-                "mkdir -p /usr/local/etc/mysql\n" +
+                "[ -d /usr/local/etc/mysql ] || mkdir -p /usr/local/etc/mysql\n" +
                 "\n" +
-                "# Check if my.cnf exists, if not create it\n" +
-                "if [ ! -f /usr/local/etc/mysql/my.cnf ]; then\n" +
-                "    touch /usr/local/etc/mysql/my.cnf\n" +
+                "# A my.cnf changed by hand: a copy of it stays beside the new one.\n" +
+                "MYCNF=/usr/local/etc/mysql/my.cnf\n" +
+                "MYCNF_KEPT=\"\"\n" +
+                "if [ -s \"$MYCNF\" ] && ! cmp -s \"$MYCNF\" \"$MYCNF.sample\"; then\n" +
+                "    MYCNF_KEPT=\"$MYCNF.before-install-$(date -u +%Y%m%dT%H%M%SZ)\"\n" +
+                "    cp -p \"$MYCNF\" \"$MYCNF_KEPT\" && fsync \"$MYCNF_KEPT\" || exit 1\n" +
+                "    echo \"Copy of the my.cnf of before: $MYCNF_KEPT\"\n" +
                 "fi\n" +
                 "\n" +
-                "# Create the optimized configuration\n" +
-                "cat > /usr/local/etc/mysql/my.cnf <<'MYCNF'\n" +
+                "# InnoDB's memory: a quarter of the server's, between 128 MB (MySQL's own) and 1 GB, in steps of 128 MB. Until\n" +
+                "# 28/12/2026 it was 1 GB whatever the server had. The MySQL page changes it.\n" +
+                "BUFFER_POOL=$(( $(sysctl -n hw.physmem) / 1048576 / 4 / 128 * 128 ))\n" +
+                "[ \"$BUFFER_POOL\" -ge 128 ] || BUFFER_POOL=128\n" +
+                "[ \"$BUFFER_POOL\" -le 1024 ] || BUFFER_POOL=1024\n" +
+                "\n" +
+                "sed \"s/@BUFFER_POOL@/${BUFFER_POOL}M/\" > \"$MYCNF\" <<'MYCNF'\n" +
                 "[mysqld]\n" +
                 // Only this machine, and no X protocol: until 24/11/2026 this was 0.0.0.0, with 33060 open too
                 // (MysqlListen moves the machines installed before).
@@ -86,13 +108,14 @@ public class MysqlScript {
                 "thread_cache_size = 128\n" +
                 "\n" +
                 "# InnoDB optimizations\n" +
-                "innodb_buffer_pool_size = 1G\n" +
-                "innodb_flush_log_at_trx_commit = 2\n" +
+                "innodb_buffer_pool_size = @BUFFER_POOL@\n" +
+                "# Each committed transaction is on the disk before MySQL answers (MySQL's own default): with 2, faster, the\n" +
+                "# last second could be lost with the power.\n" +
+                "innodb_flush_log_at_trx_commit = 1\n" +
                 "innodb_flush_method = O_DIRECT\n" +
                 "innodb_redo_log_capacity = 512M\n" +
                 "\n" +
-                "# Security (sql_mode valid on 8.0 and 8.4)\n" +
-                "sql_mode = STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION\n" +
+                "# sql_mode is not set: MySQL's own, which is strict, is the one in use.\n" +
                 org.daemoxcp.web.system.MysqlListen.SECURE_FILE_PRIV_COMMENT + "\n" +
                 "secure-file-priv = NULL\n" +
                 "\n" +
@@ -101,7 +124,8 @@ public class MysqlScript {
                 "# exists since 8.0.27, so it works on both versions.\n" +
                 "authentication_policy = caching_sha2_password\n" +
                 "\n" +
-                "# Binary Logging for CDC (Debezium/Kafka Connect)\n" +
+                "# The binary log is on in MySQL's own settings too. It is what the changes are read from (Debezium, a\n" +
+                "# replica, a restore up to a moment): kept 7 days, where MySQL would keep 30.\n" +
                 "server-id = 1\n" +
                 "log_bin = mysql-bin\n" +
                 "binlog_format = ROW\n" +
@@ -109,6 +133,8 @@ public class MysqlScript {
                 "# expire_logs_days was REMOVED in MySQL 8.2: it stops the server from starting. Its replacement\n" +
                 "# binlog_expire_logs_seconds exists since 8.0.1. 604800 = 7 days.\n" +
                 "binlog_expire_logs_seconds = 604800\n" +
+                "# With the binary log, MySQL lets only an administrator create functions and triggers: with 1 the owner of\n" +
+                "# a database can too, in their own database (many applications make some when they are installed).\n" +
                 "log_bin_trust_function_creators = 1\n" +
                 "\n" +
                 "# Logging\n" +
@@ -123,8 +149,9 @@ public class MysqlScript {
                 "[client]\n" +
                 "default-character-set = utf8mb4\n" +
                 "MYCNF\n" +
+                "if [ -n \"$MYCNF_KEPT\" ] && cmp -s \"$MYCNF\" \"$MYCNF_KEPT\"; then rm -f \"$MYCNF_KEPT\"; fi\n" +
                 "\n" +
-                "echo \"Created optimized my.cnf\"\n" +
+                "echo \"my.cnf written, InnoDB's memory ${BUFFER_POOL} MB\"\n" +
                 "\n" +
                 "# Create log directory\n" +
                 "mkdir -p /var/log/mysql\n" +
@@ -151,14 +178,14 @@ public class MysqlScript {
                 "openssl req -new -x509 -nodes -days 7300 \\\n" +
                 "    -key $SSL_DIR/ca-key.pem \\\n" +
                 "    -out $SSL_DIR/ca-cert.pem \\\n" +
-                "    -subj \"/C=IT/ST=Lazio/L=Roma/O=MySQL/OU=IT/CN=DaemoxCP-Web-CA\"\n" +
+                "    -subj \"/CN=DaemoxCP-Web-CA\"\n" +
                 "if [ $? -ne 0 ]; then echo \"ERROR: Failed to generate CA cert\"; exit 1; fi\n" +
                 "\n" +
                 "# Generate server key and CSR\n" +
                 "openssl req -newkey rsa:2048 -nodes \\\n" +
                 "    -keyout $SSL_DIR/server-key.pem \\\n" +
                 "    -out $SSL_DIR/server-req.pem \\\n" +
-                "    -subj \"/C=IT/ST=Lazio/L=Roma/O=MySQL/OU=IT/CN=DaemoxCP-Web-Server\"\n" +
+                "    -subj \"/CN=DaemoxCP-Web-Server\"\n" +
                 "if [ $? -ne 0 ]; then echo \"ERROR: Failed to generate server key\"; exit 1; fi\n" +
                 "\n" +
                 "# Generate server certificate signed by CA, with the names clients check it by: a site connects to\n" +
@@ -198,32 +225,11 @@ public class MysqlScript {
                 "echo \"SSL files created:\"\n" +
                 "ls -la $SSL_DIR/\n" +
                 "\n" +
-                "# Initialize MySQL data directory if needed\n" +
-                "if [ ! -d /var/db/mysql/mysql ]; then\n" +
-                "    echo \"Initializing MySQL data directory...\"\n" +
-                "    # root's password is given to the initialization itself (--init-file), so MySQL never accepts a connection\n" +
-                "    # with a root without password (security review 01/12/2026, F59: it was set five seconds after the first\n" +
-                "    # start, and anyone could log in as root meanwhile). The file in a folder of a random name, readable by\n" +
-                "    # mysql only, removed at once.\n" +
-                "    MYSQL_INIT_DIR=$(mktemp -d /var/tmp/mysql-init.XXXXXX) || exit 1\n" +
-                "    # It holds root's password: gone however the script ends, stopped too.\n" +
-                "    trap 'rm -rf \"$MYSQL_INIT_DIR\"' EXIT\n" +
-                "    trap 'exit 1' HUP INT TERM\n" +
-                "    MYSQL_OLD_UMASK=$(umask)\n" +
-                "    umask 077\n" +
-                "    cat > \"$MYSQL_INIT_DIR/init.sql\" <<EOF\n" +
-                "ALTER USER 'root'@'localhost' IDENTIFIED WITH caching_sha2_password BY '$MYSQL_ROOT_PASSWORD';\n" +
-                "EOF\n" +
-                "    umask \"$MYSQL_OLD_UMASK\"\n" +
-                "    chown mysql:mysql \"$MYSQL_INIT_DIR\" \"$MYSQL_INIT_DIR/init.sql\"\n" +
-                "    /usr/local/libexec/mysqld --initialize-insecure --init-file=\"$MYSQL_INIT_DIR/init.sql\" --user=mysql --basedir=/usr/local --datadir=/var/db/mysql\n" +
-                "    MYSQL_INIT_EXIT=$?\n" +
-                "    rm -rf \"$MYSQL_INIT_DIR\"\n" +
-                "    if [ \"$MYSQL_INIT_EXIT\" -ne 0 ]; then\n" +
-                "        echo \"ERROR: MySQL's data folder was not made (mysqld exited $MYSQL_INIT_EXIT): nothing else is done\"\n" +
-                "        exit 1\n" +
-                "    fi\n" +
-                "fi\n" +
+                "# MySQL's data folder, with root's password in it from the first moment (security review 01/12/2026, F59: it was\n" +
+                "# set five seconds after the first start, and anyone could log in as root meanwhile).\n" +
+                MysqlDataFolder.SHELL +
+                "MYSQL_DATA=/var/db/mysql\n" +
+                "make_mysql_data || exit 1\n" +
                 "# The data folder mysql's and its group's, as mysql_tmpdir and mysql_secure: nobody else lists the databases\n" +
                 "# (ServiceDataFolders, at every start).\n" +
                 "chmod 750 /var/db/mysql\n" +
@@ -236,7 +242,7 @@ public class MysqlScript {
                 "service mysql-server start\n" +
                 "\n" +
                 "# Wait for MySQL to be ready\n" +
-                "sleep 5\n" +
+                "mysql_answers || true\n" +
                 "\n" +
                 "# Check MySQL service status\n" +
                 "service mysql-server status\n" +
@@ -251,6 +257,7 @@ public class MysqlScript {
                 "MYSQL_LISTENERS=$(sockstat -luw | while read -r who cmd pid fd proto addr rest; do\n" +
                 "    [ \"$addr\" = \"$MYSQL_SOCK\" ] && echo \"$who\"; done | sort -u)\n" +
                 "if [ \"$MYSQL_LISTENERS\" != \"mysql\" ]; then\n" +
+                "    [ -n \"$MYSQL_LISTENERS\" ] || mysql_words\n" +
                 "    echo \"ERROR: $MYSQL_SOCK is not MySQL's (listening: ${MYSQL_LISTENERS:-nobody}): root's password is not sent\"\n" +
                 "    exit 1\n" +
                 "fi\n" +
@@ -310,11 +317,8 @@ public class MysqlScript {
             // Create the directory if it doesn't exist
             Files.createDirectories(directoryPath);
 
-            // Write the content to the file (overwriting if it exists)
-            Files.writeString(filePath, this.data, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
-
-            // Set execute permissions for the owner
-            filePath.toFile().setExecutable(true, true);
+            // Another file under the name, never this one emptied: an installation at work is reading it (29/12/2026)
+            org.daemoxcp.web.system.AtomicReplace.text(filePath, this.data, "rwx------");
             this.written = true;
         } catch (IOException | URISyntaxException e) {
             LOGGER.log(java.util.logging.Level.WARNING, "An error occurred while writing the file: " + e.getMessage(), e);

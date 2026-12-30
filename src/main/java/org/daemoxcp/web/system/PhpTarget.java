@@ -1,9 +1,10 @@
 package org.daemoxcp.web.system;
 
+import org.daemoxcp.web.util.DiskCopy;
+import org.daemoxcp.web.util.FileText;
 import org.daemoxcp.web.util.Shell;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -241,7 +242,7 @@ public final class PhpTarget {
     /** The file's text. */
     public String read(String absolute) throws IOException {
         Path f = file(absolute);
-        return host() ? Files.readString(f, StandardCharsets.UTF_8) : JailFiles.read(root, f);
+        return host() ? FileText.read(f) : JailFiles.read(root, f);
     }
 
     /**
@@ -270,7 +271,7 @@ public final class PhpTarget {
         Path f = file(absolute);
         if (!host()) return JailFiles.createNew(root, f, text, permissions);
         if (Files.exists(f, LinkOption.NOFOLLOW_LINKS)) return false;
-        Files.writeString(f, text, StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.CREATE_NEW);
+        DiskCopy.write(f, org.daemoxcp.web.util.FileText.bytes(text), java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE);
         Files.setPosixFilePermissions(f, PosixFilePermissions.fromString(permissions));
         return true;
     }

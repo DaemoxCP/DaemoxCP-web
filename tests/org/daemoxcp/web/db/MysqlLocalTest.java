@@ -486,7 +486,7 @@ public class MysqlLocalTest {
         int check = script.indexOf("sockstat -luw"), refuse = script.indexOf("root's password is not sent\"\n    exit 1\nfi");
         int first = script.indexOf("mysql --protocol=SOCKET --socket=\"$MYSQL_SOCK\" -u root");
         // The password goes to MySQL twice: to the initialization of a new data folder (--init-file, before MySQL starts:
-        // MysqlInitTest), and over the socket when a data folder has a root without one: only after the check.
+        // MysqlDataFolderTest), and over the socket when a data folder has a root without one: only after the check.
         int started = script.indexOf("service mysql-server start");
         check("who listens is checked before root's new password goes over the socket", check > started && check < refuse && refuse < first
                 && first < script.indexOf("BY '$MYSQL_ROOT_PASSWORD'", refuse)
@@ -504,16 +504,17 @@ public class MysqlLocalTest {
         }
         String start = "MYSQL_SOCK=$(", end = "fi\n";
         int a = script.indexOf(start), b = script.indexOf(end, script.indexOf("MYSQL_LISTENERS=")) + end.length();
-        String snippet = script.substring(a, b) + "echo PASSED\n";
-        check("  the real socket passes: " + run(snippet), run(snippet).endsWith("PASSED"));
+        String snippet = script.substring(a, b) + "echo PASSED\n", words = org.daemoxcp.web.scripts.MysqlDataFolder.SHELL;
+        String real = run(words + snippet);
+        check("  the real socket passes: " + real, real.endsWith("PASSED"));
         Path dir = Files.createTempDirectory("mysql-script-");
         Path sock = dir.resolve("fake.sock");
         try (Fake fake = new Fake(sock, false)) {
-            String forced = "MYSQL_SOCK=" + sock + "\n" + snippet.substring(snippet.indexOf("\n") + 1);
+            String forced = words + "MYSQL_SOCK=" + sock + "\n" + snippet.substring(snippet.indexOf("\n") + 1);
             String out = run(forced);
             check("  a listener that is not MySQL's stops it: " + out, out.contains("is not MySQL's (listening: "
                     + System.getProperty("user.name") + ")") && !out.contains("PASSED"));
-            String gone = run("MYSQL_SOCK=" + dir.resolve("none.sock") + "\n" + snippet.substring(snippet.indexOf("\n") + 1));
+            String gone = run(words + "MYSQL_SOCK=" + dir.resolve("none.sock") + "\n" + snippet.substring(snippet.indexOf("\n") + 1));
             check("  nobody listening stops it too: " + gone, gone.contains("listening: nobody") && !gone.contains("PASSED"));
         }
         Files.deleteIfExists(dir);

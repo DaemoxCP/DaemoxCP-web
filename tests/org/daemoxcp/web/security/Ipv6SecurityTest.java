@@ -55,7 +55,7 @@ public class Ipv6SecurityTest {
         check("a pf.conf written before: recognised, the old metadata rule gone, the new one and DHCPv6 once",
                 next != null && count(next, PfPolicy.METADATA_RULE_IPV4) == 0 && count(next, PfPolicy.METADATA_RULE) == 1
                         && count(next, PfPolicy.DHCPV6_RULE) == 1);
-        check("  SSH's rule exactly as before", next != null && count(next, "pass in proto tcp to port { 22 } flags any no state") == 1);
+        check("  SSH's rule exactly as before", next != null && count(next, "pass in proto tcp to port { 22 } flags any keep state (max 1000, sloppy, tcp.opening 86400)") == 1);
 
         System.out.println("\n== 3. The panel's certificate ==");
         check("valid for ::1 too, besides 127.0.0.1 and localhost", PanelCertificate.san("panel.example.com").equals("DNS:panel.example.com,DNS:localhost,IP:127.0.0.1,IP:::1"));

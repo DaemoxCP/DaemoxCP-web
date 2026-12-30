@@ -2,15 +2,16 @@ package org.daemoxcp.web.system;
 
 import java.io.IOException;
 import java.net.InetAddress;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
+import org.daemoxcp.web.security.BanList;
+import org.daemoxcp.web.util.FileText;
+
 /**
- * The addresses fail2ban blocks, refused by the panel itself too (26/11/2026).
+ * The addresses fail2ban bans, and the ones banned by hand (AddressBans), refused by the panel itself too (26/11/2026).
  *
  * <p>fail2ban blocked them only in pf. When the panel's name goes through Cloudflare's proxy, the connection reaches
  * pf from one of Cloudflare's addresses, and the visitor's own address (the one in the sign-in log, from
@@ -19,7 +20,7 @@ import java.util.List;
  *
  * <p>Now the jail has a second action ({@link Fail2ban#actionText}) that keeps the banned addresses in {@link #FILE},
  * and every request of the panel whose real address is in it is refused. fail2ban still decides: its jail's numbers,
- * {@code fail2ban-client ... unbanip} lifts both blocks. An IPv6 address counts for its whole /64: whoever has one
+ * {@code fail2ban-client unban <address>} lifts both blocks. Since 28/12/2026 the bans by hand are in the list too. An IPv6 address counts for its whole /64: whoever has one
  * address has the /64, and takes a new one at every attempt.
  */
 public final class BannedAddresses {
@@ -31,51 +32,59 @@ public final class BannedAddresses {
     static Path file = Path.of(FILE);
 
     private static final Object LOCK = new Object();
-    private static volatile List<InetAddress> banned = List.of();
-    /** The file's time and size when it was last read: a change within the same instant changes the size. */
-    private static volatile String seen = null;
+    private static volatile List<Entry> banned = List.of();
     private static volatile long checked = 0;
 
     private BannedAddresses() {}
 
-    /** The addresses in the file's text: one per line, literal addresses only. Pure. */
-    static List<InetAddress> parse(String text) {
-        List<InetAddress> out = new ArrayList<>();
+    /** One line of the list: the address as it is written there, what it covers, and whether an administrator banned it. */
+    public record Entry(String address, BanList.Network network, boolean byHand) {}
+
+    /** What follows an address banned by hand, in the text the root part gives the web part. */
+    private static final String BY_HAND = " # by hand";
+
+    /** The addresses in the list's text: one per line, literal addresses only. Pure. */
+    static List<Entry> parse(String text) {
+        List<Entry> out = new ArrayList<>();
         if (text == null) return out;
         for (String line : text.split("\n")) {
-            InetAddress a = TrustedProxy.address(line.trim());
-            if (a != null) out.add(a);
+            boolean byHand = line.endsWith(BY_HAND);
+            String address = (byHand ? line.substring(0, line.length() - BY_HAND.length()) : line).strip();
+            BanList.Network n = BanList.covered(address);
+            if (n != null) out.add(new Entry(address, n, byHand));
         }
         return out;
     }
 
-    /** True if the address is one of the list: IPv4 itself, IPv6 its /64. Pure. */
-    static boolean covers(List<InetAddress> list, InetAddress a) {
-        if (a == null) return false;
-        byte[] b = a.getAddress();
-        for (InetAddress x : list) {
-            byte[] y = x.getAddress();
-            if (y.length != b.length) continue;
-            if (b.length == 4 ? Arrays.equals(b, y) : Arrays.equals(b, 0, 8, y, 0, 8)) return true;
-        }
-        return false;
+    /** The line that covers the address, null without one: IPv4 itself, IPv6 its /64, a network the ones in it. Pure. */
+    static Entry covering(List<Entry> list, InetAddress a) {
+        if (a == null) return null;
+        for (Entry e : list) if (e.network().covers(a)) return e;
+        return null;
     }
 
-    /** True if fail2ban blocks this address (the request's real address, through Cloudflare too). */
-    public static boolean isBanned(String ip) {
+    /** What bans this address (the request's real address, through Cloudflare too), null when nothing does. */
+    public static Entry of(String ip) {
         InetAddress a = TrustedProxy.address(ip);
-        if (a == null) return false;
-        return covers(current(), a);
+        return a == null ? null : covering(current(), a);
+    }
+
+    public static boolean isBanned(String ip) {
+        return of(ip) != null;
     }
 
     /**
-     * The file's text as it is, for the web part (the root part's operation /op/banned); "" if there is none, null when
-     * it could not be read. Until 18/12/2026 that was "" too, and the web part emptied its list: every address banned
-     * let in, behind Cloudflare, until the file could be read again.
+     * The list's text, for this part of the panel and for the web part (the root part's operation /op/banned): fail2ban's
+     * file, then the bans by hand; "" if there is none, null when the file could not be read. Until 18/12/2026 that was ""
+     * too, and the web part emptied its list: every address banned let in, behind Cloudflare, until it could be read again.
      */
     public static String fileText() {
         try {
-            return Files.isRegularFile(file) ? Files.readString(file, StandardCharsets.UTF_8) : "";
+            StringBuilder out = new StringBuilder(Files.isRegularFile(file) ? FileText.read(file) : "");
+            List<BanList.Ban> hand = AddressBans.list();
+            if (!hand.isEmpty() && !out.isEmpty() && out.charAt(out.length() - 1) != '\n') out.append('\n');
+            for (BanList.Ban b : hand) out.append(b.address()).append(BY_HAND).append('\n');
+            return out.toString();
         } catch (IOException e) {
             return null;
         }
@@ -87,14 +96,19 @@ public final class BannedAddresses {
      */
     public static java.util.function.Supplier<String> remote = null;
 
-    /** The first list was asked (answered or not): from then on it is asked beside the requests, never waited for. */
+    /** The first list was asked (answered or not): from then on it is asked beside the requests, never waited for long. */
     private static volatile boolean remoteAsked = false;
     private static volatile boolean remoteRefreshing = false;
+    /** How long a request waits for the list it has just asked for (28/12/2026). */
+    static final java.time.Duration PATIENCE = java.time.Duration.ofMillis(300);
+    /** The last list asked for was late, or did not come: until one comes no request waits. */
+    private static volatile boolean late = false;
 
     /** The list from the root part; when it does not answer, the list as it was. */
     private static void loadRemote() {
         String text = remote.get();
         if (text != null) banned = List.copyOf(parse(text));
+        late = text == null;
     }
 
     /**
@@ -105,56 +119,60 @@ public final class BannedAddresses {
         current();
     }
 
-    /** The list, read again when the file changed; at most one look at the file every two seconds. */
-    private static List<InetAddress> current() {
+    /** The list; read again at most every two seconds, or at once after a ban by hand changed here. */
+    private static List<Entry> current() {
         long now = System.currentTimeMillis();
         if (now - checked < 2000) return banned;
         synchronized (LOCK) {
             if (now - checked < 2000) return banned;
             checked = now;
             if (remote != null) {
-                // The first list is waited for, once (preload, at the web part's start); the next ones are asked beside
-                // the requests, which keep the list as it was meanwhile, even when the first one got no answer: a root
-                // part that is stuck never holds a request (27/11/2026).
+                // The first list is waited for, once (preload, at the web part's start). The next ones are asked beside
+                // the request that found the list old, which waits a moment for the answer: until 28/12/2026 it did not,
+                // and the first request after a ban, or after its end, was judged by the list of before. Once an answer
+                // was late nobody waits any more, until one comes: a root part that is stuck never holds the requests
+                // (27/11/2026).
                 if (!remoteAsked) {
                     remoteAsked = true;
                     loadRemote();
                 } else if (!remoteRefreshing) {
                     remoteRefreshing = true;
-                    Thread.ofVirtual().name("banned-refresh").start(() -> {
+                    Thread asking = Thread.ofVirtual().name("banned-refresh").start(() -> {
                         try {
                             loadRemote();
                         } finally {
                             remoteRefreshing = false;
                         }
                     });
+                    try {
+                        if (!late && !asking.join(PATIENCE)) late = true;
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
                 }
                 return banned;
             }
-            try {
-                if (!Files.isRegularFile(file)) {
-                    banned = List.of();
-                    seen = null;
-                    return banned;
-                }
-                String t = Files.getLastModifiedTime(file) + "/" + Files.size(file);
-                if (!t.equals(seen)) {
-                    banned = List.copyOf(parse(Files.readString(file, StandardCharsets.UTF_8)));
-                    seen = t;
-                }
-            } catch (IOException e) {
-                // The list as it was: a file being rewritten is read at the next look.
-            }
+            // The list as it was when the file could not be read: one being written is read at the next look.
+            String text = fileText();
+            if (text != null) banned = List.copyOf(parse(text));
             return banned;
         }
     }
 
-    /** For the tests: the next look reads the file again. */
+    /**
+     * The bans changed: the next request reads the list again. Called where they change, and in the web part once the
+     * root part has answered an action of the system pages: the list it has was read as that request came in.
+     */
+    public static void changed() {
+        checked = 0;
+    }
+
+    /** For the tests: as at the start. */
     static void forget() {
         synchronized (LOCK) {
             checked = 0;
-            seen = null;
             remoteAsked = false;
+            late = false;
         }
     }
 }

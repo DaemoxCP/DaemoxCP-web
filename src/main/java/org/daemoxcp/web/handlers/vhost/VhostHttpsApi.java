@@ -49,7 +49,7 @@ public class VhostHttpsApi implements HttpHandler {
         if (domain == null) return;
         JSONObject s = WorkOps.call("site_state", new JSONObject().put("domain", domain));
         if (!SiteApi.exists(exchange, s)) return;
-        SiteApi.send(exchange, 200, answer(SiteConfig.Headers.strict(s.getJSONObject("headers"))));
+        SiteApi.send(exchange, 200, answer(SiteConfig.Headers.strict(s.getJSONObject("headers"))).put("own", s.getJSONArray("own")));
     }
 
     /** What the page shows. */
@@ -77,7 +77,7 @@ public class VhostHttpsApi implements HttpHandler {
         if (!r.optBoolean("ok")) {
             String why = r.optString("why");
             LOGGER.warning("HTTPS headers of " + domain + " not set: " + why);
-            SiteApi.failText(exchange, 500, I18n.tr("server.vhost.httpsNotSet", java.util.Map.of("why", SiteApi.withoutPaths(why))));
+            SiteApi.failText(exchange, 500, I18n.tr("server.vhost.httpsNotSet", java.util.Map.of("why", SiteApi.withoutPaths(org.daemoxcp.web.system.SiteConfig.said(why)))));
             return;
         }
         LOGGER.info("HTTPS headers of " + domain + ": " + h.switches());

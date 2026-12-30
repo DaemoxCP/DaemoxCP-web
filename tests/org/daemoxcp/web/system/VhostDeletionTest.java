@@ -567,12 +567,11 @@ public class VhostDeletionTest {
         check("not answering: said, nothing proposed; the deletion 502", silent.getJSONArray("errors").toList().equals(List.of(I18n.tr("server.work.noAnswer")))
                 && silent.getJSONArray("record").isEmpty() && VirtualHost.delete("blog.example.com", true).status() == 502 && archives().isEmpty());
         prepare();
-        Files.write(VirtualHost.vhosts.resolve("shop.example.com.conf"), new byte[] { (byte) 0xff, (byte) 0xfe, 's', (byte) 0xc3 });
-        JSONObject unread = VirtualHost.deletionPreview("blog.example.com", true).body().getJSONObject("dns");
-        check("another site's file not read: no name asked about, none proposed, said (" + unread.getJSONArray("errors") + ")",
-                unread.getJSONArray("record").isEmpty() && contains(unread.getJSONArray("errors"), I18n.tr("server.vhost.dns.othersUnread")));
-        check("  and the deletion does not start", VirtualHost.delete("blog.example.com", true).status() == 502 && cf.deleted.isEmpty()
-                && Files.exists(VirtualHost.vhosts.resolve("blog.example.com.conf")));
+        Files.write(VirtualHost.vhosts.resolve("shop.example.com.conf"), ("# caff\u00e8\n" + conf("shop.example.com", "blog.example.com"))
+                .getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
+        JSONObject odd = VirtualHost.deletionPreview("blog.example.com", true).body().getJSONObject("dns");
+        check("another site's file with a letter that is not UTF-8: its names count, the one it serves is not proposed (" + odd.getJSONArray("skipped") + ")",
+                recordOf(odd.getJSONArray("record"), "blog.example.com", "A") == null && contains(odd.getJSONArray("skipped"), "blog.example.com"));
 
         System.out.println("\n== two deletions of the same name in the same second ==");
         prepare();

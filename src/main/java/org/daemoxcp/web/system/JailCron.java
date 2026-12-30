@@ -39,7 +39,7 @@ public final class JailCron {
     private JailCron() {}
 
     /** The jail's system crontab: what a PHP jail needs of FreeBSD's. */
-    static final String SYSTEM_CRONTAB = "# Written by DaemoxCP Web (PHP-JAILS.md stage 5): a PHP jail's system jobs. Rewritten at its start.\n"
+    static final String SYSTEM_CRONTAB = "# Written by DaemoxCP Web (PHP-JAILS.md stage 5): a PHP jail's system jobs.\n"
             + "SHELL=/bin/sh\n"
             + "PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin\n"
             + "# Nobody reads mail in a jail (newsyslog writes a line when a jail without sites has no PHP-FPM running).\n"
@@ -48,13 +48,15 @@ public final class JailCron {
             + "0\t*\t*\t*\t*\troot\tnewsyslog\n";
     /** Where newsyslog, in the jail, reads that its PHP-FPM's log is rotated: every night, fourteen kept, USR1 to PHP-FPM. */
     static final String FPM_ROTATION = "etc/newsyslog.conf.d/daemoxcp-php-fpm.conf";
-    static final String FPM_ROTATION_TEXT = "# Written by DaemoxCP Web: PHP-FPM's log in this jail, rotated every night, 14 kept. Rewritten at its start.\n"
+    static final String FPM_ROTATION_TEXT = "# Written by DaemoxCP Web: PHP-FPM's log in this jail, rotated every night, 14 kept.\n"
             + "/var/log/php-fpm.log\troot:wheel\t600\t14\t*\t@T00\tJ\t/var/run/php-fpm.pid\t30\n";
-    static final String ALLOW_MARK = "# Written by DaemoxCP Web: who may use crontab in this jail (root, its sites' users). Rewritten at its start.";
+    static final String ALLOW_MARK = "# Written by DaemoxCP Web: who may use crontab in this jail (root, its sites' users).";
 
     /** What runs a command; tests replace it. */
     interface Runner { Shell.Result run(Duration timeout, String input, String... cmd); }
-    static Runner runner = (t, input, cmd) -> input == null ? Shell.run(t, cmd) : Shell.runWithInput(t, input, cmd);
+    static Runner runner = (t, input, cmd) -> input == null ? Shell.run(t, cmd)
+            // In the letters it was read with (read): given in UTF-8 until 29/12/2026, an accented letter doubled at every change.
+            : Shell.runWithBytes(t, input.getBytes(StandardCharsets.ISO_8859_1), cmd);
 
     /** The version's jail a user's crontab lives in, or null for the server; tests replace it. */
     static Function<String, String> jailOf = JailCron::placedIn;
@@ -208,6 +210,72 @@ public final class JailCron {
         return lines;
     }
 
+    /** A file of the panel's in a jail: read and written through JailFiles, no link of the jail's root followed. */
+    private static Redrawn.File inJail(String id, Path root, Path f, String wanted, String rights) {
+        // A folder FreeBSD has not made there: the file is not wanted.
+        return new Redrawn.File(id, f.toString(), null, () -> JailFiles.isFile(root, f) ? JailFiles.read(root, f) : null,
+                () -> java.nio.file.Files.isDirectory(f.getParent(), java.nio.file.LinkOption.NOFOLLOW_LINKS) ? wanted : null, text -> {
+            if (text == null) return JailFiles.delete(root, f);
+            JailFiles.replace(root, f, text, rights);
+            return true;
+        });
+    }
+
+    private static Redrawn.File systemCrontab(String version) {
+        Path root = PhpJails.path(version);
+        return inJail("jail-crontab:" + version, root, root.resolve("etc/crontab"), SYSTEM_CRONTAB, "rw-r--r--");
+    }
+
+    private static Redrawn.File fpmRotation(String version) {
+        Path root = PhpJails.path(version);
+        return inJail("jail-php-log:" + version, root, root.resolve(FPM_ROTATION), FPM_ROTATION_TEXT, "rw-r--r--");
+    }
+
+    /** Whether the jail's cron starts with it: a line of the jail's rc.conf. */
+    private static HandEdits.Place cronOn(String version) {
+        String jail = PhpJails.jailName(version);
+        return HandEdits.Place.elsewhere("jail-cron:" + version, PhpJails.path(version).resolve("etc/rc.conf").toString(), () -> "cron_enable=" + (cronStarts(jail) ? "YES" : "NO"), () -> "cron_enable=YES",
+                () -> { if (!cronStarts(jail, true)) runner.run(Duration.ofSeconds(30), null, "/usr/sbin/sysrc", "-j", jail, "cron_enable=YES"); }).since(Redrawn.BEFORE);
+    }
+
+    /** An error when it cannot be read (the jail is starting): "not known", never "somebody turned it off". */
+    private static boolean cronStarts(String jail) throws IOException {
+        Shell.Result r = runner.run(Duration.ofSeconds(30), null, "/usr/sbin/sysrc", "-j", jail, "-n", "cron_enable");
+        if (!r.success() || r.output().isEmpty()) throw new IOException(jail + "'s cron_enable is not read: " + r.outputTrim());
+        return org.daemoxcp.web.util.RcValue.on(r.output());
+    }
+
+    /** The same, with what to take it for when it cannot be read. */
+    private static boolean cronStarts(String jail, boolean unread) {
+        try {
+            return cronStarts(jail);
+        } catch (IOException e) {
+            LOGGER.info("[JailCron] " + e.getMessage());
+            return unread;
+        }
+    }
+
+    /** What the panel looks after in a jail that runs, for the page. */
+    static List<HandEdits.Place> places(String version) {
+        Path root = PhpJails.path(version);
+        return List.of(cronOn(version), Redrawn.place(systemCrontab(version)), Redrawn.place(fpmRotation(version)),
+                Redrawn.place(inJail("cron-allow:" + version, root, root.resolve("var/cron/allow"), String.join("\n", allowed(version)) + "\n", "rw-------")));
+    }
+
+    /** A jail just made: what was noted of one of before with its name is not of this one. */
+    static void madeAnew(String version) {
+        for (HandEdits.Place p : places(version)) HandEdits.again(p);
+        HandEdits.again(PhpFpmGraceful.place(version));
+    }
+
+    /** The panel's files in the jail that nobody changed: after a way back to a snapshot they are to be as they are to be now. */
+    static List<HandEdits.Place> ours(String version) {
+        List<HandEdits.Place> out = new ArrayList<>(places(version));
+        out.add(PhpFpmGraceful.place(version));
+        out.removeIf(HandEdits::theirs);
+        return out;
+    }
+
     /** The jail's /var/cron/allow as it should be: true when it changed. */
     static boolean ensureAllow(String version) throws IOException {
         return ensureAllow(version, java.util.Set.of());
@@ -216,10 +284,7 @@ public final class JailCron {
     /** The jail's /var/cron/allow, with {@code also} allowed besides: true when it changed. */
     static boolean ensureAllow(String version, java.util.Set<String> also) throws IOException {
         Path jail = PhpJails.path(version), f = jail.resolve("var/cron/allow");
-        String want = String.join("\n", allowed(version, also)) + "\n";
-        if (JailFiles.isFile(jail, f) && JailFiles.read(jail, f).equals(want)) return false;
-        JailFiles.replace(jail, f, want, "rw-------");
-        return true;
+        return Redrawn.tend(inJail("cron-allow:" + version, jail, f, String.join("\n", allowed(version, also)) + "\n", "rw-------"));
     }
 
     /**
@@ -229,25 +294,12 @@ public final class JailCron {
     static List<String> ensureJail(String version) {
         List<String> changed = new ArrayList<>();
         String jail = PhpJails.jailName(version);
-        Path root = PhpJails.path(version);
         try {
-            if (!org.daemoxcp.web.util.RcValue.on(runner.run(Duration.ofSeconds(30), null, "/usr/sbin/sysrc", "-j", jail, "-n", "cron_enable").output())) {
-                runner.run(Duration.ofSeconds(30), null, "/usr/sbin/sysrc", "-j", jail, "cron_enable=YES");
-                changed.add("cron on in rc.conf");
-            }
-            Path crontab = root.resolve("etc/crontab");
-            if (!JailFiles.isFile(root, crontab) || !JailFiles.read(root, crontab).equals(SYSTEM_CRONTAB)) {
-                JailFiles.replace(root, crontab, SYSTEM_CRONTAB, "rw-r--r--");
-                changed.add("its system crontab");
-            }
-            Path fpm = root.resolve(FPM_ROTATION);
-            if (java.nio.file.Files.isDirectory(fpm.getParent(), java.nio.file.LinkOption.NOFOLLOW_LINKS)
-                    && (!JailFiles.isFile(root, fpm) || !JailFiles.read(root, fpm).equals(FPM_ROTATION_TEXT))) {
-                JailFiles.replace(root, fpm, FPM_ROTATION_TEXT, "rw-r--r--");
-                changed.add("its PHP-FPM's log rotated");
-            }
+            if (HandEdits.tend(cronOn(version))) changed.add("cron on in rc.conf");
+            if (Redrawn.tend(systemCrontab(version))) changed.add("its system crontab");
+            if (Redrawn.tend(fpmRotation(version))) changed.add("its PHP-FPM's log rotated");
             if (ensureAllow(version)) changed.add("its allow file");
-            if (!runner.run(Duration.ofSeconds(15), null, "/usr/sbin/jexec", jail, "/usr/sbin/service", "cron", "status").success()) {
+            if (cronStarts(jail, false) && !runner.run(Duration.ofSeconds(15), null, "/usr/sbin/jexec", jail, "/usr/sbin/service", "cron", "status").success()) {
                 runner.run(Duration.ofSeconds(30), null, "/usr/sbin/jexec", jail, "/usr/sbin/service", "cron", "start");
                 changed.add("cron started");
             }
@@ -283,7 +335,7 @@ public final class JailCron {
                     }
                     for (String v : running) {
                         if (v.equals(to) || place.read(v, user) == null) continue;
-                        LOGGER.warning("[JailCron] " + user + " has a crontab in PHP " + v + "'s jail, where its site's PHP does not run:"
+                        LOGGER.info("[JailCron] " + user + " has a crontab in PHP " + v + "'s jail, where its site's PHP does not run:"
                                 + " left there, not installed anywhere else (the jail's root may have written it)");
                     }
                 } catch (IOException e) {

@@ -122,6 +122,13 @@ public class MysqlListenTest {
         check("it needs no change at the first start", written != null && MysqlListen.harden(written) == null);
         check("no bind-address = 0.0.0.0 in the installer", !script.contains("bind-address = 0.0.0.0"));
 
+        String chosen = "[mysqld]\nbind-address = 192.0.2.5\nmysqlx = ON\nsecure-file-priv = /tmp\n[client]\nbind-address = 192.0.2.5\n";
+        check("values written by hand are shown beside the panel's, and stay until asked otherwise", MysqlListen.harden(chosen) == null && MysqlListen.panels(chosen)
+                .equals("[mysqld]\nbind-address = 127.0.0.1\nmysqlx = OFF\nsecure-file-priv = NULL\n[client]\nbind-address = 192.0.2.5\n"));
+        String page = chosen.replace("[mysqld]\nbind-address = 192.0.2.5", "[mysqld]\nbind-address = 0.0.0.0").replace("= ON", "= OFF").replace("/tmp", "\"/var/db/mysql_secure\"");
+        check("  the page's own opening and the package's folder are nobody's by hand", MysqlListen.panels(page).equals(page) && MysqlListen.panels(written).equals(written)
+                && MysqlListen.panels(page.replace("0.0.0.0", MysqlListen.bindFor(true))).equals(page.replace("0.0.0.0", MysqlListen.bindFor(true))));
+
         System.out.println("5. what PfPolicy reads");
         check("port 3306 when not written", MysqlListen.port("[mysqld]\nbind-address = 0.0.0.0\n") == 3306);
         check("port 3307 when written", MysqlListen.port("[mysqld]\nport = 3307\n") == 3307);

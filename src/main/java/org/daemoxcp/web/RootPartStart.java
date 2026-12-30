@@ -4,7 +4,6 @@ import java.io.*;
 import java.sql.ResultSet;
 import org.daemoxcp.web.handlers.kafka.DebeziumTls;
 import org.daemoxcp.web.handlers.system.SystemApi;
-import org.daemoxcp.web.i18n.I18n;
 import org.daemoxcp.web.scripts.*;
 import org.daemoxcp.web.db.DatabaseManager;
 import org.daemoxcp.web.webserver.HostCheck;
@@ -57,17 +56,18 @@ final class RootPartStart {
                 // The panel's logs set aside past 10 MB while it runs, not only at the next start (PanelLogRotation):
                 // here, by the panel the service starts, not by every server a test builds.
                 org.daemoxcp.web.system.PanelLogRotation.start();
+                org.daemoxcp.web.system.TimeSetup.follow();
                 awaitWorkPart();
                 System.out.println(Main.ANSI_GREEN + org.daemoxcp.web.system.Product.NAME + ": the web part answers on port " + port
                         + " as " + org.daemoxcp.web.system.PanelSeparation.USER + "; this process (root) has no port" + Main.ANSI_RESET);
                 // Then, once the start's threads are over, the line the upgrade waits for (StartWork).
                 markStarted();
                 org.daemoxcp.web.system.StartWork.started();
-                Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                org.daemoxcp.web.util.AtStop.run(() -> {
                     System.out.println(Main.ANSI_YELLOW + "Stopping the panel..." + Main.ANSI_RESET);
                     org.daemoxcp.web.system.StartedMark.clear();
                     if (report != null) report.stop();
-                }));
+                });
                 System.out.println("Listening. To stop it: kill " + ProcessHandle.current().pid());
                 System.out.flush();
                 try {
@@ -125,16 +125,11 @@ final class RootPartStart {
     /**
      * Starts the web server and keeps listening.
      *
-     * @return true if the server started, false on any configuration error. The
-     *         non-interactive caller makes it its own exit code: without a terminal
-     *         nobody reads the red message on screen. On the success path it
-     *         does not return: it either keeps listening, or waits for ENTER to stop.
+     * @return false on any configuration error: the caller makes it its own exit code. On
+     *         the success path it does not return: it keeps listening until a signal.
      */
     static boolean startWebServer() {
         org.daemoxcp.web.system.StartedMark.clear();
-        // From the menu, whose start wrote pf's rules before the panel's data were typed: the port chosen in option 2 was
-        // still closed, and 2096 open (26/12/2026). The service has just written them (startCommon).
-        if (!Main.nonInteractive) org.daemoxcp.web.security.PfPolicy.ensure();
         try (ResultSet result_show = Main.dbManager.get_data_config()) {
             if (result_show.next()) {
                 String certContent = result_show.getString("panel_ssl_cert");
@@ -167,7 +162,6 @@ final class RootPartStart {
                     if (generated == null) {
                         System.out.println(Main.ANSI_RED + "ERROR: could not generate the TLS certificate (is openssl there?)." + Main.ANSI_RESET);
                         System.out.println(Main.ANSI_YELLOW + "Put one in from the terminal menu, option 2, and start again." + Main.ANSI_RESET);
-                        Main.waitForEnter();
                         return false;
                     }
                     certContent = generated.certificate();
@@ -188,7 +182,6 @@ final class RootPartStart {
                 if (!certContent.contains("-----BEGIN CERTIFICATE-----")) {
                     System.out.println(Main.ANSI_RED + "ERROR: Invalid SSL Certificate format!" + Main.ANSI_RESET);
                     System.out.println(Main.ANSI_YELLOW + "Certificate must start with '-----BEGIN CERTIFICATE-----'" + Main.ANSI_RESET);
-                    Main.waitForEnter();
                     return false;
                 }
 
@@ -201,7 +194,6 @@ final class RootPartStart {
                     System.out.println(Main.ANSI_YELLOW + "  - '-----BEGIN PRIVATE KEY-----' (PKCS#8)" + Main.ANSI_RESET);
                     System.out.println(Main.ANSI_YELLOW + "  - '-----BEGIN RSA PRIVATE KEY-----' (RSA)" + Main.ANSI_RESET);
                     System.out.println(Main.ANSI_YELLOW + "  - '-----BEGIN EC PRIVATE KEY-----' (EC/ECDSA)" + Main.ANSI_RESET);
-                    Main.waitForEnter();
                     return false;
                 }
 
@@ -217,33 +209,31 @@ final class RootPartStart {
                 if (!policy.isEmpty()) System.out.println(policy);
                 // And while the panel runs: a package job that dies halfway (here or in another panel process) gets
                 // its locks back and is completed within a minute, not at the next start (UPDATES-LIKE-MAIL.md, 1b).
-                if (Main.nonInteractive) org.daemoxcp.web.system.PackageJobWatch.start(() -> SystemApi.restoreLocksAfterCrash(false), SystemApi::goOn);
+                org.daemoxcp.web.system.PackageJobWatch.start(() -> SystemApi.restoreLocksAfterCrash(false), SystemApi::goOn);
 
                 // The service, as two processes (PanelSeparation, 27/11/2026): this one stays root with no port, the web
-                // part answers on the port as daemoxcp_web. The menu's "start" stays one process.
+                // part answers on the port as daemoxcp_web.
                 // Fail closed (the owner's decision, 28/11/2026): if the separation cannot start, the service does NOT
                 // serve the port as root, where a bug before the sign-in would be root on the whole server. It tries
                 // again for a minute (a port still held by the process before, a slow web part), then stops and says why;
                 // the terminal menu works as always. Only an administrator's own -Ddaemoxcp.web.separation=off keeps
                 // the one process, on purpose.
-                if (Main.nonInteractive) {
-                    for (int attempt = 1; attempt <= SEPARATION_ATTEMPTS; attempt++) {
-                        if (runAsRootPart(port)) return true;
-                        if (org.daemoxcp.web.system.PanelSeparation.switchedOff()) break;
-                        if (attempt < SEPARATION_ATTEMPTS) {
-                            try { Thread.sleep(10_000); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; }
-                        }
+                for (int attempt = 1; attempt <= SEPARATION_ATTEMPTS; attempt++) {
+                    if (runAsRootPart(port)) return true;
+                    if (org.daemoxcp.web.system.PanelSeparation.switchedOff()) break;
+                    if (attempt < SEPARATION_ATTEMPTS) {
+                        try { Thread.sleep(10_000); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; }
                     }
-                    if (!org.daemoxcp.web.system.PanelSeparation.switchedOff()) {
-                        String why = org.daemoxcp.web.system.PanelSeparation.notSeparatedReason();
-                        java.util.logging.Logger.getLogger(Main.class.getName()).severe("[startWebServer] NOT STARTED: the panel does"
-                                + " not serve port " + port + " as root (fail closed): " + why + ". Fix it and run: service daemoxcp_web"
-                                + " restart. The terminal menu works as always.");
-                        System.err.println(org.daemoxcp.web.system.Product.NAME + " not started: the web part could not run as "
-                                + org.daemoxcp.web.system.PanelSeparation.USER + " (" + why + "), and the panel does not serve port "
-                                + port + " as root.");
-                        System.exit(1);
-                    }
+                }
+                if (!org.daemoxcp.web.system.PanelSeparation.switchedOff()) {
+                    String why = org.daemoxcp.web.system.PanelSeparation.notSeparatedReason();
+                    java.util.logging.Logger.getLogger(Main.class.getName()).severe("[startWebServer] NOT STARTED: the panel does"
+                            + " not serve port " + port + " as root (fail closed): " + why + ". Fix it and run: service daemoxcp_web"
+                            + " restart. The terminal menu works as always.");
+                    System.err.println(org.daemoxcp.web.system.Product.NAME + " not started: the web part could not run as "
+                            + org.daemoxcp.web.system.PanelSeparation.USER + " (" + why + "), and the panel does not serve port "
+                            + port + " as root.");
+                    System.exit(1);
                 }
 
                 SSLWebServer server = new SSLWebServer(port, certContent, keyContent);
@@ -275,6 +265,7 @@ final class RootPartStart {
                 org.daemoxcp.web.system.MysqlAccountRenewal.start();
                 // The panel's log set aside past 10 MB while it runs (PanelLogRotation).
                 org.daemoxcp.web.system.PanelLogRotation.start();
+                org.daemoxcp.web.system.TimeSetup.follow();
 
                 awaitWorkPart();
                 System.out.println(Main.ANSI_GREEN + org.daemoxcp.web.system.Product.NAME + " server started on port " + port + Main.ANSI_RESET);
@@ -296,45 +287,25 @@ final class RootPartStart {
                 }
                 System.out.println();
 
-                if (Main.nonInteractive) {
-                    // Here we stay put until a signal arrives: the shutdown hook takes
-                    // care of stopping the server. stdin is not read in either of the two forms
-                    // it takes without a terminal: closed, readLine() would return at once and
-                    // "service daemoxcp_web start" would seem to succeed, leaving the panel
-                    // off; an open pipe, it would never return.
-                    final SSLWebServer finalServer = server;
-                    Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-                        System.out.println(Main.ANSI_YELLOW + "Stopping the server..." + Main.ANSI_RESET);
-                        org.daemoxcp.web.system.StartedMark.clear();
-                        if (report != null) report.stop();
-                        finalServer.stop(1);
-                    }));
-                    System.out.println("Listening. To stop it: kill " + ProcessHandle.current().pid());
-                    System.out.flush();
-                    try {
-                        new java.util.concurrent.CountDownLatch(1).await();
-                    } catch (InterruptedException ie) {
-                        Thread.currentThread().interrupt();
-                    }
-                    return true;
-                }
-
-                System.out.println(Main.ANSI_YELLOW + I18n.tr("console.pressEnterStop") + Main.ANSI_RESET);
-
-                // Wait for Enter key to stop the server
+                // Here we stay put until a signal arrives: the shutdown hook takes
+                // care of stopping the server. stdin is not read in either of the two forms
+                // it takes without a terminal: closed, readLine() would return at once and
+                // "service daemoxcp_web start" would seem to succeed, leaving the panel
+                // off; an open pipe, it would never return.
+                final SSLWebServer finalServer = server;
+                org.daemoxcp.web.util.AtStop.run(() -> {
+                    System.out.println(Main.ANSI_YELLOW + "Stopping the server..." + Main.ANSI_RESET);
+                    org.daemoxcp.web.system.StartedMark.clear();
+                    if (report != null) report.stop();
+                    finalServer.stop(1);
+                });
+                System.out.println("Listening. To stop it: kill " + ProcessHandle.current().pid());
+                System.out.flush();
                 try {
-                    BufferedReader reader = new BufferedReader(new InputStreamReader(System.in));
-                    reader.readLine();
-                } catch (IOException ignored) {
-                    // If input fails, wait indefinitely
-                    try { Thread.currentThread().join(); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
+                    new java.util.concurrent.CountDownLatch(1).await();
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
                 }
-
-                // Stop the server and exit
-                System.out.println(Main.ANSI_YELLOW + I18n.tr("console.stopping") + Main.ANSI_RESET);
-                server.stop(1);
-                System.out.println(Main.ANSI_GREEN + I18n.tr("console.stopped") + Main.ANSI_RESET);
-                System.exit(0);
                 return true;
             }
         } catch (Exception e) {
@@ -349,62 +320,71 @@ final class RootPartStart {
         new NginxScript().write_file();
         new MysqlScript().write_file();
         new Services().write_file();
-        // The creation script of before (the site's file is drawn in Java since VHOST-OVERHAUL.md stage 2): removed.
+        // The scripts of before for what the panel does by itself: a site's file (VHOST-OVERHAUL.md stage 2), the time zone and the DNS (29/12/2026).
         try {
             java.nio.file.Path jar = java.nio.file.Path.of(Main.class.getProtectionDomain().getCodeSource().getLocation().toURI());
-            java.nio.file.Files.deleteIfExists(jar.resolveSibling("install_scripts").resolve("create_virtualhost.sh"));
+            for (String old : java.util.List.of("create_virtualhost.sh", "setup_timezone_and_dns.sh"))
+                java.nio.file.Files.deleteIfExists(jar.resolveSibling("install_scripts").resolve(old));
         } catch (java.io.IOException | java.net.URISyntaxException e) {
-            java.util.logging.Logger.getLogger(Main.class.getName()).warning("[VhostScript] install_scripts/create_virtualhost.sh not removed: " + e.getMessage());
+            java.util.logging.Logger.getLogger(Main.class.getName()).warning("[InstallScripts] an old script not removed: " + e.getMessage());
         }
-        new SetTimeOnSystem().write_file();
         new KafkaScript().write_file();
     }
 
     /**
      * The start shared by the menu and the service: the installation scripts (without a window each: they used to
      * be six windows to close, and two more for the tables, before the menu, 24/11/2026), the configuration
-     * database, the repairs. True if the database was created now (the menu says so in a window).
+     * database, the repairs.
      */
-    static boolean startCommon() {
+    static void startCommon() {
         // The running jar's fingerprint, now: an update replaces the file while this process still runs (PanelInfo).
         org.daemoxcp.web.system.PanelInfo.jarSha256();
         writeInstallScripts();
         Main.dbManager = new DatabaseManager();
         // First the jobs going, which write their lines in the database. Named here, so that the class is there at the stop.
         java.util.function.Supplier<java.util.List<String>> stopJobs = org.daemoxcp.web.system.RunningWork::stopAll;
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+        org.daemoxcp.web.util.AtStop.run(() -> {
             for (String s : stopJobs.get()) System.out.println("Stopped with the panel: " + s);
-            System.out.println("Shutting down - closing database connections...");
+            if (Main.nonInteractive) System.out.println("Shutting down - closing database connections...");
             if (Main.dbManager != null) Main.dbManager.closeAll();
-        }));
-        boolean created = false;
+        });
         // A new installation only: the configuration table missing (ROOT-REDUCTION.md stage 4b; until then a count of
         // two tables, which root's database no longer has since mysql_users moved to the work part).
         if (Main.dbManager.configMissing()) {
-            boolean tables = Main.dbManager.create_tables();
-            boolean filled = Main.dbManager.insert_data_default();
-            created = tables || filled;
+            Main.dbManager.create_tables();
+            Main.dbManager.insert_data_default();
         }
         int extra = Main.dbManager.removeExtraConfigRows();
         if (extra > 0) java.util.logging.Logger.getLogger(Main.class.getName()).info("[Migration] DONE: " + extra
                 + " default configuration rows removed (every start added one from 29/11/2026 until stage 4b): one row left");
-        bootRepairs();
-        return created;
+        // Said to Java before the first name is resolved, in the menu too: a server without IPv4 (Outbound).
+        if ("ipv6-first".equals(org.daemoxcp.web.system.Outbound.chosen()))
+            java.util.logging.Logger.getLogger(Main.class.getName()).info("[startCommon] no IPv4 default route: the panel's own connections try IPv6 first");
+        // The server's settings are the service's to change, at its start: opening the menu changes nothing outside the
+        // panel's own folders (28/12/2026; until then it turned pf on and wrote sysctl.conf before a step was chosen).
+        if (Main.nonInteractive) bootRepairs();
+        else ownTables();
+    }
+
+    /** The panel's own data as this version keeps it: the tables the sign-in needs, the secrets in their file. */
+    private static void ownTables() {
+        Main.dbManager.ensureAuthTablesExist();
+        org.daemoxcp.web.security.AuthStore.migrate();
+        org.daemoxcp.web.security.SecretsMigration.run();
     }
 
     /**
-     * What every start does before the menu or the web server, the same in both: the tables the sign-in needs,
+     * What every start of the panel does before the web server: the tables the sign-in needs,
      * the migrations (each one checks and does nothing the second time: paths, the Italian comments and cron mark), the secrets that must exist (the MySQL
      * root password is generated if missing), the fail2ban filter and jail, put back if a file got lost, MySQL only
      * from this machine (MysqlListen) and pf letting in only what is needed (PfPolicy, after MySQL: it opens the MySQL
      * port only when MySQL is open to other machines).
      */
     private static void bootRepairs() {
-        if ("ipv6-first".equals(org.daemoxcp.web.system.Outbound.chosen()))
-            java.util.logging.Logger.getLogger(Main.class.getName()).info("[bootRepairs] no IPv4 default route: the panel's own connections try IPv6 first");
-        Main.dbManager.ensureAuthTablesExist();
-        org.daemoxcp.web.security.AuthStore.migrate();
+        ownTables();
         org.daemoxcp.web.system.PathMigration.run();
+        // Everything below that writes in a file of the server's looks first whether somebody changed it by hand (HandPlaces).
+        org.daemoxcp.web.system.HandPlaces.start();
         // The panel's update program, from this jar (ONE-CLICK-UPDATE.md, stage 2): early, so that a start which fails
         // further on still leaves the program that can update it or take it back.
         org.daemoxcp.web.system.PanelUpdate.ensureAtBoot();
@@ -439,12 +419,18 @@ final class RootPartStart {
         org.daemoxcp.web.system.SiteKeys.ensureAtBoot();
         // The copies of the sites' nginx files out of nginx's folder, the last three each (VHOST-OVERHAUL.md stage 1).
         org.daemoxcp.web.system.VhostHistory.ensureAtBoot(java.nio.file.Path.of(org.daemoxcp.web.system.VirtualHost.VHOSTS));
+        // A change of DNS cut halfway is undone; then PHP's jails and the sites follow the server's DNS and time zone.
+        org.daemoxcp.web.system.Followers.start();
+        org.daemoxcp.web.system.PackageDownloads.start();
+        org.daemoxcp.web.system.VulnerabilityList.start();
         // The visitors' address behind Cloudflare for every site, and the panel's include folder in nginx.conf even with
         // port 80 off (VHOST-OVERHAUL.md stage 3): before the sites are drawn.
         org.daemoxcp.web.system.NginxRealIp.ensureAtBoot();
         // Every site's nginx file drawn from its settings by the one template (VHOST-OVERHAUL.md stage 2): IPv6, no link
         // to another owner's file, no hidden file, HSTS with caching, as the start added them by text until then.
         org.daemoxcp.web.system.SiteConfig.ensureAtBoot();
+        // The sites' error and sample pages of before 28/12/2026, where nobody changed them.
+        org.daemoxcp.web.system.SitePages.renewAtBoot();
         // The sites' certificates from Let's Encrypt renewed by the panel (VHOST-OVERHAUL.md stage 4): 10 minutes after
         // the start, then every day; a TXT record an order left behind removed then.
         org.daemoxcp.web.system.SiteAcme.ensureAtBoot();
@@ -472,7 +458,6 @@ final class RootPartStart {
         // The include folder and its line in nginx.conf are NginxRealIp's, above.
         org.daemoxcp.web.system.DefaultTlsServer.ensureAtBoot();
         org.daemoxcp.web.system.CronMoves.moveOldOffMarks();
-        org.daemoxcp.web.security.SecretsMigration.run();
         org.daemoxcp.web.security.PanelSecrets.ensureMysqlRootPassword();
         // The folder of MySQL's certificates, which the installer made root:wheel 750 until 25/11/2026 (mysqld could not
         // enter it and MySQL started without TLS), and which the TLS settings gave to mysql until 28/11/2026: root's,
@@ -505,6 +490,9 @@ final class RootPartStart {
         org.daemoxcp.web.system.Fail2ban.setup();
         org.daemoxcp.web.system.MysqlListen.ensureAtBoot();
         org.daemoxcp.web.security.PfPolicy.ensure();
+        // The addresses banned by hand in pf, whose anchor a restart of the machine empties, and their ends kept (28/12/2026).
+        // Not from a menu opened beside the running panel, which does it already.
+        if (Main.nonInteractive) org.daemoxcp.web.system.AddressBans.start();
         // The site backups, the SQL dumps and the SQL files to import readable by root only (26/11/2026): they were
         // 0755 folders with 0644 files under /home/panel, readable by every site's PHP.
         org.daemoxcp.web.system.SiteFiles.privateFoldersAtBoot();

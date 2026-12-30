@@ -303,8 +303,12 @@ public final class PackageQueue {
     public static void release(String id) {
         Turn t = IN_PROGRESS.get();
         if (t == null || !t.id().equals(id)) return;
-        // The job has finished (well or badly, but inside its finally): its trace is no longer needed.
-        if (id.equals(runningRecord().optString("id"))) deleteRunning();
+        // The job has finished (well or badly, but inside its finally): its trace is no longer needed. Not before its last
+        // package is on the disk: until then a power cut is still in the middle of it.
+        if (id.equals(runningRecord().optString("id"))) {
+            org.daemoxcp.web.util.Shell.run(java.time.Duration.ofMinutes(2), "/bin/sync");
+            deleteRunning();
+        }
         // First the cross-process lock, then this process's turn: the other way round, another
         // thread could take the turn and find the file still locked by us.
         try {
@@ -330,7 +334,7 @@ public final class PackageQueue {
         Turn t = IN_PROGRESS.get();
         if (t == null) return null;
         long min = (System.currentTimeMillis() - t.start()) / 60000;
-        return t.description() + ", " + (min < 1 ? I18n.tr("server.turn.justStarted")
+        return I18n.forReader(t.description()) + ", " + (min < 1 ? I18n.tr("server.turn.justStarted")
                 : min == 1 ? I18n.tr("server.turn.running.one")
                 : I18n.tr("server.turn.running.other", java.util.Map.of("n", String.valueOf(min))));
     }

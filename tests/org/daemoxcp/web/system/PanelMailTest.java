@@ -85,7 +85,7 @@ public class PanelMailTest {
                 .put("todo", toDo)
                 .put("system", new JSONObject().put("measured", true).put("kernelInstalled", "15.1-RELEASE-p3").put("kernelRunning", "15.1-RELEASE-p2")
                         .put("userland", "15.1-RELEASE-p3").put("arch", "arm64"))
-                .put("support", new JSONObject().put("known", true).put("endOfSupport", "31/12/2026").put("daysToEnd", 56).put("lapsed", false))
+                .put("support", new JSONObject().put("known", true).put("endOfSupport", "2026-12-31").put("daysToEnd", 56).put("lapsed", false))
                 .put("patchBase", new JSONObject().put("measured", true).put("level", "p3"))
                 .put("repository", new JSONObject().put("measured", true).put("branch", "quarterly"))
                 .put("packages", new JSONObject().put("measured", true).put("toUpdate", 2)
@@ -149,6 +149,8 @@ public class PanelMailTest {
         check("HTML: the urgencies in words", m.html().contains(">Act now<") && m.html().contains(">Urgent<") && m.html().contains(">To do<"));
         check("an item without a title uses its text", flat(m.text()).contains("An item without a title."));
         check("status at the top: how many, and how many urgent", m.text().contains("4 THINGS TO DO") && flat(m.text()).contains("3 are urgent and come first."));
+        check("at the end, which version of the panel wrote it: " + PanelInfo.named(), !PanelInfo.build().version().isEmpty()
+                && m.text().stripTrailing().endsWith("\n" + PanelInfo.named()) && m.html().contains(">" + PanelInfo.named() + "<"));
         check("kind of report and time with the zone", m.text().contains("Weekly report, 5 November 2026 at 20:15 UTC"));
         check("the panel's name and the server at the top of the text", m.text().startsWith("Web control panel - web.example.org\n"));
         check("footer: why it arrives and how to stop it", flat(m.text()).contains("sent automatically by the web control panel of web.example.org to admin@example.org")
@@ -238,7 +240,7 @@ public class PanelMailTest {
                 .put("vulnerabilities", new JSONObject().put("measured", true).put("count", 4).put("databaseAge", ""))
                 .put("vulnerabilityDetails", new JSONObject().put("measured", false).put("error", "pkg audit -R stopped"))
                 .put("certificate", new JSONObject().put("measured", false).put("error", "there is no certificate in the configuration"))
-                .put("support", new JSONObject().put("known", true).put("endOfSupport", "30/06/2026").put("daysToEnd", -10).put("lapsed", true))
+                .put("support", new JSONObject().put("known", true).put("endOfSupport", "2026-06-30").put("daysToEnd", -10).put("lapsed", true))
                 .put("environments", new JSONObject().put("success", false).put("error", "bectl list failed"));
         String b = flat(ReportMail.message(en, broken).text());
         check("not measured: the system, with why", b.contains("FreeBSD: could not be measured: freebsd-version did not answer"));

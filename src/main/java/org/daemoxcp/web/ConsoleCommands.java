@@ -1,7 +1,6 @@
 package org.daemoxcp.web;
 
 import com.googlecode.lanterna.gui2.*;
-import com.googlecode.lanterna.gui2.dialogs.MessageDialogButton;
 import java.sql.ResultSet;
 import org.daemoxcp.web.gui.Welcome;
 import org.daemoxcp.web.i18n.I18n;
@@ -24,16 +23,45 @@ final class ConsoleCommands {
     /** True if the language comes from --lang or from the terminal: then a command for an administrator does not change it. */
     static boolean consoleLanguageAsked = false;
 
-    public static String showTextInputDialog(MultiWindowTextGUI gui, String title, String description) {
-        return Main.showTextInputDialogWithDefault(gui, title, description, "");
+    /**
+     * The terminal menu, until its way out. What the start does comes first, on the terminal; from then on the log lines
+     * are in menu.log only (MenuLog), and what one reads are the menu's pages.
+     */
+    static void menu(String[] args) throws java.io.IOException {
+        chooseConsoleLanguage(args);
+        if (Main.nonInteractive) {
+            System.err.println(I18n.tr("console.noTerminal", java.util.Map.of("service", org.daemoxcp.web.system.Product.ID)));
+            System.exit(64);
+        }
+        org.daemoxcp.web.util.MenuLog.start(java.nio.file.Path.of(org.daemoxcp.web.system.RcService.DATA_DIR, "menu.log"));
+        System.out.println(I18n.tr("console.opening"));
+        RootPartStart.startCommon();
+        // Again, now that the panel's own language can be read.
+        chooseConsoleLanguage(args);
+        boolean firstTime = org.daemoxcp.web.i18n.ConsoleLanguage.fromFlag(args, I18n.LANGUAGES, v -> { }) == null
+                && org.daemoxcp.web.system.MenuChoices.get(org.daemoxcp.web.system.MenuChoices.LANGUAGE).isEmpty();
+        try (com.googlecode.lanterna.screen.Screen screen = new com.googlecode.lanterna.terminal.DefaultTerminalFactory().createScreen()) {
+            screen.startScreen();
+            org.daemoxcp.web.util.MenuLog.screen();
+            new TerminalMenu(new MultiWindowTextGUI(screen, new com.googlecode.lanterna.gui2.DefaultWindowManager(),
+                    new com.googlecode.lanterna.gui2.EmptySpace(com.googlecode.lanterna.TextColor.ANSI.BLUE))).run(firstTime);
+        } finally {
+            org.daemoxcp.web.util.MenuLog.stop();
+        }
+        System.exit(0);
     }
 
-    /** Generates and prints an access code from the console; returns the process exit code. */
-    static int printAccessCode(String username, String[] args) {
+    /** The panel's databases, for a command that is not the panel: made when they are not there yet. */
+    static void openDatabase() {
         Main.dbManager = new DatabaseManager();
         if (Main.dbManager.configMissing()) { Main.dbManager.create_tables(); Main.dbManager.insert_data_default(); }
         Main.dbManager.ensureAuthTablesExist();
         org.daemoxcp.web.security.AuthStore.migrate();
+    }
+
+    /** Generates and prints an access code from the console; returns the process exit code. */
+    static int printAccessCode(String username, String[] args) {
+        openDatabase();
         chooseConsoleLanguage(args);
         useAdminLanguage(username);
         ConsoleResult r = accessCode(username);
@@ -109,7 +137,7 @@ final class ConsoleCommands {
         return org.daemoxcp.web.system.InstallCheck.console(System.out, CHECK_WIDTH);
     }
 
-    /** Option 4's question: MySQL already here with its databases, which are set aside, or not. */
+    /** The question before MySQL is installed again: MySQL already here with its databases, which are set aside, or not. */
     static String mysqlQuestion() {
         java.util.List<String> databases;
         try {
@@ -125,7 +153,7 @@ final class ConsoleCommands {
     }
 
     /**
-     * A MySQL that the menu's option 4 set aside, put back with its databases, users, settings and certificates; the one
+     * A MySQL that the menu's maintenance set aside, put back with its databases, users, settings and certificates; the one
      * of now set aside in its turn. Without a name: those there are, with what to write. As root, from the panel's folder,
      * with the service running or not. If it does not work everything is as it was.
      *   java -jar daemoxcp-web.jar --mysql-back [before-reinstall-20261223T171501Z]
@@ -171,45 +199,6 @@ final class ConsoleCommands {
         return 0;
     }
 
-    /** Whoever installs has read that the panel does not update a base system made of packages, and goes on. */
-    private static boolean packagedBaseAccepted;
-
-    /** Cancel is the button already selected: Enter does not go on. */
-    private static boolean goOnAllTheSame(MultiWindowTextGUI gui, String text) {
-        return new Welcome(I18n.tr("console.install.beforeTitle"), text, com.googlecode.lanterna.gui2.dialogs.MessageDialogButton.Cancel,
-                com.googlecode.lanterna.gui2.dialogs.MessageDialogButton.OK).show(gui) == com.googlecode.lanterna.gui2.dialogs.MessageDialogButton.OK;
-    }
-
-    /**
-     * Before an installation from the menu touches anything: what would stop it halfway (no network, no space, no ZFS
-     * for PHP's jail), said with what to do. False when it must not start.
-     */
-    static boolean mayInstall(MultiWindowTextGUI gui, boolean jail) {
-        BasicWindow w = new BasicWindow(I18n.tr("console.installTitle"));
-        w.setComponent(new Label(I18n.tr("console.stop.looking")));
-        w.setHints(java.util.List.of(Window.Hint.CENTERED));
-        gui.addWindow(w);
-        java.util.List<String> stops;
-        String packagedBase;
-        try {
-            gui.updateScreen();
-            stops = org.daemoxcp.web.system.InstallCheck.beforeInstalling(jail);
-            packagedBase = stops.isEmpty() && !packagedBaseAccepted ? org.daemoxcp.web.system.InstallCheck.packagedBaseWarning() : null;
-        } catch (java.io.IOException e) {
-            throw new java.io.UncheckedIOException(e);
-        } finally {
-            w.close();
-        }
-        if (stops.isEmpty()) {
-            if (packagedBase == null) return true;
-            // It works, but not FreeBSD's updates: now, with nothing on the server, it is easy to change. Asked once.
-            packagedBaseAccepted = goOnAllTheSame(gui, packagedBase + I18n.tr("console.stop.packagedBase"));
-            return packagedBaseAccepted;
-        }
-        new Welcome(I18n.tr("console.stop.title"), I18n.tr("console.stop.text") + "\n\n- " + String.join("\n\n- ", stops)).show(gui);
-        return false;
-    }
-
     /**
      * The panel's port only from Cloudflare, off or on again from the server's terminal (26/11/2026): to get into the
      * panel when Cloudflare is in the way (a name that changed, a proxy that is down), set things right from the
@@ -245,8 +234,30 @@ final class ConsoleCommands {
     }
 
     /**
-     * The console language, in ConsoleLanguage's order, as in DaemoxCP Mail: --lang xx, the terminal's language
-     * (LC_ALL, LC_MESSAGES, LANG), the panel's language (of the first administrator who chose one), English. It
+     * The pf rules the panel would write now, on the output: for who keeps a pf.conf of their own and wants to take some,
+     * or only to read them. Nothing changes. As root: the panel's settings are root's.
+     *   java -jar daemoxcp-web.jar --pf-rules
+     */
+    static int pfRules(String[] args) {
+        if (!"root".equals(System.getProperty("user.name"))) {
+            System.err.println(I18n.tr("console.panelPort.root"));
+            return 77;
+        }
+        Main.dbManager = new DatabaseManager();
+        if (Main.dbManager.configMissing()) { Main.dbManager.create_tables(); Main.dbManager.insert_data_default(); }
+        chooseConsoleLanguage(args);
+        String rules = org.daemoxcp.web.security.PfPolicy.rulesNow();
+        if (rules == null) {
+            System.err.println(I18n.tr("console.pfRules.none"));
+            return 2;
+        }
+        System.out.print(rules);
+        return 0;
+    }
+
+    /**
+     * The console language, in ConsoleLanguage's order, as in DaemoxCP Mail: --lang xx, the one chosen in the menu, the
+     * terminal's language (LC_ALL, LC_MESSAGES, LANG), the panel's language (of the first administrator who chose one), English. It
      * becomes the process language (I18n), so every console text follows it. Before, the console mixed English
      * windows written in the code with Italian ones from the language files (24/11/2026).
      */
@@ -254,7 +265,9 @@ final class ConsoleCommands {
         java.util.List<String> languages = I18n.LANGUAGES;
         String flag = org.daemoxcp.web.i18n.ConsoleLanguage.fromFlag(args, languages,
                 v -> System.err.println("--lang " + v + ": the panel has " + String.join(", ", languages)));
-        String terminal = flag == null ? org.daemoxcp.web.i18n.ConsoleLanguage.fromTerminal(System.getenv(), languages) : null;
+        String chosen = org.daemoxcp.web.system.MenuChoices.get(org.daemoxcp.web.system.MenuChoices.LANGUAGE);
+        String terminal = flag != null ? null : languages.contains(chosen) ? chosen
+                : org.daemoxcp.web.i18n.ConsoleLanguage.fromTerminal(System.getenv(), languages);
         consoleLanguageAsked = flag != null || terminal != null;
         String panel = consoleLanguageAsked || Main.dbManager == null ? null : Main.dbManager.getPanelLanguage();
         useConsoleLanguage(org.daemoxcp.web.i18n.ConsoleLanguage.choose(flag, terminal, null, panel));
@@ -270,7 +283,7 @@ final class ConsoleCommands {
         if (own != null) useConsoleLanguage(org.daemoxcp.web.i18n.ConsoleLanguage.choose(null, null, own, consoleLanguage));
     }
 
-    private static void useConsoleLanguage(String lang) {
+    static void useConsoleLanguage(String lang) {
         consoleLanguage = lang;
         I18n.setProcessLanguage(consoleLanguage);
         // The buttons of Lanterna's windows too (OK, Cancel, Yes, No): it picks them from the default language
@@ -291,32 +304,19 @@ final class ConsoleCommands {
             return new ConsoleResult(false, username != null ? I18n.tr("console.access.noSuch", java.util.Map.of("name", username))
                     : I18n.tr("console.access.specify", java.util.Map.of("names", String.join(", ", admins.stream().map(org.daemoxcp.web.security.AuthStore.Admin::username).toList()))));
         }
-        String code = org.daemoxcp.web.security.LoginCodes.issueConsoleCode(admin.get());
-        return new ConsoleResult(true, I18n.tr("console.access.code", java.util.Map.of("name", admin.get().username(), "code", org.daemoxcp.web.security.LoginCodes.grouped(code))));
+        org.daemoxcp.web.security.EmergencyCode.Given g = org.daemoxcp.web.security.EmergencyCode.make(admin.get());
+        return new ConsoleResult(true, I18n.tr("console.access.code", java.util.Map.of("name", g.username(), "code", g.code())) + "\n" + noticeText(g));
     }
 
-    /**
-     * From the terminal menu: the emergency access code, for when passkey and email are not
-     * enough. Always available to whoever has access to the server, for any administrator.
-     */
-    static void emergencyAccess(MultiWindowTextGUI gui) {
-        String title = I18n.tr("console.access.title");
-        java.util.List<String> names = org.daemoxcp.web.security.AuthStore.admins().stream()
-                .map(org.daemoxcp.web.security.AuthStore.Admin::username).toList();
-        String text;
-        if (names.isEmpty()) {
-            text = I18n.tr("console.access.noAdmin");
-        } else {
-            String chosen = names.size() == 1 ? names.get(0)
-                    : new com.googlecode.lanterna.gui2.dialogs.ListSelectDialogBuilder<String>()
-                            .setTitle(title).setDescription(I18n.tr("console.access.which"))
-                            .addListItems(names.toArray(new String[0])).build().showDialog(gui);
-            if (chosen == null) return;
-            text = accessCode(chosen).text();
-        }
-        // The console's message window, which wraps its text: until 12/12/2026 this one was built here and did not, and
-        // the code's instructions were cut at the terminal's edge (WelcomeTest checked the wrap, not that it was used).
-        new org.daemoxcp.web.gui.Welcome(title, text, MessageDialogButton.OK).show(gui);
+    /** That the code leaves a trace, and whether its administrator was told by email. */
+    static String noticeText(org.daemoxcp.web.security.EmergencyCode.Given g) {
+        return I18n.tr("console.access.logged") + " " + I18n.tr(switch (g.notice()) {
+            case SENT -> "console.access.told";
+            case NOT_SENT -> "console.access.notTold";
+            case NO_EMAIL -> "console.access.noEmail";
+            case NO_MAIL_SERVER -> "console.access.noMailServer";
+            case FIRST -> "console.access.first";
+        }, java.util.Map.of("name", g.username()));
     }
 
     /** At startup: if no administrator can log in, how to do it. */
@@ -337,7 +337,7 @@ final class ConsoleCommands {
                 }
             }
 
-            String newPassword = showTextInputDialog(gui, I18n.tr("console.rootPw.title"), I18n.tr("console.rootPw.ask"));
+            String newPassword = org.daemoxcp.web.gui.MenuPages.write(gui, I18n.tr("console.rootPw.title"), I18n.tr("console.rootPw.ask"), "");
 
             // Refused as typed (rule r4), with the rule of the configuration's form: never trimmed, never any text.
             String problem = newPassword == null || newPassword.isEmpty() ? null : org.daemoxcp.web.gui.ModifyData.mysqlPasswordProblem(newPassword);

@@ -66,8 +66,22 @@ public class UpgradeCopiesTest {
                         && !prep.contains("\"mkdir -p \" + dir") && !prep.contains("\"tar -cf \" + dir"));
         String jump = Files.readString(Path.of("src/main/java/org/daemoxcp/web/system/VersionJump.java"));
         check("the jump's state folder is made 0700 too",
-                jump.contains("run(\"umask 077 && mkdir -p -m 700 \" + SystemUpgrade.BACKUP_FOLDER, 20)")
-                        && !jump.contains("run(\"mkdir -p \" + SystemUpgrade.BACKUP_FOLDER"));
+                jump.contains("createDirectories(jumpState.getParent(), java.nio.file.attribute.PosixFilePermissions.asFileAttribute(\n"
+                        + "                    java.nio.file.attribute.PosixFilePermissions.fromString(\"rwx------\")));") && !jump.contains("mkdir"));
+        Path before = VersionJump.jumpState;
+        Path there = Files.createTempDirectory("jump-state-");
+        try {
+            VersionJump.jumpState = there.resolve("backup/version-jump.json");
+            VersionJump.writeJumpState(new org.json.JSONObject().put("phase", "fetch"));
+            check("  written for real: the folder root's alone, and so the state in it", Files.isRegularFile(VersionJump.jumpState)
+                    && java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(VersionJump.jumpState.getParent())).equals("rwx------")
+                    && java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(VersionJump.jumpState)).equals("rw-------"));
+        } finally {
+            Files.deleteIfExists(VersionJump.jumpState);
+            Files.deleteIfExists(VersionJump.jumpState.getParent());
+            Files.deleteIfExists(there);
+            VersionJump.jumpState = before;
+        }
     }
 
     /** The preparation's two commands, as SystemStatus.run gives them to sh, under the panel's umask. */

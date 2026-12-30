@@ -210,7 +210,7 @@ public final class FreebsdRelease {
             boolean exists = run("test -f /usr/local/etc/rc.d/" + s[0] + " -o -f /etc/rc.d/" + s[0], 10).succeeded();
             if (!exists) continue;
             boolean active = run("service " + s[0] + " status >/dev/null 2>&1", 20).succeeded();
-            services.put(new JSONObject().put("name", s[0]).put("description", I18n.tr(s[1])).put("active", active));
+            services.put(new JSONObject().put("name", s[0]).put("description", s[1]).put("active", active));
         }
         r.put("services", services);
         add(checks, "services", I18n.tr("server.os.preflight.21"), "ok",

@@ -172,17 +172,24 @@ public final class Pages {
     }
 
     /**
-     * The project's and its author's links, in this order: the panel's repository, the DaemoxCP organisation, the
-     * author's website, "Buy me a coffee"; since 18/12/2026 also the FreeBSD operating system's site and our trademark
+     * The project's and its author's links, in this order: the project's website (since 28/12/2026: the guides are
+     * there), the panel's repository, the DaemoxCP organisation, the author's website, the three ways to donate (the same
+     * as the READMEs': "Buy me a coffee", since 28/12/2026 also PayPal and Patreon, by their names, without their
+     * logos); since 18/12/2026 also the FreeBSD operating system's site and our trademark
      * notices (the FreeBSD Foundation asks that its mark link to www.freebsd.org on websites; TRADEMARKS.md has every
      * owner's sentence). Each one: its address, its Font Awesome icon, the key of its words. The only brand icon is
      * GitHub's, on the link to our own repository, as GitHub's logo terms allow; no other company's logo.
      */
     static final String[][] PROJECT_LINKS = {
+            {"https://daemoxcp.github.io", "fas fa-house", "footer.site"},
             {"https://github.com/DaemoxCP/DaemoxCP-web", "fab fa-github", "footer.repo"},
             {"https://github.com/DaemoxCP", "fas fa-cubes", "footer.org"},
+            {"https://t.me/DaemoxCP", "fas fa-bullhorn", "footer.news"},
+            {"https://t.me/DaemoxCPchat", "fas fa-comments", "footer.chat"},
             {"https://www.pietrogdamico.com", "fas fa-user", "footer.author"},
             {"https://buymeacoffee.com/pietrogdamico", "fas fa-mug-hot", "footer.coffee"},
+            {"https://www.paypal.com/paypalme/pietrogdamico28", "fas fa-hand-holding-heart", "footer.paypal"},
+            {"https://www.patreon.com/cw/pietrogdamico", "fas fa-heart", "footer.patreon"},
             {"https://www.freebsd.org", "fas fa-server", "footer.freebsd"},
             {"https://github.com/DaemoxCP/DaemoxCP-web/blob/main/TRADEMARKS.md", "fas fa-scale-balanced", "footer.trademarks"}};
 
@@ -209,7 +216,7 @@ public final class Pages {
                 .append("            </nav>\n")
                 .append("            <p class=\"footer-notice mb-2\" lang=\"en\">{{t:footer.notice}}</p>\n")
                 .append("            <small>&copy; ").append(Year.now(ZoneOffset.UTC))
-                .append(" {{t:footer.text}}</small>\n")
+                .append(" {{FOOTER_TEXT}}</small>\n")
                 .append("        </div>\n")
                 .append("    </footer>\n").toString();
     }

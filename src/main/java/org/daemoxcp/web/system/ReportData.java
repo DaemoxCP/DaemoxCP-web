@@ -3,7 +3,6 @@ package org.daemoxcp.web.system;
 import java.sql.ResultSet;
 import java.time.Instant;
 import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import org.daemoxcp.web.Main;
@@ -60,9 +59,26 @@ final class ReportData {
      * disappearing: a report that is silent because the check failed is indistinguishable from a
      * report that is silent because everything is fine, and they are two opposite things.
      */
-    public static JSONObject reportData() {
+    public static JSONObject reportData() { return reportData(null); }
+
+    /**
+     * For a report that is sent: pkg's catalog and the list of the vulnerabilities are asked again first, so that its
+     * numbers are of now (until 28/12/2026 only DaemoxCP Mail did it, and here an email could judge on a list of days
+     * before). catalogWait: how long the catalog is waited for, at most; null for the preview, which only reads.
+     */
+    static JSONObject reportData(Integer catalogWait) {
         JSONObject r = new JSONObject();
         JSONArray toDo = new JSONArray();
+        boolean automatic = catalogWait != null && catalogWait > CatalogRefresh.PAGE_WAIT_SECONDS;
+        if (catalogWait != null) {
+            r.put("catalogAsked", CatalogRefresh.refresh(catalogWait).word());
+            // A site that does not answer is asked again before saying so: nobody waits for the automatic send.
+            VulnerabilityList.Download list = VulnerabilityList.download(automatic ? 3 : 1, java.time.Duration.ofSeconds(60));
+            r.put("vulnListAsked", list.done());
+            if (!list.done())
+                addToDo(toDo, 2, I18n.tr("mail.report.title.vulnDbNotDownloaded"), I18n.tr("server.report.todo.vulnListNotDownloaded", java.util.Map.of("why", list.why())),
+                        I18n.tr("server.report.where.updates"));
+        }
 
         // --- system ---
         JSONObject v = SystemStatus.version();
@@ -185,23 +201,27 @@ final class ReportData {
                     I18n.tr("server.report.reportData.3"));
 
         // --- services ---
-        JSONArray services = new JSONArray();
-        JSONArray down = new JSONArray();
-        for (String[] s : SystemUpgrade.SERVICES) {
-            boolean script = SystemStatus.run(
-                    "test -f /usr/local/etc/rc.d/\"$1\" -o -f /etc/rc.d/\"$1\"", 10, s[0]).succeeded();
-            if (!script) continue;   // not installed: it is not a stopped service
-            boolean active = SystemStatus.run("service \"$1\" status >/dev/null 2>&1", 20, s[0]).succeeded();
-            services.put(new JSONObject().put("name", s[0]).put("what", s[1]).put("active", active));
-            if (!active) down.put(s[0]);
+        JSONArray services = ReportServices.look(ReportPhp.services(ReportPhp.sitesOnServersPhp()));
+        r.put("services", services);
+        JSONObject stopped = ReportServices.down(services, java.util.Set.of("nginx", "php_fpm", "php-fpm", "mysql-server"), I18n.tr("server.report.where.services"));
+        if (stopped != null) toDo.put(stopped);
+        JSONObject notAtStart = ReportServices.notAtStart(services);
+        if (notAtStart != null) toDo.put(notAtStart);
+
+        // --- PHP: the jails the sites run in, which the server's pkg does not see ---
+        try {
+            r.put("php", ReportPhp.collect(toDo, automatic));
+        } catch (Exception e) {
+            LOGGER.log(java.util.logging.Level.WARNING, "[Report] PHP's jails could not be looked at", e);
+            addToDo(toDo, 3, I18n.tr("mail.report.title.phpUnchecked"), I18n.tr("server.report.todo.phpUnchecked"), I18n.tr("server.report.where.php"));
         }
-        r.put("services", services).put("servicesInactive", down);
-        if (down.length() > 0) {
-            StringBuilder n = new StringBuilder();
-            for (int i = 0; i < down.length(); i++) { if (i > 0) n.append(", "); n.append(down.getString(i)); }
-            addToDo(toDo, 0, I18n.tr("mail.report.title.servicesDown", java.util.Map.of("list", String.valueOf(n))),
-                    I18n.tr("server.report.reportData.6", java.util.Map.of("n", String.valueOf(n))), I18n.tr("server.report.where.services"));
-        }
+
+        // --- the panel's name, when the administrators use another one ---
+        String nameInUse = PanelName.usedInstead();
+        if (!nameInUse.isEmpty())
+            addToDo(toDo, 3, I18n.tr("mail.report.title.panelName", java.util.Map.of("name", nameInUse)),
+                    I18n.tr("server.report.todo.panelName", java.util.Map.of("name", nameInUse, "old", org.daemoxcp.web.security.PfPolicy.panelName())),
+                    I18n.tr("server.report.where.panelName"));
 
         // --- Kafka's connectors, when Kafka is installed: its services are among the services above ---
         try {
@@ -335,19 +355,19 @@ final class ReportData {
         return r.put("todo", ordered);
     }
 
-    /** A date of the support table (dd/MM/yyyy, copied by hand) in the report's date format. */
+    /** A date of the support table ("2027-09-30") in the report's language. */
     static String tableDate(String d) {
         try {
-            return java.time.LocalDate.parse(d, DateTimeFormatter.ofPattern("dd/MM/yyyy")).format(DateTimeFormatter.ofPattern(I18n.tr("server.report.date")));
+            return I18n.date(java.time.LocalDate.parse(d));
         } catch (Exception e) {
             return String.valueOf(d);
         }
     }
 
-    /** True if the release date (dd/MM/yyyy, from the table copied by hand) is more than {@code days} days ago; true if unknown. */
+    /** True if the release date ("2026-12-15") is more than {@code days} days ago; true if unknown. */
     static boolean releaseOlderThanDays(String release, long days) {
         try {
-            java.time.LocalDate d = java.time.LocalDate.parse(release, DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+            java.time.LocalDate d = java.time.LocalDate.parse(release);
             return java.time.temporal.ChronoUnit.DAYS.between(d, java.time.LocalDate.now()) > days;
         } catch (Exception e) {
             return true;
@@ -357,7 +377,7 @@ final class ReportData {
     /** An instant saved in UTC, in the report's date format and the server's time zone. */
     static String sinceText(String iso) {
         Instant i = PeriodicReport.instant(iso, ZoneId.systemDefault());
-        return i == null ? String.valueOf(iso) : i.atZone(ZoneId.systemDefault()).format(PeriodicReport.data());
+        return i == null ? String.valueOf(iso) : I18n.dateTime(i.atZone(ZoneId.systemDefault()), false);
     }
 
     /** Why Cloudflare's lists were not taken, in words: the same texts as the Settings page. Every key written in full. */
@@ -438,9 +458,7 @@ final class ReportData {
             // "expires in 0 days" (DAYS.between rounds towards zero).
             long days = fine.isBefore(now) ? -1 : java.time.temporal.ChronoUnit.DAYS.between(now, fine);
             return r.put("measured", true)
-                    .put("deadline", java.time.ZonedDateTime.ofInstant(fine,
-                            java.time.ZoneId.systemDefault())
-                            .format(PeriodicReport.data()))
+                    .put("deadline", I18n.dateTime(java.time.ZonedDateTime.ofInstant(fine, java.time.ZoneId.systemDefault()), false))
                     .put("days", days)
                     .put("expiresEpoch", fine.getEpochSecond())
                     .put("expired", fine.isBefore(now))

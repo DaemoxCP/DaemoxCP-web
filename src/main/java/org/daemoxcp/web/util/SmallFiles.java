@@ -1,16 +1,11 @@
 package org.daemoxcp.web.util;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.util.Set;
 
 /**
  * Small text files read by root without following a link in their place, without opening what is not a regular file
@@ -60,19 +55,9 @@ public final class SmallFiles {
         try {
             BasicFileAttributes a = Files.readAttributes(p, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
             if (!a.isRegularFile() || a.size() > max) return null;
-            try (SeekableByteChannel c = Files.newByteChannel(p, Set.of(StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS))) {
-                ByteArrayOutputStream out = new ByteArrayOutputStream((int) Math.min(a.size(), max));
-                ByteBuffer b = ByteBuffer.allocate(16 * 1024);
-                long total = 0;
-                while (c.read(b) > 0) {
-                    total += b.position();
-                    // It grew since its attributes were read: past the ceiling it is not read.
-                    if (total > max) return null;
-                    out.write(b.array(), 0, b.position());
-                    b.clear();
-                }
-                return out.toString(StandardCharsets.UTF_8);
-            }
+            byte[] b = OthersFile.read(p, max + 1);
+            // It grew since its attributes were read: past the ceiling it is not read.
+            return b.length > max ? null : new String(b, StandardCharsets.UTF_8);
         } catch (IOException | RuntimeException e) {
             return null;
         }

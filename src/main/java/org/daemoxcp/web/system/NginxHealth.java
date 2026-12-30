@@ -26,7 +26,7 @@ public final class NginxHealth {
         JSONArray issues = new JSONArray();
         JSONArray checks = new JSONArray();
 
-        // 1. Does nginx.conf exist (a regular file, not a link)?
+        // 1. Does nginx.conf exist (a regular file, or a link to one)?
         boolean confExists = NginxRepair.present();
         checks.put(check(I18n.tr("server.health.confExists"), confExists));
         if (!confExists) issues.put(I18n.tr("server.health.confMissing", java.util.Map.of("path", NGINX_CONF)));
@@ -135,7 +135,7 @@ public final class NginxHealth {
 
     private static boolean isNginxRunning() {
         // By its full path, never found through PATH.
-        return org.daemoxcp.web.util.Shell.run(java.time.Duration.ofSeconds(10), "/bin/pgrep", "-x", "nginx").success();
+        return org.daemoxcp.web.util.Shell.run(java.time.Duration.ofSeconds(10), "/bin/pgrep", "-U", "0", "-j", "none", "-x", "nginx").success();
     }
 
     private static boolean isPortListening(int port) {

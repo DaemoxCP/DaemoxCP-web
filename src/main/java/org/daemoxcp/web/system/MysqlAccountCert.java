@@ -1,5 +1,6 @@
 package org.daemoxcp.web.system;
 
+import org.daemoxcp.web.util.DiskCopy;
 import org.daemoxcp.web.util.Shell;
 
 import java.io.IOException;
@@ -277,7 +278,7 @@ public final class MysqlAccountCert {
     private static void copyCa(Path folder) throws IOException {
         Path tmp = MysqlCrl.db().resolve("account-ca.new");
         try {
-            Files.copy(ssl().resolve("ca-cert.pem"), tmp, StandardCopyOption.REPLACE_EXISTING);
+            DiskCopy.copy(ssl().resolve("ca-cert.pem"), tmp, StandardCopyOption.REPLACE_EXISTING);
             Files.move(tmp, folder.resolve(CA), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } finally {
             Files.deleteIfExists(tmp);

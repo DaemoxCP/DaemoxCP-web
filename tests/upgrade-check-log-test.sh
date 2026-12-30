@@ -25,7 +25,7 @@ cat > "$T/quiet.log" <<'EOF'
 === upgrade-panel.sh 2026-11-26-080000: second-start ===
 Panel pages written: 17 in /home/panel/admin_pages
 Starting in web-only mode: no on-screen menu.
-To see the menu again: stop this process and start it without --web.
+The menu can be opened beside it: the same line without --web, as root, in a terminal.
 Nov 25, 2026 8:21:17 AM org.daemoxcp.web.webserver.SSLWebServer createSSLContext
 INFO: TLS: 1 certificate(s), RSA key
 Nov 25, 2026 8:21:18 AM org.daemoxcp.web.webserver.SSLWebServer start
@@ -59,7 +59,7 @@ cat > "$T/separated-quiet.log" <<'EOF'
 === upgrade-panel.sh 2026-11-27-100000: second-start ===
 Panel pages written: 17 in /home/panel/admin_pages
 Starting in web-only mode: no on-screen menu.
-To see the menu again: stop this process and start it without --web.
+The menu can be opened beside it: the same line without --web, as root, in a terminal.
 Nov 27, 2026 1:01:33 AM org.daemoxcp.web.system.PanelSeparation startOrReason
 INFO: Panel web part started as daemoxcp_web (pid 30916) on port 2096; the root part answers only on /var/run/daemoxcp-web/root.sock
 [Report] Scheduler started (checks every 15 minutes whether it is time)
@@ -124,6 +124,28 @@ echo "== What stops even the first start =="
 check "a warning (a migration that went back)" 1 "$(outcome "$T/warning.log" first)"
 check "an exception" 1 "$(outcome "$T/exception.log" first)"
 check "two names for the same thing" 1 "$(outcome "$T/both.log" first)"
+
+echo "== What the panel of before said too =="
+printf 'WARNING: [A] of an older start\nStarting in web-only mode: no on-screen menu.\nWARNING: [B] how this server is made\nINFO: [C] fine\nDaemoxCP Web: the work at start is over\nWARNING: [D] weeks after its start\n' > "$T/before.log"
+said() {
+    printf 'Starting in web-only mode: no on-screen menu.\n%s\nINFO: DaemoxCP Web server started on port 2096\n' "$1" > "$T/after.log"
+    sh "$SCRIPT" --check-log "$T/after.log" "$2" "$T/before.log" > "$T/out" 2>&1
+    echo $?
+}
+check "the same words at its last start: a state of the server, go" 0 "$(said 'WARNING: [B] how this server is made' second)"
+check "  at an older start only (one of a version that went back, say): stopped" 1 "$(said 'WARNING: [A] of an older start' first)"
+check "  said after its start was over: stopped, it is not what a start says" 1 "$(said 'WARNING: [D] weeks after its start' first)"
+check "  other words: stopped" 1 "$(said 'WARNING: [B] how this server is made now' first)"
+# The web part's and the work part's logs have lines of their own for the same.
+printf 'WARNING: [A] of an older start\nStarting the work part\nWARNING: [B] how this server is made\nDaemoxCP Web work part as daemoxcp_work, pid 7, routes [x], no system commands\nWARNING: [D] weeks after its start\n' > "$T/before.log"
+check "the other parts' logs: the same words at the last start, go" 0 "$(said 'WARNING: [B] how this server is made' second)"
+check "  after it: stopped" 1 "$(said 'WARNING: [D] weeks after its start' first)"
+check "  before it: stopped" 1 "$(said 'WARNING: [A] of an older start' first)"
+for part in Web:web Work:work; do
+    java=$(dirname "$0")/../src/main/java/org/daemoxcp/web/${part%%:*}PartMain.java
+    check "  the ${part##*:} part does write both lines" 2 "$(grep -c "System.out.println(\"Starting the ${part##*:} part\");\|Product.NAME + \" ${part##*:} part \(on port\|as\) \"" "$java")"
+done
+check "  an exception is never excused" 1 "$(said 'java.lang.IllegalStateException: x' first)"
 
 echo
 [ "$failed" -eq 0 ] && { echo "ALL GREEN"; exit 0; }

@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
  * the console's NGINX + PHP installer made until 28/11/2026 and that nothing served: removed only when it is exactly
  * the installer's, never through a link, with admin_pages/ when that is left empty; kept, with a line that is not a
  * migration's, in every other case; silent at the second start. And the installer no longer makes it. Runs anywhere,
- * in a temporary folder; the last checks read Main.java from src/ next to it and parse the installer with sh -n.
+ * in a temporary folder; the last checks read ServerSetup.java from src/ next to it and parse the installer with sh -n.
  *
  *   java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.NginxDefaultRootTest
  */
@@ -126,10 +126,10 @@ public class NginxDefaultRootTest {
             String repairs = i < 0 || j < 0 ? "" : code.substring(i, j);
             int pages = repairs.indexOf("OldPageFiles.run();"), web = repairs.indexOf("NginxDefaultRoot.run();");
             check("bootRepairs() runs it, after the old pages' cleanup", web > 0 && pages > 0 && web > pages);
-            // The console's menu is Main's (the start is RootPartStart's since CLASS-SPLIT.md stage 4).
-            String menu = Files.readString(Path.of("src/main/java/org/daemoxcp/web/Main.java"));
-            check("the console runs the installer with no argument",
-                    menu.contains("executeScriptFirst(\"./install_scripts/install_nginx_php.sh\", I18n.tr(\"console.job.nginx\"))"));
+            // The menu's installation is ServerSetup's (28/12/2026).
+            String setup = Files.readString(Path.of("src/main/java/org/daemoxcp/web/ServerSetup.java"));
+            check("the installation runs the installer with no argument", setup.contains("script(\"install_nginx_php.sh\", Map.of())")
+                    && setup.contains("new ProcessBuilder(\"/bin/sh\", scripts.resolve(name).toString())"));
         }
 
         System.out.println(failed == 0 ? "\nALL OK" : "\n" + failed + " CHECKS FAILED");

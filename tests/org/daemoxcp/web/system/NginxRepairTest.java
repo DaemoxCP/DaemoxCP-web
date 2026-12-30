@@ -204,13 +204,18 @@ public class NginxRepairTest {
 
             fresh(null, null);
             Path elsewhere = Files.createTempFile("nginx-target", ".conf");
-            Files.writeString(elsewhere, "events {}\n");
+            Files.writeString(elsewhere, "events {}\nhttp {\n}\n");
+            answer.set(null);
             Files.createSymbolicLink(NginxRepair.conf, elsewhere);
-            tests.set(0);
             NginxRepair.Result link = NginxRepair.fixFile();
-            check("nginx.conf a link: left alone, said, its target untouched",
-                    !link.changed() && link.failed().equals(List.of(I18n.tr("server.health.fix.notRegular")))
-                            && Files.isSymbolicLink(NginxRepair.conf) && "events {}\n".equals(Files.readString(elsewhere)) && tests.get() == 0);
+            check("nginx.conf a link to a file of theirs: that one repaired, the link stays (" + link.failed() + ")", link.changed() && link.failed().isEmpty()
+                    && Files.isSymbolicLink(NginxRepair.conf) && NginxRepair.repaired(Files.readString(elsewhere)).fixed().isEmpty());
+            Files.delete(NginxRepair.conf);
+            Files.createSymbolicLink(NginxRepair.conf, elsewhere.resolveSibling("missing"));
+            tests.set(0);
+            link = NginxRepair.fixFile();
+            check("  one that leads nowhere: left alone, said", !link.changed() && link.failed().equals(List.of(I18n.tr("server.health.fix.notRegular")))
+                    && Files.isSymbolicLink(NginxRepair.conf) && tests.get() == 0);
             Files.delete(elsewhere);
 
             conf = fresh(null, null);
@@ -243,9 +248,10 @@ public class NginxRepairTest {
             Path target = Files.createTempFile("nginx-target", ".conf");
             Files.writeString(target, noBlock);
             Files.createSymbolicLink(NginxRepair.conf, target);
-            boolean throughLink = NginxRepair.text() == null && !NginxRepair.present();
+            boolean throughLink = noBlock.equals(NginxRepair.text()) && NginxRepair.present();
             Files.delete(target);
-            check("the text read for the page: the file's; none for no file, none through a link", asFile && noFile && throughLink);
+            boolean toNothing = NginxRepair.text() == null && !NginxRepair.present();
+            check("the text read for the page: the file's, as nginx reads it, through a link too; none for no file", asFile && noFile && throughLink && toNothing);
         } finally {
             NginxControl.test = realTest;
             NginxRepair.conf = Path.of(NginxRepair.NGINX_CONF);

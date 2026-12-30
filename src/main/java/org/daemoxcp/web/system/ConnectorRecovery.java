@@ -169,7 +169,7 @@ public final class ConnectorRecovery {
         if (why == null) {
             // In lowercase, as ConnectorOwnUsers: the update program reads FAILED in a line of a start as a failure.
             if (OTHER.put(name, true) == null)
-                LOGGER.warning("[ConnectorRecovery] the connector " + name + " has failed for a reason a restart does not mend (" + cause(trace)
+                LOGGER.info("[ConnectorRecovery] the connector " + name + " has failed for a reason a restart does not mend (" + cause(trace)
                         + "): left as it is, look at it on the Kafka page");
             return false;
         }

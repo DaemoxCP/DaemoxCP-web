@@ -111,7 +111,7 @@ public final class MysqlSslDir {
         try {
             if (secure()) reloadTls();
         } catch (Throwable t) {
-            LOGGER.warning("[MysqlSslDir] not applied: " + t.getMessage());
+            org.daemoxcp.web.db.MysqlLocal.notDone(LOGGER, "[MysqlSslDir] not applied", t);
         }
     }
 
@@ -178,7 +178,7 @@ public final class MysqlSslDir {
         try {
             mysql = lookup.lookupPrincipalByGroupName(MYSQL);
         } catch (UserPrincipalNotFoundException e) {
-            LOGGER.info("[MysqlSslDir] LEFT: " + dir + ": there is no mysql group on this system");
+            LOGGER.info("[MysqlSslDir] left as it is: " + dir + ": there is no mysql group on this system");
             return false;
         }
         GroupPrincipal work;

@@ -1,9 +1,9 @@
 package org.daemoxcp.web.system;
 
+import org.daemoxcp.web.util.FileText;
 import org.daemoxcp.web.util.Shell;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -52,6 +52,53 @@ public final class MysqlTlsConf {
         folder(file.toAbsolutePath().getParent());
         AtomicReplace.text(file, text, RIGHTS);
     }
+
+    /**
+     * These settings in the file, in place of the ones it has; what else an administrator wrote there stays, and so do its rights when
+     * mysqld can read it. A list of revoked certificates that is not given stays when its file is there: without the file MySQL has no TLS.
+     */
+    public static void set(Path file, Map<String, String> settings) throws IOException {
+        folder(file.toAbsolutePath().getParent());
+        String before = Files.isRegularFile(file) ? FileText.read(file) : "", list = settings(before).get("ssl-crl");
+        Map<String, String> now = new LinkedHashMap<>(settings);
+        if (now.get("ssl-crl") == null && list != null && Files.isRegularFile(Path.of(list))) now.remove("ssl-crl");
+        String after = with(before, now);
+        if (!after.equals(before)) AtomicReplace.textKeepingRights(file, after, RIGHTS);
+        readable(file);
+    }
+
+    /** A file of MySQL's with these settings in [mysqld], each in the place of the one it has, or after the others; one without a value goes. Pure. */
+    static String with(String text, Map<String, String> settings) {
+        Map<String, String> left = new LinkedHashMap<>(), names = new java.util.HashMap<>();
+        settings.forEach((k, v) -> { names.put(key(k), k); if (v != null) left.put(k, v); });
+        List<String> out = new java.util.ArrayList<>();
+        boolean mysqld = false;
+        int end = -1;
+        for (String raw : text.isEmpty() ? new String[0] : text.replaceFirst("\\n$", "").split("\n", -1)) {
+            String l = raw.strip();
+            if (l.startsWith("[")) mysqld = l.replaceFirst("\\s*[#;].*$", "").equals("[mysqld]");
+            else if (mysqld && !l.startsWith("#") && !l.startsWith(";")) {
+                String k = names.get(key(l.split("=", 2)[0]));
+                if (k != null) {
+                    String v = left.remove(k);
+                    if (v == null) continue;
+                    raw = l.contains("=") && l.split("=", 2)[1].strip().equals(v) ? raw : k + "=" + v;
+                }
+            }
+            out.add(raw);
+            if (mysqld && !l.isEmpty()) end = out.size();
+        }
+        if (!left.isEmpty()) {
+            if (end < 0) {
+                out.add("[mysqld]");
+                end = out.size();
+            }
+            out.addAll(end, left.entrySet().stream().map(e -> e.getKey() + "=" + e.getValue()).toList());
+        }
+        return String.join("\n", out) + "\n";
+    }
+
+    private static String key(String name) { return name.strip().toLowerCase(java.util.Locale.ROOT).replace('_', '-').replaceFirst("^loose-", ""); }
 
     /** The folder and the ones above it that are missing, each with FOLDER_RIGHTS (Files.createDirectories: the umask's). */
     static void folder(Path dir) throws IOException {
@@ -123,7 +170,7 @@ public final class MysqlTlsConf {
     static String ownFile() throws IOException {
         Path cnf = MysqlSocket.myCnf();
         if (cnf == null) return null;
-        Map<String, String> had = settings(Files.readString(cnf, StandardCharsets.UTF_8));
+        Map<String, String> had = settings(FileText.read(cnf));
         Path ssl = MysqlSslDir.path();
         for (String[] f : new String[][]{{"ssl-ca", "ca-cert.pem"}, {"ssl-cert", "server-cert.pem"}, {"ssl-key", "server-key.pem"}})
             if (!ssl.resolve(f[1]).toString().equals(had.get(f[0]))) return null;
@@ -133,7 +180,7 @@ public final class MysqlTlsConf {
         if (!Files.exists(conf, LinkOption.NOFOLLOW_LINKS))
             write(conf, "[mysqld]\nssl-ca=" + had.get("ssl-ca") + "\nssl-cert=" + had.get("ssl-cert") + "\nssl-key=" + had.get("ssl-key")
                     + "\nrequire_secure_transport=" + (on(had.get("require-secure-transport")) ? "ON" : "OFF") + "\n");
-        org.daemoxcp.web.handlers.mysql.MysqlConfigApi.writeMyCnf(cnf, withoutTls(Files.readString(cnf, StandardCharsets.UTF_8)));
+        org.daemoxcp.web.handlers.mysql.MysqlConfigApi.writeMyCnf(cnf, withoutTls(FileText.read(cnf)));
         return "MySQL's TLS settings moved from " + cnf + " to " + conf + ", the same ones: MySQL not restarted";
     }
 
@@ -261,7 +308,7 @@ public final class MysqlTlsConf {
             String made = readable(conf);
             if (made != null) LOGGER.info("[MysqlTlsConf] DONE: " + made);
             if (!PackageServices.runsOrStarts("mysql-server")) return;
-            Map<String, String> want = settings(Files.readString(conf, StandardCharsets.UTF_8));
+            Map<String, String> want = settings(FileText.read(conf));
             String root = org.daemoxcp.web.security.PanelSecrets.mysqlRootPassword();
             org.daemoxcp.web.db.MysqlLocal.ready(root);
             try (Connection c = org.daemoxcp.web.db.MysqlLocal.connect("root", root, "mysql", 5000)) {
@@ -271,7 +318,7 @@ public final class MysqlTlsConf {
                 else LOGGER.info("[MysqlTlsConf] DONE: " + r);
             }
         } catch (Throwable t) {
-            LOGGER.warning("[MysqlTlsConf] not checked at this start: " + t.getMessage());
+            org.daemoxcp.web.db.MysqlLocal.notDone(LOGGER, "[MysqlTlsConf] not checked at this start", t);
         }
     }
 }

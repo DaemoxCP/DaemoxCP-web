@@ -93,8 +93,8 @@ public final class Routes {
             "package_preflight", "update_job_status", "versions", "branch_status", "branch_preview",
             "os_versions", "os_instructions", "os_verify", "be_list", "jump_status",
             "jump_libraries", "reboot_preview", "site_limits_status", "os_preflight", "rc_status", "rc_preview",
-            "rc_remove_preview", "f2b_status", "f2b_preview", "panel_release", "panel_release_check", "jails_updates_status",
-            "panel_update_status", "package_turn", "reboot_state", "interruption_status", "os_patch_status", "install_check",
+            "rc_remove_preview", "f2b_status", "f2b_preview", "bans_status", "panel_release", "panel_release_check", "jails_updates_status",
+            "panel_update_status", "package_turn", "reboot_state", "interruption_status", "os_patch_status", "install_check", "time_status", "dns_status", "dns_check", "hand_status", "panel_name_status",
         SETTINGS, "panel_release_auto", "report_status", "report_save", "report_password_clear", "report_test",
             "report_preview", "report_send", "proxy_status", "proxy_check", "proxy_accept", "panel_port_from",
             "http_redirect_status", "http_redirect", "addresses_status", "addresses_step", "ip_family", "panel_door_status", "panel_door_check");
@@ -207,6 +207,8 @@ public final class Routes {
         r.add(new Route("/mysql_user_site", Access.api(DB_VIEW, DB_MANAGE), org.daemoxcp.web.handlers.mysql.MysqlUserSite::new));
         r.add(new Route("/delete_mysql_user", Access.api(DB_MANAGE), DeleteMysqlUser::new));
         r.add(new Route("/change_mysql_user", Access.api(DB_MANAGE), ChangeMysqlUserPassword::new));
+        // It hands out a password: confirmed first, every time the confirmation is over.
+        r.add(new Route("/mysql_user_password", Access.api(DB_MANAGE).confirmingEvery(), org.daemoxcp.web.handlers.mysql.MysqlUserPassword::new));
         r.add(new Route("/change-mysql-password", Access.page(DB_MANAGE), () -> new SimplePage(PanelContent::getChangeMysqlPasswordHtml)));
         r.add(new Route("/update_mysql_description", Access.api(DB_MANAGE), UpdateMysqlDescription::new));
         r.add(new Route("/primary_keys", Access.page(DB_VIEW), () -> new SimplePage(PanelContent::getPrimaryKeysHtml)));
@@ -250,6 +252,7 @@ public final class Routes {
                 .reading("report_status", "report_preview", "proxy_status", "http_redirect_status", "addresses_status", "panel_door_status", "panel_door_check"), SystemApi::new));
         r.add(new Route("/updates", Access.page(SYSTEM_VIEW), () -> new SimplePage(PanelContent::getUpdatesHtml)));
         r.add(new Route("/server", Access.page(SYSTEM_VIEW), () -> new SimplePage(PanelContent::getServerHtml)));
+        r.add(new Route("/security", Access.page(SYSTEM_VIEW), () -> new SimplePage(PanelContent::getSecurityHtml)));
         r.add(new Route("/cron", Access.page(SYSTEM_VIEW), () -> new SimplePage(PanelContent::getCronHtml)));
         r.add(new Route("/cron_api", Access.api(SYSTEM_VIEW, SYSTEM_MANAGE), CronApi::new));
         r.add(new Route("/admins", Access.page(ADMINS), () -> new SimplePage(PanelContent::getAdminsHtml)));

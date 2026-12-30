@@ -82,6 +82,9 @@ public class PhpPageTargetTest {
 
     public static void main(String[] args) throws Exception {
         Path root = Files.createTempDirectory("phppage");
+        java.lang.reflect.Field lock = org.daemoxcp.web.system.PackageQueue.class.getDeclaredField("turnLock");   // never the server's own
+        lock.setAccessible(true);
+        lock.set(null, root.resolve("package-turn.lock"));
         PhpTarget.Runner keepR = PhpTarget.runner;
         PhpTarget.AsNobody keepN = PhpTarget.asNobody;
         try {

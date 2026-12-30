@@ -9,6 +9,7 @@ import org.daemoxcp.web.system.OwnPorts;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
@@ -33,6 +34,7 @@ public class ModifyData {
     private FormLayout.Box panelHost;
     private FormLayout.Box panelSslCert;
     private FormLayout.Box panelSslCertKey;
+    private final GivenKey givenKey = new GivenKey();
     private FormLayout.Box panelSslChain;
     private FormLayout.Box panelSessionPrefix;
     private FormLayout.Box panelUsername;
@@ -41,7 +43,7 @@ public class ModifyData {
     private Button submitButton;
     private Button exitButton;
     private final DatabaseManager database_manager;
-    private WindowBasedTextGUI gui;
+    private MultiWindowTextGUI gui;
     private Window window;
     /** The port saved now: it is not asked again whose it is (OwnPorts). */
     private int savedPort = -1;
@@ -110,7 +112,7 @@ public class ModifyData {
                 savedPort = OwnPorts.number(result.getString("panel_port"));
                 setTextSafe(panelHost, result.getString("panel_ip"));
                 setTextSafe(panelSslCert, result.getString("panel_ssl_cert"));
-                setTextSafe(panelSslCertKey, database_manager.panelTlsKey());
+                panelSslCertKey.setText(givenKey.shown(database_manager.panelTlsKey()));
                 setTextSafe(panelSslChain, result.getString("panel_ssl_origin_cert"));
                 setTextSafe(panelSessionPrefix, result.getString("panel_sessions_prefix"));
                 setTextSafe(panelUsername, result.getString("panel_username"));
@@ -132,16 +134,28 @@ public class ModifyData {
             case PORT -> panelPort;
             case HOST -> panelHost;
             case CERTIFICATE -> panelSslCert;
-            case KEY -> panelSslCertKey;
+            case KEY -> null;
             case USERNAME -> panelUsername;
             case EMAIL -> panelAdminEmail;
         };
-        return box.getText();
+        return box == null ? givenKey.meant(panelSslCertKey.getText()) : box.getText();
     }
 
-    /** Menu option 2: one question at a time, or the whole form. */
+    /** What is saved now, as a fingerprint: a running panel is started again only when something changed. */
+    public static String saved() {
+        try (ResultSet r = org.daemoxcp.web.Main.dbManager.get_data_config()) {
+            if (!r.next()) return "";
+            StringBuilder b = new StringBuilder();
+            for (String c : List.of("panel_port", "panel_ip", "panel_ssl_cert", "panel_ssl_origin_cert", "panel_sessions_prefix")) b.append(r.getString(c)).append('\n');
+            return b.append(org.daemoxcp.web.Main.dbManager.panelTlsKey()).toString();
+        } catch (SQLException e) {
+            return "";
+        }
+    }
+
+    /** The menu's step 2: one question at a time, or the whole form. */
     public void open(MultiWindowTextGUI gui) {
-        int how = GuidedSetup.choose(gui, I18n.tr("console.cfg.title"), I18n.tr("console.guide.choose"),
+        int how = MenuPages.pick(gui, I18n.tr("console.cfg.title"), I18n.tr("console.guide.choose"),
                 I18n.tr("console.guide.stepByStep"), I18n.tr("console.guide.allTogether"), I18n.tr("console.cancel"));
         if (how == 0) new GuidedSetup(gui, this).run();
         else if (how == 1) show(gui);
@@ -156,7 +170,7 @@ public class ModifyData {
         if (!certificate.strip().equals(typed().cert().strip())) panelSslChain.setText("");
         panelHost.setText(host);
         panelSslCert.setText(certificate);
-        panelSslCertKey.setText(key);
+        panelSslCertKey.setText(givenKey.shown(key));
         panelUsername.setText(username);
         panelAdminEmail.setText(email);
         return submit();
@@ -181,7 +195,7 @@ public class ModifyData {
                 .add(I18n.tr("console.cfg.mysql"), panelMysqlRootPassword, I18n.tr("console.cfg.mysqlHint", Map.of("chars", PASSWORD_HINT)));
         this.window = form.window(gui.getScreen().getTerminalSize(), I18n.tr("console.cfg.title"), "",
                 I18n.tr("console.cfg.settings"), I18n.tr("console.allowedChars"), this::onExit, submitButton, exitButton);
-        gui.addWindowAndWait(window);
+        Page.open(gui, window);
     }
 
     private String resolvedCert = "", resolvedKey = "", resolvedChain = "";
@@ -193,7 +207,7 @@ public class ModifyData {
 
     private Typed typed() {
         return new Typed(panelPort.getText(), panelHost.getText(), panelSessionPrefix.getText(), panelUsername.getText(),
-                panelAdminEmail.getText(), panelMysqlRootPassword.getText(), panelSslCert.getText(), panelSslCertKey.getText(),
+                panelAdminEmail.getText(), panelMysqlRootPassword.getText(), panelSslCert.getText(), value(Field.KEY),
                 panelSslChain.getText());
     }
 

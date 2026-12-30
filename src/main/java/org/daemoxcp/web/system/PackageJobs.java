@@ -19,21 +19,14 @@ public final class PackageJobs {
 
     /**
      * Starts a package job in its own thread after taking the turn: one at a time (PackageQueue). If the turn is
-     * another's, or the list of a job that did not close is on disk, nothing starts and the answer says why.
+     * another's, or the list of a job that did not close is on disk, nothing starts and the answer says why. The panel
+     * resumes it by itself if it is interrupted (JobResume.of).
      *
      * @param id    the job's id, also the turn's
      * @param type  the job's type, for the log on disk ("guided_update", "update_everything")
      * @param label what the job is, in the language of whoever started it
      * @param kind  a short name for the thread and for the way back's name ("guided-update")
      * @param work  the steps; they set the job's status, the end is written here
-     */
-    public static JSONObject startOnTurn(String id, String type, String label, String kind, Consumer<UpdateJob> work) {
-        return start(id, type, label, kind, work, true, null, null);
-    }
-
-    /**
-     * Like {@link #startOnTurn}, for a job the panel resumes by itself if it is interrupted (JobResume.of).
-     *
      * @param ended run once at its end, however it went: also when its boot environment could not be made and no step ran
      */
     public static JSONObject startResumable(String id, String type, String label, String kind, JSONObject resume, Consumer<UpdateJob> work,
@@ -42,7 +35,7 @@ public final class PackageJobs {
     }
 
     /**
-     * Like {@link #startOnTurn}, without the package job's boot environment, for jobs that change no package of the
+     * Like {@link #startResumable}, without the package job's boot environment, for jobs that change no package of the
      * server: FreeBSD's patches (OsPatchSteps) make a boot environment of their own only when there is something to
      * install, a PHP jail takes its own ZFS snapshot (JailSteps), and the package job's would be removed at the end
      * anyway, since no package of the server changed.

@@ -4,6 +4,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import org.daemoxcp.web.cloudflare.CloudflareManager;
 import org.daemoxcp.web.i18n.I18n;
+import org.daemoxcp.web.util.FileText;
 
 import java.io.IOException;
 import java.net.InetAddress;
@@ -196,8 +197,8 @@ public final class VirtualHost {
         try (DirectoryStream<Path> ds = Files.newDirectoryStream(vhosts)) {
             for (Path p : ds) {
                 String f = p.getFileName().toString();
-                // A link is not a virtual host of the panel's: whoever reads or rewrites the file would follow it.
-                if (!f.endsWith(".conf") || f.contains(".backup") || !Files.isRegularFile(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)) continue;
+                // A link of root's (the folder is root's alone) to a file of theirs is a virtual host too: nginx reads it.
+                if (!f.endsWith(".conf") || f.contains(".backup") || !Files.isRegularFile(p)) continue;
                 String name = f.substring(0, f.length() - 5);
                 if (acceptableName(name)) names.add(name);
             }
@@ -265,7 +266,7 @@ public final class VirtualHost {
             if (other.equals(vhost)) continue;
             String conf;
             try {
-                conf = Files.readString(vhosts.resolve(other + ".conf"), StandardCharsets.UTF_8);
+                conf = FileText.read(vhosts.resolve(other + ".conf"));
             } catch (IOException e) {
                 throw new IOException("cannot read the configuration of " + other, e);
             }
@@ -475,7 +476,7 @@ public final class VirtualHost {
         Path conf = vhosts.resolve(vhost + ".conf");
         String text;
         try {
-            text = Files.readString(conf, StandardCharsets.UTF_8);
+            text = FileText.read(conf);
         } catch (IOException e) {
             LOGGER.log(Level.WARNING, "The nginx file of " + vhost + " not read", e);
             return error(500, I18n.tr("server.vhost.cantRead", Map.of("error", e.getClass().getSimpleName())));
@@ -504,7 +505,7 @@ public final class VirtualHost {
         Path conf = vhosts.resolve(vhost + ".conf");
         String text;
         try {
-            text = Files.readString(conf, StandardCharsets.UTF_8);
+            text = FileText.read(conf);
         } catch (IOException e) {
             LOGGER.log(Level.WARNING, "The nginx file of " + vhost + " not read", e);
             return error(500, I18n.tr("server.vhost.cantRead", Map.of("error", e.getClass().getSimpleName())));

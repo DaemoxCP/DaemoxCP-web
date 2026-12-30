@@ -1,5 +1,6 @@
 package org.daemoxcp.web.scripts;
 
+import org.daemoxcp.web.util.LinkKept;
 import java.io.File;
 import java.io.IOException;
 import java.net.URISyntaxException;
@@ -28,6 +29,8 @@ public class KafkaScript {
                 + "# It keeps the data and the connectors that are there: only KAFKA_RESET_DATA=1, which the panel sets\n"
                 + "# after a backup for the move to KRaft and for the upgrade from Kafka 3 to 4, empties /var/db/kafka.\n"
                 + "# It ends with an error when something did not work: the panel then does not record Kafka as installed.\n"
+                + "# sysrc: its new file beside rc.conf, not in /tmp: with the power gone right after, rc.conf would be empty.\n"
+                + LinkKept.SYSRC
                 + "\n"
                 + "set -e\n"
                 + "\n"
@@ -118,6 +121,11 @@ public class KafkaScript {
                 pkg info -e librdkafka || MISSING="${MISSING} librdkafka"
                 if [ -n "${MISSING}" ]; then
                     echo "  installing:${MISSING}"
+                    pkg install -F -y ${MISSING}
+                fi
+                # Before the package puts its files there: until 30/12/2026 they went into somebody's own linked folder.
+                """ + org.daemoxcp.web.util.LinkTarget.shell("/usr/local/etc/kafka", "/usr/local/etc/kafka/server.properties", "/usr/local/etc/kafka/connect-distributed.properties") + """
+                if [ -n "${MISSING}" ]; then
                     pkg install -y ${MISSING}
                 else
                     echo "  kafka and librdkafka already installed, nothing to install"
@@ -226,6 +234,12 @@ public class KafkaScript {
                 if [ -f "${AUTH_DIR}/server-auth.properties" ]; then
                     AUTH=1
                 fi
+                # The files of before, with their rights (one holds the users' passwords): what was changed by hand is not lost.
+                BEFORE=$(date -u +%Y%m%dT%H%M%SZ)
+                for f in server.properties connect-distributed.properties; do
+                    [ ! -f "${KAFKA_ETC}/${f}" ] || cp -p "${KAFKA_ETC}/${f}" "${KAFKA_ETC}/${f}.before-${BEFORE}"
+                done
+                sync
                 cat > "${KAFKA_ETC}/server.properties" <<KAFKACONF
                 # ============================================================
                 # KRaft - single node, combined broker + controller.
@@ -391,7 +405,9 @@ public class KafkaScript {
                 if [ -d "${DEBEZIUM_DIR}/debezium-connector-mysql" ]; then
                     mv "${DEBEZIUM_DIR}/debezium-connector-mysql" "${DEBEZIUM_DIR}/debezium-connector-mysql.old"
                 fi
+                # From /tmp, another file system on ZFS: a copy, on the disk before the one that worked goes.
                 mv "${WORK}/new" "${DEBEZIUM_DIR}/debezium-connector-mysql"
+                sync
                 rm -rf "${DEBEZIUM_DIR}/debezium-connector-mysql.old" "${WORK}"
                 chown -R root:wheel "${DEBEZIUM_DIR}"
                 # Readable by Kafka Connect (it runs as kafka) whatever umask this script runs with: under the panel
@@ -570,7 +586,7 @@ public class KafkaScript {
 
                 # Check 6: Connect internal topics exist
                 echo -n "[6/7] Kafka Connect internal topics: "
-                TOPICS=$(${KAFKA_BIN}/kafka-topics.sh --bootstrap-server 127.0.0.1:${KAFKA_PORT} ${CLIENT_CONF} --list 2>/dev/null)
+                TOPICS=$(${KAFKA_BIN}/kafka-topics.sh --bootstrap-server 127.0.0.1:${KAFKA_PORT} ${CLIENT_CONF} --list 2>/dev/null || true)
                 MISSING_TOPICS=""
                 echo "$TOPICS" | grep -q 'connect-configs' || MISSING_TOPICS="$MISSING_TOPICS connect-configs"
                 echo "$TOPICS" | grep -q 'connect-offsets' || MISSING_TOPICS="$MISSING_TOPICS connect-offsets"
@@ -584,14 +600,21 @@ public class KafkaScript {
 
                 # Check 7: Connect REST API responds
                 echo -n "[7/7] Kafka Connect REST API: "
-                sleep 5
-                REST_CODE="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 5 --max-time 10 http://127.0.0.1:${KAFKA_CONNECT_PORT}/ 2>/dev/null)"
+                # It takes a minute to open its port, and until it is ready it answers 404: asked again for two minutes. Until
+                # 28/12/2026 once, after five seconds: curl's refused connection ended the whole script (set -e), and an
+                # installation that had gone well was said to have failed.
+                REST_CODE=000; REST_TRIES=0
+                while [ ${REST_TRIES} -lt 60 ] && [ "${REST_CODE}" != "200" ] && [ "${REST_CODE}" != "401" ]; do
+                    sleep 2
+                    REST_CODE="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 5 --max-time 10 http://127.0.0.1:${KAFKA_CONNECT_PORT}/ 2>/dev/null || true)"
+                    REST_TRIES=$((REST_TRIES + 1))
+                done
                 if [ "${REST_CODE}" = "200" ]; then
                     echo "OK (responding)"
                 elif [ "${REST_CODE}" = "401" ]; then
                     echo "OK (responding, with its password)"
                 else
-                    echo "NOT RESPONDING (it may still be starting, wait 30s)"
+                    echo "NOT RESPONDING after two minutes: see /var/log/kafka and service kafka_connect status"
                 fi
 
                 # Summary
@@ -627,26 +650,6 @@ public class KafkaScript {
                 echo "  (the panel turns Kafka's authentication on right after this installation: only the panel and"
                 echo "   Kafka Connect get in, with the passwords in ${AUTH_DIR}, readable by root only)"
                 echo ""
-                echo "Debezium MySQL connector example saved to: ${KAFKA_ETC}/debezium-mysql-example.json"
-                cat > "${KAFKA_ETC}/debezium-mysql-example.json" <<DEBEZIUM_EOF
-                {
-                  "name": "mysql-connector",
-                  "config": {
-                    "connector.class": "io.debezium.connector.mysql.MySqlConnector",
-                    "database.hostname": "127.0.0.1",
-                    "database.port": "3306",
-                    "database.user": "root",
-                    "database.password": "YOUR_PASSWORD",
-                    "database.server.id": "54001",
-                    "database.ssl.mode": "preferred",
-                    "topic.prefix": "mydb",
-                    "database.include.list": "mydb",
-                    "heartbeat.interval.ms": "60000",
-                    "schema.history.internal.kafka.bootstrap.servers": "127.0.0.1:${KAFKA_PORT}",
-                    "schema.history.internal.kafka.topic": "schema-changes.mydb"
-                  }
-                }
-                DEBEZIUM_EOF
                 echo "Connectors are created from the panel's Kafka page: Kafka Connect's REST API has a password only the panel holds."
                 echo ""
                 """;
@@ -665,9 +668,8 @@ public class KafkaScript {
             Path filePath = Paths.get(fileName);
 
             Files.createDirectories(directoryPath);
-            Files.writeString(filePath, this.data, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
-
-            filePath.toFile().setExecutable(true, true);
+            // Another file under the name, never this one emptied: an installation at work is reading it (29/12/2026)
+            org.daemoxcp.web.system.AtomicReplace.text(filePath, this.data, "rwx------");
             this.written = true;
         } catch (IOException | URISyntaxException e) {
             LOGGER.log(java.util.logging.Level.WARNING, "An error occurred while writing the file: " + e.getMessage(), e);

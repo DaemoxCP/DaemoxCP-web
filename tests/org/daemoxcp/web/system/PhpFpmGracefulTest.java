@@ -126,6 +126,8 @@ public class PhpFpmGracefulTest {
         check("a pool's section is not [global]: its lines stay, the directive goes into [global]", inPoolAfter != null
                 && inPoolAfter.startsWith("[global]\n; Written by DaemoxCP Web:")
                 && inPoolAfter.endsWith("[www]\nprocess_control_timeout = 3s\n;process_control_timeout = 0\n"));
+        check("another time written by hand is shown beside the panel's", PhpFpmGraceful.panels("[global]\nprocess_control_timeout = 5s\n")
+                .equals("[global]\nprocess_control_timeout = 10s\n") && PhpFpmGraceful.panels(t).equals(t) && PhpFpmGraceful.panels(PKG).equals(t));
         check("no [global] section: nothing", PhpFpmGraceful.withGrace("[www]\nlisten = /var/run/x.sock\n") == null
                 && PhpFpmGraceful.withGrace("") == null);
         check("a second [global] after a pool: the directive there counts as set",
@@ -165,6 +167,7 @@ public class PhpFpmGracefulTest {
 
         Files.writeString(conf, PKG);
         Files.setPosixFilePermissions(conf, PosixFilePermissions.fromString("rw-r-----"));
+        HandEdits.in(Files.createTempDirectory("notes"));
         reset();
         newPasses = true; oldPasses = true; fpmRuns = true; reloadWorks = true;
         PhpFpmGraceful.ensureAtBoot();
@@ -187,6 +190,7 @@ public class PhpFpmGracefulTest {
 
         Files.writeString(conf, PKG);
         reset();
+        HandEdits.in(Files.createTempDirectory("notes"));
         newPasses = false; oldPasses = true;
         PhpFpmGraceful.ensureAtBoot();
         check("refused while the file of before passes: the file of before untouched", Files.readString(conf).equals(PKG));
@@ -208,6 +212,7 @@ public class PhpFpmGracefulTest {
 
         Files.writeString(conf, PKG);
         reset();
+        HandEdits.in(Files.createTempDirectory("notes"));
         newPasses = true; oldPasses = true; fpmRuns = true; reloadWorks = false;
         PhpFpmGraceful.ensureAtBoot();
         check("running, the reload refused: written, said NOT reloaded", Files.readString(conf).equals(PhpFpmGraceful.withGrace(PKG))
@@ -251,6 +256,7 @@ public class PhpFpmGracefulTest {
         jailText = PKG;
         Files.writeString(jailConf, PKG);
         reset();
+        HandEdits.in(Files.createTempDirectory("notes"));
         jailRuns = true; jailNewPasses = true; jailOldPasses = true; jailFpmRuns = true;
         PhpFpmGraceful.jailsAtBoot();
         check("running jail: written", Files.readString(jailConf).equals(PhpFpmGraceful.withGrace(PKG)));
@@ -269,6 +275,7 @@ public class PhpFpmGracefulTest {
 
         Files.writeString(jailConf, PKG);
         reset();
+        HandEdits.in(Files.createTempDirectory("notes"));
         jailNewPasses = false; jailOldPasses = true;
         PhpFpmGraceful.jailsAtBoot();
         check("refused in the jail while the file of before passes: put back", Files.readString(jailConf).equals(PKG));
@@ -284,6 +291,7 @@ public class PhpFpmGracefulTest {
 
         Files.writeString(jailConf, PKG);
         reset();
+        HandEdits.in(Files.createTempDirectory("notes"));
         jailRuns = false;
         PhpFpmGraceful.jailsAtBoot();
         check("stopped jail: written without a test, nothing run in it", Files.readString(jailConf).equals(PhpFpmGraceful.withGrace(PKG))

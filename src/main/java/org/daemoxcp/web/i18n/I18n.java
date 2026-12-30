@@ -364,10 +364,24 @@ public final class I18n {
                 .withLocale(Locale.forLanguageTag(current())));
     }
 
-    /** A moment in the current language, as the pages write it (panelDateTime); with the seconds for a job's log. */
+    /** A moment in the current language, as the pages write it (panelDateTime); with the seconds for a job's log. A plain space before AM: Java's narrow one is a box on some terminals. */
     public static String dateTime(java.time.ZonedDateTime when, boolean seconds) {
         return when.format(java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.MEDIUM,
-                seconds ? java.time.format.FormatStyle.MEDIUM : java.time.format.FormatStyle.SHORT).withLocale(Locale.forLanguageTag(current())));
+                seconds ? java.time.format.FormatStyle.MEDIUM : java.time.format.FormatStyle.SHORT).withLocale(Locale.forLanguageTag(current()))).replace('\u202f', ' ');
+    }
+
+    /** A moment kept in UTC ("2026-12-30T00:13:47Z"), as the current language writes one, still in UTC; what is not one comes back as it was. */
+    public static String utc(String iso) {
+        try {
+            return dateTime(java.time.Instant.parse(iso).atZone(java.time.ZoneOffset.UTC), false);
+        } catch (java.time.format.DateTimeParseException e) { return iso; }
+    }
+
+    /** The server's own clock as its commands say it ("2026-12-30 00:02"), as the current language writes one; what is not one comes back as it was. */
+    public static String local(String said) {
+        try {
+            return dateTime(java.time.LocalDateTime.parse(said.replace(' ', 'T')).atZone(java.time.ZoneOffset.UTC), false);
+        } catch (java.time.format.DateTimeParseException e) { return said; }
     }
 
     /** The language of the process outside a request: the console's (ConsoleCommands.chooseConsoleLanguage), or null. */
@@ -386,6 +400,19 @@ public final class I18n {
     /** A text with its values in the language of the current request. The result is not HTML. */
     public static String tr(String key, Map<String, ?> params) {
         return t(current(), key, params);
+    }
+
+    /**
+     * A sentence kept from somebody else's request (the name of a job, with its turn), in the language of who reads it now; as it
+     * is when it is no whole text of the dictionary. Until 30/12/2026 the name of a job begun by the panel itself was in Italian
+     * for everybody.
+     */
+    public static String forReader(String text) {
+        String lang = current();
+        if (bundle(lang).containsValue(text)) return text;
+        for (String l : LANGUAGES)
+            for (Map.Entry<String, String> e : bundle(l).entrySet()) if (e.getValue().equals(text)) return t(lang, e.getKey());
+        return text;
     }
 
     /**

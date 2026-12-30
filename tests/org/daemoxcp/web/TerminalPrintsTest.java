@@ -46,7 +46,7 @@ public class TerminalPrintsTest {
     }
 
     /** The classes that talk to the person at the terminal: their prints are their job. */
-    static final Set<String> TERMINAL = Set.of("Main.java", "ConsoleCommands.java", "RootPartStart.java",
+    static final Set<String> TERMINAL = Set.of("Main.java", "ConsoleCommands.java", "RootPartStart.java", "ServerSetup.java",
             "WebPartMain.java", "WorkPartMain.java");
     static final String TERMINAL_FOLDER = "org/daemoxcp/web/gui/";
     /** The prints kept on purpose outside those classes: a file, and the start of each print it may keep. */
@@ -64,6 +64,9 @@ public class TerminalPrintsTest {
      * format writes an exception's trace that way into its line (EnglishLogFormat, 21/12/2026).
      */
     static final Pattern PRINT = Pattern.compile("System\\s*\\.\\s*(out|err)\\s*\\.\\s*(print|println|printf|format)\\s*\\(|\\.printStackTrace\\s*\\(\\s*(\\)|System\\s*\\.)");
+
+    /** Lanterna's own wait looks for a key a thousand times a second: 6 % of a processor for a menu left open (29/12/2026). */
+    static final Pattern WAIT = Pattern.compile("\\.(addWindowAndWait|waitUntilClosed|waitForWindowToClose)\\(");
 
     /** The lines of a source that print, each as "line: text". */
     static List<String> prints(String source) {
@@ -122,12 +125,14 @@ public class TerminalPrintsTest {
             System.out.println("  run it from the repository's folder");
             System.exit(2);
         }
+        List<String> waits = new ArrayList<>();
         List<String> found = new ArrayList<>(), colored = new ArrayList<>();
         java.util.Set<String> keptSeen = new java.util.HashSet<>();
         int read = 0;
         try (Stream<Path> files = Files.walk(root)) {
             for (Path p : files.filter(x -> x.toString().endsWith(".java")).sorted().toList()) {
                 read++;
+                if (WAIT.matcher(Files.readString(p, StandardCharsets.UTF_8)).find()) waits.add(root.relativize(p).toString());
                 if (terminal(p)) continue;
                 String name = root.relativize(p).toString().replace('\\', '/');
                 for (String hit : escapes(Files.readString(p, StandardCharsets.UTF_8))) colored.add(name + ":" + hit);
@@ -143,6 +148,8 @@ public class TerminalPrintsTest {
         check(read + " sources read, outside the terminal's classes no print (" + found.size() + ")", read > 200 && found.isEmpty());
         colored.forEach(f -> System.out.println("    " + f));
         check("  outside the terminal's classes no escape code of a color (" + colored.size() + ")", colored.isEmpty());
+        check("  every window waits with Page.open: Lanterna's own wait keeps the processor busy " + waits,
+                waits.isEmpty() && WAIT.matcher("gui.addWindowAndWait(w);").find() && WAIT.matcher("w.waitUntilClosed();").find());
         int keptCount = KEPT.values().stream().mapToInt(List::size).sum();
         check("  the prints kept on purpose are still there (" + keptSeen.size() + " of " + keptCount + ")", keptSeen.size() == keptCount);
 

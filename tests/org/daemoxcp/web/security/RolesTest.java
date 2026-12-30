@@ -305,6 +305,7 @@ public class RolesTest {
         Map<String, String[]> confirmedEvery = new java.util.LinkedHashMap<>();
         confirmedEvery.put("/api/vhost_key", new String[]{"GET", "/api/vhost_key?vhostname=example.com", null});
         confirmedEvery.put("/api/website_backups/download", new String[]{"GET", "/api/website_backups/download?file=a_20261205_101010.zip", null});
+        confirmedEvery.put("/mysql_user_password", new String[]{"POST", "/mysql_user_password", "{}"});
         confirmedEvery.put("/modify_virtualhost", new String[]{"POST", "/modify_virtualhost", "{}"});
         confirmedEvery.put("/delete_vhost", new String[]{"POST", "/delete_vhost", "{}"});
         confirmedEvery.put("/api/website_backups/delete", new String[]{"POST", "/api/website_backups/delete", "{}"});
@@ -314,7 +315,7 @@ public class RolesTest {
             FakeExchange r = call(routes.get(e.getKey()), e.getValue()[0], e.getValue()[1], e.getValue()[2], justIn);
             if (r.status != 403 || called != 0 || !"needed".equals(r.responseHeaders.getFirst(Access.CONFIRMATION_HEADER))) passed.add(e.getKey());
         }
-        check("just signed in, not confirmed: the key, a backup's download or deletion, a site deleted or changed ask who you are"
+        check("just signed in, not confirmed: the key, a backup's download or deletion, a site deleted or changed and a database user's password ask who you are"
                 + (passed.isEmpty() ? "" : " (passed: " + passed + ")"), passed.isEmpty());
         check("  the GETs that hand out a secret need it, the list of backups does not",
                 routes.get("/api/vhost_key").needsConfirmation("GET", null) && routes.get("/api/website_backups/download").needsConfirmation("GET", null)

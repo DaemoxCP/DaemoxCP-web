@@ -43,7 +43,7 @@ function databasePassword() {
 
 /*
  * The field of a new password (Pages.newPassword): shown or hidden, generated and then shown, copied. After the saving
- * the card says the account and its password once (Pages.newPasswordSaved): the panel does not show it again.
+ * the card says the account and its password (Pages.newPasswordSaved); later, "Reveal" in the databases list does.
  */
 function newPasswordVisible(input, visible) {
     const button = document.querySelector('[data-action="newPasswordShow"][data-field="' + input.id + '"]');

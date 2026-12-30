@@ -1042,6 +1042,7 @@ public class SiteAcmeTest {
         Path keepConf = AcmeLog.conf, keepPackage = AcmeLog.packageConf, keepProgram = AcmeSh.program;
         Path sample = Path.of("/usr/local/etc/newsyslog.conf.d/acme.sh.conf.sample");   // the package's file as it installs it
         Path dir = Files.createTempDirectory(base, "newsyslog.");
+        HandEdits.in(Files.createDirectories(dir.resolve("notes")));    // another folder than the renewals' of before: nothing noted of it
         try {
             AcmeLog.conf = dir.resolve("daemoxcp-acme.conf");
             AcmeLog.packageConf = dir.resolve("acme.sh.conf");
@@ -1064,8 +1065,11 @@ public class SiteAcmeTest {
             Files.copy(sample, AcmeLog.packageConf, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             Path elsewhere = Files.writeString(dir.resolve("elsewhere"), "keep");
             Files.createSymbolicLink(AcmeLog.conf, elsewhere);
-            check("a link in the file's place: the file put there, what the link named untouched", AcmeLog.ensure()
-                    && Files.isRegularFile(AcmeLog.conf, LinkOption.NOFOLLOW_LINKS) && read(elsewhere).equals("keep"));
+            check("a link somebody put in the file's place: it stays, what it leads to untouched", !AcmeLog.ensure()
+                    && Files.isSymbolicLink(AcmeLog.conf) && read(elsewhere).equals("keep"));
+            HandEdits.use(org.daemoxcp.web.system.Redrawn.place(AcmeLog.file()));
+            check("  the panel's asked for on the page: a file in its place, what the link led to untouched",
+                    Files.isRegularFile(AcmeLog.conf, LinkOption.NOFOLLOW_LINKS) && read(AcmeLog.conf).equals(AcmeLog.text()) && read(elsewhere).equals("keep"));
             AcmeSh.program = dir.resolve("no-acme.sh");
             check("acme.sh not installed: the file removed (newsyslog stops at an unknown owner, and with it every rotation)",
                     AcmeLog.ensure() && !Files.exists(AcmeLog.conf, LinkOption.NOFOLLOW_LINKS) && !AcmeLog.ensure());

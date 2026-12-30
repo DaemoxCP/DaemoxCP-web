@@ -135,8 +135,9 @@ public class ExactRoutesTest {
                 && html.contains("<title>" + titleEn + " - ") && count(html, "<h1") == 1 && html.contains(">" + titleEn + "</h1>")
                 && html.contains(EN.getString("notFound.text")) && html.contains("href=\"/\"") && html.contains(EN.getString("notFound.back"))
                 && "en".equals(page.responseHeaders.getFirst("Content-Language")));
-        check("  nothing left to fill, nothing written in it to run or to style", !html.contains("{{")
-                && !Pattern.compile("<script>|<style|\\sstyle=|\\son[a-z]+=").matcher(html).find());
+        java.util.regex.Matcher inline = Pattern.compile("\\{\\{.{0,30}|<script>|<style|\\sstyle=|\\son[a-z]+=.{0,30}").matcher(html);
+        String found = inline.find() ? inline.group() : "";
+        check("  nothing left to fill, nothing written in it to run or to style" + (found.isEmpty() ? "" : ": " + found), found.isEmpty());
         FakeExchange pageIt = ask(slash, "/robots.txt", "it-IT,it;q=0.9");
         String italian = esc(IT.getString("notFound.title"));
         check("  in Italian for an Italian browser", pageIt.text().contains("<html lang=\"it\"") && pageIt.text().contains(">" + italian + "</h1>")

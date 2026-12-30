@@ -153,6 +153,12 @@ public class PfConfFileTest {
         check("two more in the same second: two more copies, none written over (" + named(backups, "pf\\.conf\\..*") + ")",
                 again.done() && third.done() && named(backups, "pf\\.conf\\..*").size() == 3
                         && Files.readString(again.backup()).equals(GOOD2) && Files.readString(third.backup()).equals(GOOD));
+        // A comment of somebody's own, not in UTF-8: the copy could not be made, and pf.conf no longer changed (until 29/12/2026).
+        byte[] latin = ("# caff\u00e8\n" + GOOD).getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+        Files.write(conf, latin);
+        PfConfFile.Replaced letters = PfConfFile.replace(conf, GOOD2);
+        check("a pf.conf with a letter not in UTF-8 is replaced, and its copy is the same to the byte",
+                letters.done() && java.util.Arrays.equals(Files.readAllBytes(letters.backup()), latin));
 
         System.out.println("\n== 2. loadOrPutBack()");
         check("pf takes it: loaded once", PfConfFile.loadOrPutBack(conf, GOOD) == null && loads().equals(List.of("-f " + conf))
@@ -170,7 +176,14 @@ public class PfConfFileTest {
         Files.delete(dir.resolve("disabled"));
 
         System.out.println("\n== 3. A link in place of pf.conf");
+        // Somebody's own, in a folder of root's: written, and the link stays; in one everybody writes in: not
         Path target = dir.resolve("elsewhere");
+        Files.writeString(target, GOOD2);
+        Path theirs = Files.createSymbolicLink(dir.resolve("pf-theirs.conf"), target);
+        PfConfFile.Replaced done = PfConfFile.replace(theirs, GOOD);
+        check("the file it leads to is written, and the link stays (" + done.refused() + ")", done.done() && Files.readString(target).equals(GOOD) && Files.isSymbolicLink(theirs));
+        target = Files.createDirectory(dir.resolve("open")).resolve("elsewhere");
+        Files.setPosixFilePermissions(target.getParent(), java.nio.file.attribute.PosixFilePermissions.fromString("rwxrwxrwx"));
         Files.writeString(target, "untouched\n");
         Path link = dir.resolve("pf-link.conf");
         Files.createSymbolicLink(link, target);

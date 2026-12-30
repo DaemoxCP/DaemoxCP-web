@@ -59,26 +59,28 @@ public class EditVhostPage implements HttpHandler {
             org.daemoxcp.web.system.SiteConfig.Settings settings = org.daemoxcp.web.system.SiteConfig.settings(vhost);
             String aliases = java.util.Arrays.stream(settings.aliases().trim().split("\\s+")).filter(a -> !a.isEmpty())
                     .collect(java.util.stream.Collectors.joining(", "));
-            String documentRoot = org.daemoxcp.web.system.VirtualHost.sitesRoot().resolve(vhost).resolve("public_html").toString();
+            String documentRoot = org.daemoxcp.web.system.SiteConfig.folder(vhost);
 
             // The certificate and its chain, never the key: the page no longer carries it (SITES-OUT-OF-ROOT.md stage 6a).
             // It leaves the server only on request (/api/vhost_key), confirmed every time.
             java.nio.file.Path ssl = org.daemoxcp.web.system.VirtualHost.sslFolder(vhost);
-            java.nio.file.Path certFile = ssl.resolve(vhost + ".crt"), caFile = ssl.resolve(vhost + ".ca-bundle.crt");
+            java.nio.file.Path caFile = ssl.resolve(vhost + ".ca-bundle.crt");
+            org.daemoxcp.web.system.SiteConfig.Certificate named = org.daemoxcp.web.system.SiteConfig.certificate(vhost);
+            String certContent = named.text();
+            htmlContent = htmlContent.replace("{by_hand}", org.daemoxcp.web.system.SiteConfig.byHand(vhost) ? "" : " hidden");
             htmlContent = htmlContent.replace("{vhost}", I18n.escapeHtml(vhost));
             htmlContent = htmlContent.replace("{aliases}", I18n.escapeHtml(aliases));
             htmlContent = htmlContent.replace("{document_root}", I18n.escapeHtml(documentRoot));
 
             // Never followed, never a FIFO, never more than a certificate (SmallFiles, security review of 01/12/2026, F68).
-            if (org.daemoxcp.web.util.SmallFiles.present(certFile)) {
-                String certContent = org.daemoxcp.web.util.SmallFiles.certificate(certFile);
+            if (!certContent.isEmpty()) {
                 htmlContent = htmlContent.replace("{cert}", I18n.escapeHtml(certContent));
             } else {
-                LOGGER.warning("Certificate file not found: " + certFile);
+                LOGGER.warning("Certificate not readable: " + named.file());
                 htmlContent = htmlContent.replace("{cert}", "File not found");
             }
 
-            if (org.daemoxcp.web.util.SmallFiles.present(caFile)) {
+            if (named.panels() && org.daemoxcp.web.util.SmallFiles.present(caFile)) {
                 String caContent = org.daemoxcp.web.util.SmallFiles.certificate(caFile);
                 // If the file is empty or does not contain a valid certificate, show a message
                 if (caContent.trim().isEmpty() || !caContent.contains("-----BEGIN")) {

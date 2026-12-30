@@ -179,11 +179,11 @@ public class VhostStage1Test {
             Files.delete(SiteLogs.conf);
             Files.writeString(base.resolve("outside/newsyslog"), "someone's\n");
             Files.createSymbolicLink(SiteLogs.conf, base.resolve("outside/newsyslog"));
-            check("  a link in its place: replaced by the panel's file, what it pointed to untouched", SiteLogs.ensure() && !Files.isSymbolicLink(SiteLogs.conf)
+            check("  a link in its place is somebody's: left, and what it points to untouched", !SiteLogs.ensure() && Files.isSymbolicLink(SiteLogs.conf)
                     && Files.readString(base.resolve("outside/newsyslog")).equals("someone's\n"));
             Files.delete(SiteLogs.cronFile);
             Files.createSymbolicLink(SiteLogs.cronFile, base.resolve("outside/newsyslog"));
-            check("  a link in cron's file's place: replaced, what it pointed to untouched", SiteLogs.ensure() && !Files.isSymbolicLink(SiteLogs.cronFile)
+            check("  a link in cron's file's place: the same", !SiteLogs.ensure() && Files.isSymbolicLink(SiteLogs.cronFile)
                     && Files.readString(base.resolve("outside/newsyslog")).equals("someone's\n"));
             if ("root".equals(System.getProperty("user.name"))) {
                 // With a user this machine has (www): an unknown one makes newsyslog say "error in config file" and skip

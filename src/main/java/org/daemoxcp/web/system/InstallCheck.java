@@ -5,6 +5,7 @@ import org.daemoxcp.web.i18n.I18n;
 import org.daemoxcp.web.security.AuthStore;
 import org.daemoxcp.web.security.PemTls;
 import org.daemoxcp.web.security.PfPolicy;
+import org.daemoxcp.web.util.FileText;
 import org.daemoxcp.web.util.Shell;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -61,11 +62,17 @@ public final class InstallCheck {
         /** The base system installed as packages (pkgbase): freebsd-update, and the panel with it, does not update it. */
         boolean packagedBase;
         Boolean zfs = true, proc = true, procAtBoot = true, clock = true, dns = true;
+        /** The ports it needs that somebody else's program holds: "443 (httpd)". */
+        List<String> portsTaken = List.of();
+        /** The links the panel does not write through (LinkKept). */
+        List<String> links = List.of();
         /** In MB; below zero when not known. */
         long freeMb = -1, memoryMb = -1;
         /** The panel's folder, when only root can enter it; and what to say when it is not the jar's. */
         String folder = "", otherFolder = "";
         String host = "";
+        /** The name its administrators open it with, when no passkey is for the one it has (PanelName); or "". */
+        String nameInUse = "";
         int port = 2096;
         boolean certificate;
         List<String> certificateErrors = List.of();
@@ -79,6 +86,16 @@ public final class InstallCheck {
         OutsideCheck.Result outside;
         boolean pf;
         boolean onlyFromCloudflare, everyoneByChoice;
+        /** pf's rules are somebody's own, which the panel leaves alone. */
+        boolean pfYours;
+        /** The file pf reads: /etc/pf.conf, unless rc.conf names another one. */
+        String pfFile = "/etc/pf.conf";
+        /** The server's firewall is ipfw, FreeBSD's other one: pf is not turned on beside it. */
+        boolean ipfw;
+        /** Why pf refuses /etc/pf.conf as it is now, or "": it would start without a rule with the server. */
+        String pfRefused = "";
+        /** Why pf refuses the administrator's own rules, which are then left out, or "". */
+        String ownRulesRefused = "";
         boolean nginx, nginxRuns, php, phpRuns, mysql, mysqlRuns;
         /** Which PHP the sites run on: the jails' (as every installation makes it), the server's own, or both. */
         boolean phpInJails = true, phpOnServer, phpOnServerRuns;
@@ -87,14 +104,16 @@ public final class InstallCheck {
         /** MySQL not installed (its installation did not finish) and one set aside: what to write to put it back; or empty. */
         String mysqlAside = "";
         Boolean guarded;
+        /** fail2ban at work, in a pf.conf that is not the panel's and without its line: the panel refuses the banned ones itself. */
+        boolean guardedByItself;
         /** The sites' FTP server turned on from the panel, and whether it lets somebody in. */
         boolean ftp, ftpAnswers;
         /** Running now, but not at the next start of the server: the name people know, what to write after sysrc. */
         Map<String, String> notAtBoot = new java.util.LinkedHashMap<>();
         /** Off, and not enabled either: "service x start" would do nothing. The item's id, what to write after sysrc. */
         Map<String, String> offAndNotEnabled = new java.util.HashMap<>();
-        /** An administrator with a passkey; with an email only; whether there is an administrator at all. */
-        boolean passkey, email;
+        /** An administrator with a passkey; one with an email; whether the panel has a mail server to send the codes with. */
+        boolean passkey, email, mailServer;
         boolean serviceWritten, serviceOn;
         String workPart = "";
     }
@@ -128,6 +147,8 @@ public final class InstallCheck {
         else if (f.procAtBoot != null && !f.procAtBoot) out.add(look("procAtBoot", Map.of()));
         if (f.clock != null && !f.clock) out.add(look("clock", Map.of()));
         if (f.dns != null && !f.dns) out.add(wrong("dns", Map.of()));
+        if (!f.links.isEmpty()) out.add(wrong("link", Map.of("list", String.join(", ", f.links))));
+        if (!f.portsTaken.isEmpty()) out.add(wrong("portsTaken", Map.of("list", String.join(", ", f.portsTaken))));
         if (f.freeMb >= 0) {
             Map<String, String> v = Map.of("free", gigabytes(f.freeMb), "needed", gigabytes(SPACE_NEEDED));
             out.add(f.freeMb < SPACE_NEEDED ? wrong("space", v) : f.freeMb < SPACE_LOW ? look("space", v) : ok("space", v));
@@ -139,6 +160,7 @@ public final class InstallCheck {
         Map<String, String> v = Map.of("name", f.host.isEmpty() ? "-" : f.host);
         if (!PemTls.dnsName(f.host)) out.add(wrong("name", v));
         else if (f.sites.contains(f.host.toLowerCase(Locale.ROOT))) out.add(wrong("nameOfASite", v));
+        else if (!f.nameInUse.isEmpty()) out.add(look("nameInUse", Map.of("name", f.host, "other", f.nameInUse)));
         else out.add(ok("name", v));
     }
 
@@ -159,14 +181,17 @@ public final class InstallCheck {
 
     /** The port on the server, then the panel as a stranger finds it, then pf. */
     private static void reached(Facts f, List<Item> out) {
-        Map<String, String> v = Map.of("port", String.valueOf(f.port), "who", f.listener, "service", Product.ID, "log", RcService.LOG);
+        Map<String, String> v = Map.of("port", String.valueOf(f.port), "who", f.listener, "service", Product.ID, "log", RcService.LOG, "file", f.pfFile);
         if (f.panelListens) out.add(ok("port", v));
         else if (f.listener.isEmpty()) out.add(look("portOff", v));
         else out.add(wrong("portTaken", v));
         // Asked only when there is something to answer: with the panel off, Cloudflare's error would say the same thing twice.
         if (f.outside != null)
             out.add(new Item("outside", f.outside.state(), I18n.tr("server.installCheck.outside"), f.outside.text(), f.outside.fix()));
-        if (!f.pf) out.add(look("pfOff", v));
+        if (!f.pfRefused.isEmpty()) out.add(wrong("pfRefused", Map.of("why", f.pfRefused)));
+        if (!f.ownRulesRefused.isEmpty()) out.add(look("pfOwnRules", Map.of("why", f.ownRulesRefused, "service", Product.ID)));
+        if (!f.pf) out.add(look(f.ipfw ? "ipfw" : "pfOff", v));
+        else if (f.pfYours) out.add(look("pfYours", v));
         else if (f.onlyFromCloudflare) out.add(ok("pf", v));
         else if (f.everyoneByChoice) out.add(look("pfEveryone", v));
         // Without the proxy the rule does not apply: "outside" (or the name) has said it already.
@@ -181,7 +206,7 @@ public final class InstallCheck {
         if (f.nginx && f.php && f.phpOnServer) out.add(service(f, "phpOnServer", true, f.phpOnServerRuns));
         if (!f.mysql && !f.mysqlAside.isEmpty()) out.add(look("mysqlAside", Map.of("command", f.mysqlAside)));
         else out.add(service(f, "mysql", f.mysql, f.mysqlRuns));
-        if (f.nginx && f.guarded != null) out.add(f.guarded ? ok("fail2ban", Map.of()) : look("fail2ban", Map.of()));
+        if (f.nginx && f.guarded != null) out.add(f.guarded ? ok("fail2ban", Map.of()) : f.guardedByItself ? ok("fail2banOwnPf", Map.of()) : look("fail2ban", Map.of()));
         // Off is how it is until somebody wants it: nothing to say.
         if (f.ftp) out.add(service(f, "ftp", true, f.ftpAnswers));
     }
@@ -193,7 +218,7 @@ public final class InstallCheck {
 
     private static void access(Facts f, List<Item> out) {
         Map<String, String> v = Map.of("service", Product.ID);
-        out.add(f.passkey ? ok("signIn", v) : f.email ? look("signInEmail", v) : look("signInNone", v));
+        out.add(f.passkey ? ok("signIn", v) : !f.email ? look("signInNone", v) : f.mailServer ? look("signInEmail", v) : look("signInCode", v));
         out.add(!f.serviceWritten ? look("bootNone", v) : f.serviceOn ? ok("boot", v) : look("bootOff", v));
         if (!f.notAtBoot.isEmpty()) out.add(look("bootOthers", Map.of("names", String.join(", ", f.notAtBoot.keySet()), "values", String.join(" ", f.notAtBoot.values()))));
         if (!f.workPart.isEmpty()) out.add(wrong("workPart", Map.of("reason", f.workPart)));
@@ -219,12 +244,12 @@ public final class InstallCheck {
     private static Item unknown(String id, Map<String, String> v) { return item(id, OutsideCheck.State.UNKNOWN, v); }
 
     /** What the same thing is called in each of its cases: its title is one. */
-    private static final Map<String, String> TITLES = Map.ofEntries(Map.entry("nameOfASite", "name"),
+    private static final Map<String, String> TITLES = Map.ofEntries(Map.entry("nameOfASite", "name"), Map.entry("nameInUse", "name"),
             Map.entry("certificateNone", "certificate"), Map.entry("certificateOwn", "certificate"), Map.entry("certificateProxy", "certificate"),
             Map.entry("portOff", "port"), Map.entry("portTaken", "port"), Map.entry("procAtBoot", "proc"),
-            Map.entry("pfOff", "pf"), Map.entry("pfEveryone", "pf"), Map.entry("pfNotYet", "pf"),
+            Map.entry("pfOff", "pf"), Map.entry("ipfw", "pf"), Map.entry("pfRefused", "pf"), Map.entry("pfOwnRules", "pf"), Map.entry("pfYours", "pf"), Map.entry("pfEveryone", "pf"), Map.entry("pfNotYet", "pf"),
             Map.entry("nginxNone", "nginx"), Map.entry("phpNone", "php"), Map.entry("phpPatches", "php"), Map.entry("phpOnServer", "php"), Map.entry("mysqlNone", "mysql"), Map.entry("mysqlAside", "mysql"),
-            Map.entry("signInEmail", "signIn"), Map.entry("signInNone", "signIn"),
+            Map.entry("signInEmail", "signIn"), Map.entry("signInCode", "signIn"), Map.entry("fail2banOwnPf", "fail2ban"), Map.entry("signInNone", "signIn"),
             Map.entry("bootNone", "boot"), Map.entry("bootOff", "boot"), Map.entry("bootOthers", "boot"));
 
     /** The texts: the title "server.installCheck.<title>", then "<id>.ok", or "<id>.text" and "<id>.fix". */
@@ -233,32 +258,6 @@ public final class InstallCheck {
         boolean good = state == OutsideCheck.State.OK;
         return new Item(id, state, I18n.tr("server.installCheck." + TITLES.getOrDefault(id, id)),
                 I18n.tr(k + (good ? ".ok" : ".text"), v), good ? "" : I18n.tr(k + ".fix", v));
-    }
-
-    // ===================== What to do next =====================
-
-    /**
-     * The next step of the installation, for the menu, or empty when there is none: the first of the README's steps that
-     * is not done. From what the panel knows by itself, without commands: the menu is drawn often. Pure.
-     */
-    static String next(boolean name, boolean nginx, boolean php, boolean mysql, boolean canSignIn, boolean service) {
-        String step = !name ? "name" : !nginx ? "nginx" : !php ? "php" : !mysql ? "mysql" : !canSignIn ? "start" : !service ? "boot" : "";
-        return step.isEmpty() ? "" : I18n.tr("console.next." + step);
-    }
-
-    /** {@link #next} from the panel's own configuration; empty when it cannot be read. */
-    public static String nextStep() {
-        try (ResultSet r = Main.dbManager.get_data_config()) {
-            if (!r.next()) return "";
-            boolean name = PemTls.dnsName(r.getString("panel_ip"));
-            boolean nginx = r.getInt("nginx_installed") == 1, php = r.getInt("php_installed") == 1, mysql = r.getInt("mysql_installed") == 1;
-            boolean canSignIn = AuthStore.admins().stream().anyMatch(a -> a.hasEmail() || !AuthStore.passkeysOf(a.id()).isEmpty());
-            if (name && nginx && !php && PhpJails.serverBehind()) return I18n.tr("console.next.patches");
-            return next(name, nginx, php, mysql, canSignIn, Files.exists(Path.of(RcService.SCRIPT_PATH)));
-        } catch (Exception e) {
-            LOGGER.log(java.util.logging.Level.FINE, "The next step is not known", e);
-            return "";
-        }
     }
 
     // ===================== Before an installation =====================
@@ -271,6 +270,25 @@ public final class InstallCheck {
         Facts f = new Facts();
         readServer(f);
         return stops(f, jail);
+    }
+
+    /** FreeBSD has patches this server does not: PHP's jail, which starts from them, may not be made. Not known counts as no. */
+    public static boolean behindPatches() {
+        String host = run(10, "/bin/freebsd-version", "-u").outputTrim();
+        return PhpJails.serverBehind() || PhpJails.newerThanHost(host, PatchLook.newest(host));
+    }
+
+    /** After an installation from the menu: what of the server's services is not as it must be, a line each. */
+    public static List<String> afterInstalling() {
+        Facts f = new Facts();
+        readPanel(f);
+        readServices(f);
+        List<Item> items = new ArrayList<>();
+        services(f, items);
+        List<String> out = new ArrayList<>();
+        for (Item i : items)
+            if (i.state() == OutsideCheck.State.WRONG || i.state() == OutsideCheck.State.LOOK && !i.id().equals("mysqlNone")) out.add(i.text() + " " + i.fix());
+        return out;
     }
 
     /** The items of the server that stop an installation: what was found, and what to do. Pure. */
@@ -317,12 +335,14 @@ public final class InstallCheck {
         Shell.Result mounts = run(10, "/sbin/mount", "-p");
         if (mounts.success()) f.proc = mounts.output().lines().anyMatch(l -> l.matches("\\S+\\s+/proc\\s.*"));
         try {
-            f.procAtBoot = Files.readString(Path.of("/etc/fstab")).lines().anyMatch(l -> l.matches("\\s*[^#\\s]\\S*\\s+/proc\\s.*"));
+            f.procAtBoot = FileText.read(Path.of("/etc/fstab")).lines().anyMatch(l -> l.matches("\\s*[^#\\s]\\S*\\s+/proc\\s.*"));
         } catch (Exception e) {
             f.procAtBoot = null;
         }
         f.clock = run(15, "/usr/sbin/service", "ntpd", "onestatus").success();
         f.dns = resolves("pkg.freebsd.org") || resolves("www.freebsd.org");
+        f.links = org.daemoxcp.web.util.LinkKept.refused();
+        f.portsTaken = InTheWay.ports(List.of(new InTheWay.Need(java.util.Set.of(443), java.util.Set.of("nginx"))));
         try {
             f.freeMb = Files.getFileStore(Path.of("/")).getUsableSpace() >> 20;
         } catch (Exception e) {
@@ -371,6 +391,7 @@ public final class InstallCheck {
         } catch (Exception e) {
             LOGGER.log(java.util.logging.Level.WARNING, "The panel's configuration could not be read", e);
         }
+        f.nameInUse = PanelName.usedInstead(f.host, org.daemoxcp.web.security.AuthStore.passkeyNames());
         String key = text(Main.dbManager.panelTlsKey());
         f.certificate = !certificate.isEmpty() && !key.isEmpty();
         if (f.certificate) {
@@ -388,6 +409,11 @@ public final class InstallCheck {
         // The panel: its web part's user, or root when the menu runs it as one process (then a TLS server answers).
         f.panelListens = who != null && (who.equals(PanelSeparation.USER) || who.equals("root")) && PanelSeparation.answers(f.port);
         f.pf = PfPolicy.pfRunning();
+        f.pfYours = PfPolicy.whose() == PfPolicy.Whose.OTHERS;
+        f.ipfw = InTheWay.ipfw();
+        f.pfFile = InTheWay.rulesFile();
+        f.pfRefused = PfPolicy.refusedNow();
+        f.ownRulesRefused = f.pfYours ? "" : PfPolicy.ownRulesRefused();
         JSONObject port = PfPolicy.panelPortStatus();
         f.onlyFromCloudflare = port.optBoolean("cloudflareOnly");
         f.everyoneByChoice = PfPolicy.FROM_EVERYONE.equals(port.optString("from"));
@@ -396,6 +422,7 @@ public final class InstallCheck {
             if (a.hasEmail()) f.email = true;
             if (!AuthStore.passkeysOf(a.id()).isEmpty()) f.passkey = true;
         }
+        f.mailServer = !org.daemoxcp.web.webserver.WebConfig.smtp().host.isEmpty();
         JSONObject service = RcService.status();
         f.serviceWritten = service.optBoolean("exists");
         f.serviceOn = service.optBoolean("on");
@@ -414,10 +441,9 @@ public final class InstallCheck {
             List<String> versions = PhpJails.present();
             f.phpOnServer = phpOnServer(!PhpJails.hostVersion().isEmpty(), SitesToJails.moved(), versions.isEmpty(), SitesToJails.onHost());
             f.phpInJails = !versions.isEmpty() || !f.phpOnServer;
-            f.patchesFirst = !f.php && PhpJails.serverBehind();
             if (f.phpOnServer) f.phpOnServerRuns = run(20, "/usr/sbin/service", "php_fpm", "onestatus").success();
             f.phpRuns = !versions.isEmpty() && versions.stream().allMatch(v -> PhpJails.running(v) && !PhpJails.withoutPhp(v));
-        }
+        } else f.patchesFirst = f.nginx && PhpJails.serverBehind();
         if (f.mysql) f.mysqlRuns = run(20, "/usr/sbin/service", "mysql-server", "onestatus").success();
         else try {
             List<MysqlReinstall.Aside> aside = MysqlReinstall.available().stream().filter(a -> !a.databases().isEmpty()).toList();
@@ -428,6 +454,7 @@ public final class InstallCheck {
         if (f.nginx) {
             JSONObject guard = Fail2ban.status();
             f.guarded = guard.optBoolean("success") ? guard.optBoolean("protected") : null;
+            f.guardedByItself = guard.optBoolean("signInGuarded") && PfPolicy.whose() == PfPolicy.Whose.OTHERS;
         }
         f.ftp = FtpServer.on();
         if (f.ftp) f.ftpAnswers = FtpServer.answers();
@@ -437,7 +464,7 @@ public final class InstallCheck {
         if (f.php && f.phpOnServer) atBoot(f, "phpOnServer", "PHP-FPM", f.phpOnServerRuns, AtBoot.missing("php_fpm"));
         if (f.mysql) atBoot(f, "mysql", "MySQL", f.mysqlRuns, AtBoot.missing("mysql-server"));
         if (f.pf) atBoot(f, "pf", "pf", true, AtBoot.missing("pf"));
-        if (Boolean.TRUE.equals(f.guarded)) atBoot(f, "fail2ban", "fail2ban", true, AtBoot.missing("fail2ban"));
+        if (Boolean.TRUE.equals(f.guarded) || f.guardedByItself) atBoot(f, "fail2ban", "fail2ban", true, AtBoot.missing("fail2ban"));
     }
 
     /**
@@ -475,8 +502,11 @@ public final class InstallCheck {
         return (int) items.stream().filter(i -> i.state() == state).count();
     }
 
+    /** For the terminal menu's page. */
+    public static List<Item> all() { return judge(read()); }
+
     /** One sentence for all of it. Pure. */
-    static String summary(List<Item> items) {
+    public static String summary(List<Item> items) {
         int wrong = count(items, OutsideCheck.State.WRONG), look = count(items, OutsideCheck.State.LOOK);
         if (wrong == 0 && look == 0) return I18n.tr("server.installCheck.allGood");
         if (wrong == 0) return I18n.trn("server.installCheck.toLook", look, Map.of("n", String.valueOf(look)));

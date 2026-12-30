@@ -19,7 +19,7 @@ const fs = require('fs');
 const BASE = process.env.BASE;
 const PAGES = ['/home', '/virtualhosts', '/add_vhost', '/cloudflare', '/files', '/website_backups', '/ftp', '/list_mysql_user_db',
     '/add_mysql_user_db', '/change-mysql-password', '/primary_keys', '/sql_import', '/sql_export', '/truncate_db',
-    '/php_config', '/mysql_config', '/mysql_ssl', '/kafka', '/updates', '/server', '/cron', '/admins', '/settings', '/account'];
+    '/php_config', '/mysql_config', '/mysql_ssl', '/kafka', '/updates', '/server', '/security', '/cron', '/admins', '/settings', '/account'];
 
 // Floors, measured on the test machine's panel (18/12/2026: 23 pages, 131 headings, 96 dialogs): they only say that the
 // pages and their dialogs were found, not how many there must be.

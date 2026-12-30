@@ -212,7 +212,7 @@ public final class DebeziumUser {
              java.sql.ResultSet rs = p.executeQuery()) {
             while (rs.next()) existing.add(rs.getString(1));
         } catch (java.sql.SQLException e) {
-            LOGGER.warning("[DebeziumUser] the users of the connectors not checked: MySQL error " + e.getErrorCode());
+            org.daemoxcp.web.db.MysqlLocal.notDone(LOGGER, "[DebeziumUser] the users of the connectors not checked", e);
             return;
         }
         for (String u : unused(existing, keep)) drop(u);
@@ -231,7 +231,7 @@ public final class DebeziumUser {
              java.sql.ResultSet rs = p.executeQuery()) {
             while (rs.next()) existing.add(rs.getString(1));
         } catch (java.sql.SQLException e) {
-            LOGGER.warning("[DebeziumUser] the users of the connectors not checked: MySQL error " + e.getErrorCode());
+            org.daemoxcp.web.db.MysqlLocal.notDone(LOGGER, "[DebeziumUser] the users of the connectors not checked", e);
             return -1;
         }
         int dropped = 0;

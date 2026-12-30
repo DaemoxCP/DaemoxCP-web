@@ -138,7 +138,7 @@ public class WorkOpsTest {
         }
         check("  another route, one of the same length, a short one: refused, nothing run", onlyOps && ran.get() == null);
         check("the real operations name their routes: audit only for the pages that write a line of theirs, the import's file only for its start",
-                WorkOps.OPS.get("audit").routes().equals(Set.of("/mysql_user_remote", "/mysql_user_site", "/insert_mysql_user_db", "/change_mysql_user",
+                WorkOps.OPS.get("audit").routes().equals(Set.of("/mysql_user_remote", "/mysql_user_site", "/insert_mysql_user_db", "/change_mysql_user", "/mysql_user_password",
                         "/update_mysql_description", "/api/truncate_database", "/delete_mysql_user", "/api/sql/export/start",
                         "/api/sql/export/delete", "/api/sql/export/download", "/api/sql/import/start", "/api/sql/import/cancel",
                         "/mysql_config_api", "/kafka_api", "/kafka_sse", "/cloudflare_api"))
@@ -150,6 +150,7 @@ public class WorkOpsTest {
                 java.util.Map.entry("/mysql_user_site", Set.of("MYSQL_USER_SITE")),
                 java.util.Map.entry("/insert_mysql_user_db", Set.of("MYSQL_DB_CREATED")),
                 java.util.Map.entry("/change_mysql_user", Set.of("MYSQL_PASSWORD_CHANGED")),
+                java.util.Map.entry("/mysql_user_password", Set.of("MYSQL_PASSWORD_REVEALED")),
                 java.util.Map.entry("/update_mysql_description", Set.of("MYSQL_DESCRIPTION_CHANGED")),
                 java.util.Map.entry("/api/truncate_database", Set.of("MYSQL_DB_EMPTIED")),
                 java.util.Map.entry("/delete_mysql_user", Set.of("MYSQL_DB_DELETION_STARTED")),
@@ -159,8 +160,7 @@ public class WorkOpsTest {
                 java.util.Map.entry("/api/sql/import/start", Set.of("SQL_IMPORT_STARTED")),
                 java.util.Map.entry("/api/sql/import/cancel", Set.of("SQL_IMPORT_CANCELLED")),
                 java.util.Map.entry("/mysql_config_api", Set.of("MYSQL_PROCESSES_KILLED")),
-                java.util.Map.entry("/kafka_api", Set.of("KAFKA_TOPIC_CREATED", "KAFKA_TOPIC_DELETED", "KAFKA_CONNECTOR_PAUSED",
-                        "KAFKA_CONNECTOR_RESUMED", "KAFKA_CONNECTOR_RESTARTED", "KAFKA_CONNECTOR_COPIED_AGAIN", "KAFKA_CONNECTOR_DELETED", "KAFKA_CONNECTOR_DELETION_STARTED",
+                java.util.Map.entry("/kafka_api", Set.of("KAFKA_TOPIC_CREATED", "KAFKA_TOPIC_DELETED", "KAFKA_CONNECTOR_RESUMED", "KAFKA_CONNECTOR_RESTARTED", "KAFKA_CONNECTOR_COPIED_AGAIN", "KAFKA_CONNECTOR_DELETED", "KAFKA_CONNECTOR_DELETION_STARTED",
                         "KAFKA_FAILED_CLEANUP_STARTED", "KAFKA_CONNECTOR_DESCRIPTION_CHANGED",
                         "KAFKA_PRESET_SAVED", "KAFKA_PRESET_CHANGED", "KAFKA_PRESET_DELETED", "KAFKA_PRESETS_IMPORTED")),
                 java.util.Map.entry("/kafka_sse", Set.of("KAFKA_CONNECTOR_CREATED")),
@@ -301,6 +301,12 @@ public class WorkOpsTest {
                     .put("admin", "mallory").put("actor", "mallory").put("ip", "198.51.100.66").put("clientIp", "198.51.100.66");
             check("the SQL pages' lines: the export's start writes its own (" + WorkOps.run(exportStart, "audit", line.apply("SQL_EXPORT_STARTED")) + ")",
                     WorkOps.run(exportStart, "audit", line.apply("SQL_EXPORT_STARTED")).optBoolean("written"));
+            try (java.sql.Statement st = org.daemoxcp.web.Main.dbManager.get_connection().createStatement()) {
+                st.executeUpdate("ALTER TABLE audit_log RENAME TO away");
+                check("  a line that could not be written is not said to be: what waits for it (a password shown) does not happen",
+                        !WorkOps.run(exportStart, "audit", line.apply("SQL_EXPORT_STARTED")).optBoolean("written"));
+                st.executeUpdate("ALTER TABLE away RENAME TO audit_log");
+            }
             check("  never another page's (a deletion's, the remote user's), nor the remote user's page an export's line",
                     WorkOps.run(exportStart, "audit", line.apply("SQL_EXPORT_DELETED")).has("refused")
                             && WorkOps.run(exportStart, "audit", line.apply("MYSQL_USER_OPEN")).has("refused")

@@ -97,6 +97,20 @@ public class StartWorkTest {
         out = printed(StartWork::started);
         check("  said with it", count(out, OVER) == 1);
         StartWork.reset();
+        for (boolean fails : new boolean[]{false, true}) {
+            CountDownLatch after = new CountDownLatch(1), begun = new CountDownLatch(1);
+            int[] times = {0};
+            StartWork.last = () -> { times[0]++; begun.countDown(); await(after); if (fails) throw new IllegalStateException("on purpose"); };
+            out = printed(() -> { StartWork.started(); begun.await(5, java.util.concurrent.TimeUnit.SECONDS); });
+            check("the last work of the start (" + (fails ? "failing" : "well") + "): done before the line", begun.getCount() == 0 && count(out, OVER) == 0);
+            out = printed(() -> {
+                after.countDown();
+                for (Thread x : Thread.getAllStackTraces().keySet()) if (x.getName().equals("start-last")) x.join(5000);
+                StartWork.started();
+            });
+            check("  then the line, and once only", count(out, OVER) == 1 && times[0] == 1);
+            StartWork.reset();
+        }
 
         System.out.println("\n== 2. The PHP jails' check waits only right after a boot ==");
         Duration w = Duration.ofSeconds(90);
@@ -126,7 +140,7 @@ public class StartWorkTest {
                 && jails.indexOf("SitePhp.letGoHeld(v)") < jails.indexOf("StartWork.start(\"php-jails-at-start\""));
         int web = start.indexOf(": the web part answers on port "), one = start.indexOf(" server started on port ");
         check("said after each line of a start: separated, and in one process", web > 0 && one > 0
-                && start.indexOf("StartWork.started();", web) > web && start.indexOf("StartWork.started();", web) < start.indexOf("Runtime.getRuntime().addShutdownHook", web)
+                && start.indexOf("StartWork.started();", web) > web && start.indexOf("StartWork.started();", web) < start.indexOf("AtStop.run(", web)
                 && start.indexOf("StartWork.started();", one) > one && start.indexOf("StartWork.started();", one) - one < 300);
         String up = Files.readString(Path.of("src/main/resources/upgrade/daemoxcp-web-update.sh"));
         int boot = up.indexOf("\nboot() {"), end = up.indexOf("\n}\n", boot);

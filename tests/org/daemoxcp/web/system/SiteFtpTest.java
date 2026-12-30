@@ -67,6 +67,9 @@ public class SiteFtpTest {
         FtpUsers.tableFile = base.resolve("ftp-clients.list");
         FtpServer.state = base.resolve("ftp.json");
         FtpServer.touchPf = false;
+        // The jail's files too: on a server with the FTP server on, this wrote its real fstab (30/12/2026).
+        java.nio.file.Path usual = FtpJail.conf;
+        FtpJail.conf = Files.createDirectories(base.resolve("conf"));
         // The file manager's worker as this user: the change to the site's own is root's.
         SiteFiles.launcher = (argv, env, in, to, limit) -> SiteFiles.launch(argv.subList(argv.indexOf("/") + 1, argv.size()), env, in, to, limit);
 
@@ -170,6 +173,7 @@ public class SiteFtpTest {
         check(FtpServer.forget("two.example.net", l -> { }).isEmpty() && FtpUsers.read().users().stream().map(FtpUsers.User::name).toList().equals(List.of("third")), "its FTP users go with it, the other site's stay");
 
         System.out.println("\n== What the server is made of ==");
+        FtpJail.conf = usual;
         String conf = FtpJail.serverConf(null);
         for (String l : List.of("TLS 3", "ExtAuth /var/sign-in/socket", "NoAnonymous yes", "ChrootEveryone yes", "MinUID 1000", "MaxDiskUsage 95", "Umask 137:027", "NoChmod yes", "AllowUserFXP no"))
             check(conf.contains("\n" + l + "\n"), "pure-ftpd: " + l);
@@ -185,8 +189,10 @@ public class SiteFtpTest {
         start = start.substring(start.indexOf("ftp_start()\n"));
         check(start.indexOf("rm -rf \"$run/jail\"") > start.indexOf("ftp_unmount") && start.indexOf("rm -rf \"$run/jail\"") < start.indexOf("\"$run/jail/pure-ftpd\""),
                 "  what the jail wrote in its own folder goes before root makes it again: no link of its is followed");
+        // Until 30/12/2026 its lists kept the hours of the zone the server had when FTP was turned on, after a restart of the machine too.
+        check(start.indexOf("/usr/bin/install -m 644 -o root -g wheel /etc/localtime \"$tree/etc/localtime\"") < start.indexOf("/usr/sbin/jail -q -f") && start.contains("/bin/rm -f \"$tree/etc/localtime\"")
+                && FtpJail.rcScript("java", "jar").contains("tree='" + FtpJail.tree() + "'"), "  the server's time zone, taken at each start");
         java.nio.file.Path pem = base.resolve("ftp.pem");
-        java.nio.file.Path usual = FtpJail.conf;
         FtpJail.conf = base;
         Files.writeString(pem, FtpCertificate.own("ftp.example.net", "198.51.100.7", l -> { }));
         FtpJail.conf = usual;

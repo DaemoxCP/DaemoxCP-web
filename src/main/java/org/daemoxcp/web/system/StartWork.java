@@ -20,6 +20,9 @@ public final class StartWork {
     /** The line that says the start's work is over, printed like the line of the start itself (the panel's log). */
     public static final String OVER = Product.NAME + ": the work at start is over";
 
+    /** Done once, when everything else of the start is over and before the line that says so; null: nothing. */
+    static volatile Runnable last;
+
     private static final AtomicInteger running = new AtomicInteger();
     private static final AtomicBoolean started = new AtomicBoolean(), said = new AtomicBoolean();
 
@@ -52,10 +55,21 @@ public final class StartWork {
     }
 
     private static void sayIfOver() {
-        if (started.get() && running.get() == 0 && said.compareAndSet(false, true)) {
-            System.out.println(OVER);
-            System.out.flush();
-        }
+        if (!started.get() || running.get() != 0 || !said.compareAndSet(false, true)) return;
+        Runnable work = last;
+        if (work == null) say();
+        else Thread.ofPlatform().daemon().name("start-last").start(() -> {
+            try {
+                work.run();
+            } finally {
+                say();
+            }
+        });
+    }
+
+    private static void say() {
+        System.out.println(OVER);
+        System.out.flush();
     }
 
     /** Whether the line was said (the tests). */
@@ -68,5 +82,6 @@ public final class StartWork {
         running.set(0);
         started.set(false);
         said.set(false);
+        last = null;
     }
 }

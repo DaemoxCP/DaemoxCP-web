@@ -221,12 +221,12 @@ public class PanelUpdateScriptTest {
 
     interface Rule extends Function<String, List<String>> { }
 
-    /** Root never goes to the network: no fetch, no download address, curl only towards the server itself. */
+    /** Root never goes to the network: no fetch, no curl, no download address; openssl and nc only towards the server itself. */
     static List<String> network(String source) {
         List<String> bad = new ArrayList<>();
         for (String l : joined(source))
             if (find("\\bfetch\\b|\\bwget\\b|github\\.com|https?://(?!127\\.0\\.0\\.1)", l)
-                    || (find("\\bcurl\\b", l) && !l.contains("127.0.0.1"))) bad.add(l.strip());
+                    || find("\\bcurl\\b", l) || (find("\\bs_client\\b|\\bnc -", l) && !l.contains("127.0.0.1"))) bad.add(l.strip());
         return bad;
     }
 
@@ -334,11 +334,12 @@ public class PanelUpdateScriptTest {
 
     static void textRules() {
         System.out.println("== The rules, in the program's text ==");
-        rule("no network: no fetch, no download address, curl only to 127.0.0.1", PanelUpdateScriptTest::network,
+        rule("no network: no fetch, no curl (nobody installs it), no download address; openssl and nc only to 127.0.0.1", PanelUpdateScriptTest::network,
                 List.of("fetch -q -o \"$DL/$1\" \"$URL/$1\"",
                         "URL=https://github.com/DaemoxCP/DaemoxCP-web/releases/download/v$V",
-                        "curl -fsSL -o \"$DL/x\" \"$BASE/x\""),
-                List.of("code=$(curl -sk -m 15 --resolve \"$2:$3:127.0.0.1\" \"$1://$2:$3/\")"));
+                        "curl -fsSL -o \"$DL/x\" \"$BASE/x\"", "code=$(curl -sk -m 15 --resolve \"$2:$3:127.0.0.1\" \"$1://$2:$3/\")",
+                        "openssl s_client -connect example.net:443", "nc -w 15 example.net 80"),
+                List.of("timeout -f 15 openssl s_client -quiet $sni -connect \"127.0.0.1:$3\"", "timeout -f 15 nc -w 15 127.0.0.1 \"$3\""));
         rule("the light way back never moves nor removes the panel's folder (it holds every site)",
                 PanelUpdateScriptTest::panelFolder,
                 List.of("        mv \"$PANEL_DIR\" \"$PANEL_DIR.$1-$STAMP\" \\\n            || fail x",
@@ -472,10 +473,11 @@ public class PanelUpdateScriptTest {
     static void serverStarting() throws Exception {
         System.out.println("== The server is still starting ==");
         // As ps wrote them two minutes after a start (23/12/2026), then what stays in the background, what only names it, a jail's.
-        String rc = "    1 Is+  /bin/sh -o verify /etc/rc autoboot";
-        String[] not = {"    1 I    /bin/sh -o verify /etc/rc autoboot", "    1 Is   vi /etc/rc", "  700 Is   /bin/sh /etc/rc autoboot", "    1 Is   /bin/sh /etc/rc", ""};
+        String rc = "  0 root       1 Is+  /bin/sh -o verify /etc/rc autoboot";
+        String[] not = {"  0 root       1 I    /bin/sh -o verify /etc/rc autoboot", "  0 root       1 Is   vi /etc/rc", "  0 root     700 Is   /bin/sh /etc/rc autoboot",
+                "  0 root       1 Is   /bin/sh /etc/rc", "  0 shop       1 Is   /bin/sh /etc/rc autoboot", "  3 root       1 Is   /bin/sh /etc/rc autoboot", ""};
         String is = fn("rc_at_work") + "printf '%s\\n' \"$1\" | rc_at_work\n";
-        boolean told = run(true, is, "   18 I+   /bin/sh -o verify /etc/rc autoboot\n" + rc).code() == 0;
+        boolean told = run(true, is, "  0 root      18 I+   /bin/sh -o verify /etc/rc autoboot\n" + rc).code() == 0;
         for (String l : not) told &= run(true, is, l).code() != 0;
         check("the server's start is recognised, and nothing else is taken for it", told);
         Path left = base.resolve("starting");
@@ -489,6 +491,34 @@ public class PanelUpdateScriptTest {
         check("  a server that has started: nothing said, nothing waited", run(true, body, left.toString()).out().equals("then 0\n"));
         Files.writeString(left, "9000\n");
         check("  a start that never ends is not waited for ever", run(true, body, left.toString()).out().endsWith("then 8549\n"));
+    }
+
+    /** Whose the programs are that the update waits for: a site's program can call itself as the panel's do, or "pkg" (29/12/2026). */
+    static void whose() throws Exception {
+        System.out.println("== The panel's own programs, and nobody else's ==");
+        String body = "WEB_USER=daemoxcp_web; WORK_USER=daemoxcp_work\npgrep() { [ \"$1 $2 $3 $4 $5\" = \"-j none -f -- -jar /p/panel.jar\" ] && echo 41 42; }\n"
+                + "ps() { case $4 in 41) echo 'shop    ' ;; 42) echo \"$OTHER\" ;; esac; }\n" + fn("panel_runs") + "OTHER=$1; panel_runs /p/panel.jar\n";
+        boolean own = true;
+        for (String u : List.of("root", "daemoxcp_web", "daemoxcp_work  ")) own &= run(true, body, u).code() == 0;
+        check("root's and its two users' are the panel's", own);
+        check("  a site's with the same words is not", run(true, body, "shop").code() == 1 && run(true, body, "").code() == 1);
+        // A page of the panel left open reads with pkg: the update refused to start for that (29/12/2026).
+        String pkg = "n=0; pgrep() { n=$((n + 1)); [ $n -le $FOR ]; }\nsleep() { :; }\nFOR=$1\nPKG_WAIT=120\n" + fn("pkg_over")
+                + "pkg_over; echo \"code $? after $n\"\n";
+        check("a pkg at work is waited for, and it is said once", run(true, pkg, "3").out().matches("A pkg is running: [^\n]*\ncode 0 after 4\n"));
+        check("  none: nothing said, nothing waited", run(true, pkg, "0").out().equals("code 0 after 1\n"));
+        check("  one that goes on is not waited for ever", run(true, pkg, "9000").out().endsWith("\ncode 1 after 121\n"));
+        // The list of the banned addresses the sites refuse: a panel that never wrote it would never take one out of it.
+        String bans = "WORK=$1/work; SITE_BANS=$1/banned.conf; mkdir -p \"$WORK\"; command() { return 1; }\n" + fn("nginx_reload");
+        String noted = text.lines().filter(l -> l.contains("no-site-bans\"") && l.startsWith("[")).findFirst().orElse("echo NOT NOTED") + "\n";
+        Path there = Files.createTempDirectory(base, "bans"), fresh = Files.createTempDirectory(base, "bans");
+        Files.writeString(there.resolve("banned.conf"), "deny 198.51.100.7;\n");
+        run(true, bans + noted + "echo 'deny 203.0.113.9;' > \"$SITE_BANS\"; nginx_reload\n", there.toString());
+        run(true, bans + noted + "echo 'deny 203.0.113.9;' > \"$SITE_BANS\"; nginx_reload\n", fresh.toString());
+        check("a way back takes away the sites' list of banned addresses only when the panel of before had none",
+                Files.exists(there.resolve("banned.conf")) && Files.isDirectory(fresh.resolve("work")) && !Files.exists(fresh.resolve("banned.conf")));
+        List<String> anybody = text.lines().filter(l -> !l.strip().startsWith("#") && l.contains("pgrep ") && !l.matches(".*pgrep (-q?U 0|-q?j none) .*")).toList();
+        check("no process is looked for by its name alone" + (anybody.isEmpty() ? "" : ": " + anybody), anybody.isEmpty());
     }
 
     static void segments() throws Exception {
@@ -1060,10 +1090,53 @@ public class PanelUpdateScriptTest {
                         && fn("jail_userland").contains("USERLAND_VERSION") && !fn("jail_userland").contains("jexec"));
     }
 
+    /** The code a page answers with, asked with FreeBSD's own programs, against real servers on this machine. */
+    static void answers() throws Exception {
+        System.out.println("== The code a page answers with, without curl ==");
+        if (!freebsd()) {
+            System.out.println("SKIP on " + System.getProperty("os.name") + ": timeout -f and nc are FreeBSD's");
+            return;
+        }
+        List<String> heads = java.util.Collections.synchronizedList(new ArrayList<>());
+        com.sun.net.httpserver.HttpServer http = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        http.createContext("/", x -> {
+            heads.add(x.getRequestHeaders().getFirst("Host"));
+            int code = x.getRequestURI().getPath().equals("/moved") ? 301 : x.getRequestURI().getPath().equals("/missing") ? 404 : 200;
+            byte[] body = "x".repeat(200_000).getBytes();
+            x.sendResponseHeaders(code, body.length);
+            try (var out = x.getResponseBody()) { out.write(body); } catch (java.io.IOException e) { /* the first line was enough */ }
+        });
+        http.start();
+        String port = String.valueOf(http.getAddress().getPort()), body = fn("http_code") + "http_code \"$@\"\n";
+        try {
+            check("http: 200, 301, 404, each its own", run(true, body, "http", "a.example", port, "/").out().equals("200")
+                    && run(true, body, "http", "a.example", port, "/moved").out().equals("301") && run(true, body, "http", "a.example", port, "/missing").out().equals("404"));
+            check("  asked by the site's name: " + heads.getFirst(), heads.getFirst().equals("a.example:" + port));
+        } finally {
+            http.stop(0);
+        }
+        check("nobody on the port: 000, never empty", run(true, body, "http", "a.example", port, "/").out().equals("000") && run(true, body, "https", "a.example", port, "/").out().equals("000"));
+        Path tls = Files.createDirectories(base.resolve("tls"));
+        run(false, "cd \"$1\" && openssl req -x509 -newkey rsa:2048 -nodes -keyout k.pem -out c.pem -days 2 -subj /CN=a.example 2>/dev/null", tls.toString());
+        Process server = new ProcessBuilder("/usr/bin/openssl", "s_server", "-quiet", "-www", "-accept", "127.0.0.1:" + port, "-cert", tls.resolve("c.pem").toString(), "-key", tls.resolve("k.pem").toString())
+                .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+        try {
+            String said = "";
+            for (int i = 0; i < 20 && !said.equals("200"); i++) {
+                Thread.sleep(250);
+                said = run(true, body, "https", "a.example", port, "/").out();
+            }
+            check("https with a certificate nobody signed: " + said, said.equals("200"));
+            check("  and by the address, without a name", run(true, body, "https", "127.0.0.1", port, "/health").out().equals("200"));
+        } finally {
+            server.destroy();
+        }
+    }
+
     static void sitesAskedAgain() throws Exception {
         System.out.println("== A site asked again before its code counts ==");
-        Path count = base.resolve("curl-count");
-        String stub = "curl() { n=$(cat \"$CF\" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > \"$CF\"; "
+        Path count = base.resolve("asked-count");
+        String stub = "http_code() { n=$(cat \"$CF\" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > \"$CF\"; "
                 + "if [ $n -ge 2 ]; then printf 200; else printf 000; fi; }\nsleep() { :; }\n";
         String body = stub + fn("site_code") + "CF=$1; shift; site_code \"$@\"\n";
         Files.deleteIfExists(count);
@@ -1074,7 +1147,7 @@ public class PanelUpdateScriptTest {
         check("  (asked once, it would count as a change)",
                 run(true, stub + once + "CF=$1; shift; site_code \"$@\"\n", count.toString(), "https", "a.example",
                         "443", "200").out().equals("000"));
-        String never = "curl() { n=$(cat \"$CF\" 2>/dev/null || echo 0); echo $((n + 1)) > \"$CF\"; printf 000; }\n"
+        String never = "http_code() { n=$(cat \"$CF\" 2>/dev/null || echo 0); echo $((n + 1)) > \"$CF\"; printf 000; }\n"
                 + "sleep() { :; }\n";
         Files.deleteIfExists(count);
         Result r = run(true, never + fn("site_code") + "CF=$1; shift; site_code \"$@\"\n", count.toString(), "https",
@@ -1085,7 +1158,7 @@ public class PanelUpdateScriptTest {
         Files.createDirectories(panel.resolve("configurations_files/vhosts"));
         Files.writeString(panel.resolve("configurations_files/vhosts/a.conf"),
                 "server {\n    listen 443 ssl;\n    server_name a.example *.b.example _;\n}\n");
-        String all = "curl() { printf 200; }\nsleep() { :; }\n" + fn("site_code") + fn("sites_state")
+        String all = "http_code() { printf 200; }\nsleep() { :; }\n" + fn("site_code") + fn("sites_state")
                 + "PANEL_DIR=$1; sites_state \"\"\n";
         String said = run(true, all, panel.toString()).out();
         check("every plain name of a site asked on its port; a wildcard and \"_\" listed, not asked",
@@ -1526,7 +1599,7 @@ public class PanelUpdateScriptTest {
         for (int i = 0; i < 1200 && !"snapshot".equals(status("step")) && p.isAlive(); i++) Thread.sleep(50);
         String pid = status("pid");
         boolean there = "snapshot".equals(status("step")) && pid.matches("[0-9]{1,10}");
-        check("the round reached the snapshot (step " + status("step") + ")", there);
+        check("the round reached the snapshot (step " + status("step") + ")" + (there ? "" : ": " + status("message")), there);
         if (there) out("kill", "-TERM", pid);
         if (!p.waitFor(300, TimeUnit.SECONDS)) p.destroyForcibly();
         reader.join(5000);
@@ -1881,6 +1954,7 @@ public class PanelUpdateScriptTest {
             textRules();
             sharedNames();
             serverStarting();
+            whose();
             segments();
             threeLogs();
             olderPanelStart();
@@ -1889,7 +1963,8 @@ public class PanelUpdateScriptTest {
             waysBackKeepMysql();
             takeFiles();
             jailsCompared();
-            sitesAskedAgain();
+            answers();
+        sitesAskedAgain();
             servicesLikeRc();
             versionsInOrder();
             checkLog();

@@ -50,7 +50,9 @@ public final class SiteCertificate {
         JSONObject r = new JSONObject().put("success", true).put("domain", domain);
         r.put("certificate", inUse(domain));
         SiteAcme.State s = SiteAcme.state(domain);
-        r.put("letsEncrypt", s.on()).put("acmeInstalled", AcmeSh.installed()).put("renewDays", SiteAcme.RENEW_DAYS)
+        SiteConfig.Certificate named = SiteConfig.certificate(domain);
+        if (!named.panels()) r.put("another", String.valueOf(named.file()));
+        r.put("letsEncrypt", s.on() && named.panels()).put("acmeInstalled", AcmeSh.installed()).put("renewDays", SiteAcme.RENEW_DAYS)
                 .put("last", new JSONObject().put("at", s.last()).put("ok", s.ok()).put("why", s.why() == null ? "" : s.why().here()).put("automatic", s.automatic()))
                 .put("running", domain.equals(SiteAcme.running()));
         return r;
@@ -61,7 +63,7 @@ public final class SiteCertificate {
         SiteAcme.InUse c = SiteAcme.inUse(domain);
         if (c == null) return null;
         return new JSONObject().put("notAfter", c.notAfter().toString()).put("daysLeft", c.daysLeft()).put("issuer", c.issuer())
-                .put("names", new JSONArray(c.names())).put("letsEncrypt", SiteAcme.on(domain));
+                .put("names", new JSONArray(c.names())).put("letsEncrypt", SiteAcme.on(domain) && !SiteAcme.another(domain));
     }
 
     /** No longer renewed (the certificate stays until it ends): the card as it is now, with its line. */

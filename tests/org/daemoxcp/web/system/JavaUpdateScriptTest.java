@@ -146,7 +146,7 @@ public class JavaUpdateScriptTest {
                     "var/tmp", "usr/local/etc/rc.d")) Files.createDirectories(t.resolve(s));
             Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwx------"));
             for (Map.Entry<String, String> e : Map.of("pkg", PKG, "service", SERVICE, "pgrep", PGREP, "ps", PS, "procstat", PROCSTAT, "sockstat", SOCKSTAT,
-                    "curl", "#!/bin/sh\nls @T@/fake/up-daemoxcp_web >/dev/null 2>&1 && printf 200 || printf 000\n",
+                    "openssl", "#!/bin/sh\nls @T@/fake/up-daemoxcp_web >/dev/null 2>&1 && echo 'HTTP/1.1 200 OK'\n",
                     "df", "#!/bin/sh\necho x; echo \"x 1 1 $(cat @T@/fake/free) 1% /\"\n", "du", "#!/bin/sh\necho \"400000 $2\"\n").entrySet()) tool(e.getKey(), e.getValue());
             put("version", OLD); put("free", "9000000"); put("next", "100"); put("db/locked", "1");
             put("plan-now", "Installed packages to be UPGRADED:\n\topenjdk25: " + OLD + " -> " + NEW + " [FreeBSD-ports]\n\nNumber of packages to be upgraded: 1");

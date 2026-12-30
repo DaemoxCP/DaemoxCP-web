@@ -38,7 +38,7 @@ public class PageShapeTest {
      * panels' tests. After the second come the page's own styles; what only this panel has is in web.css, after the first.
      */
     static final List<Map.Entry<String, String>> SHARED = List.of(
-            Map.entry("panel.css", "52c4bd9c59a77118e673e997aaf23a50ed92c005a212f6e1ed690270688dea52"),
+            Map.entry("panel.css", "e656f9e3846015b6d9f39450f58f4d2a09322ea1f488bbdd7616350f89b66b0c"),
             Map.entry("page-shape.css", "e71ab3ebdd72b53ba68faaa86828f05d4458382306739e3085dd372970ee8bc1"),
             Map.entry("readable.css", "cd3f3fde4bb153e486fda197c9022d2f671fb6335820bbe300d4421e90068d75"),
             Map.entry("frame.css", "132bec7c209ec4586b2d2578b7f59457e7c75cad12268d0ddfff9447cff4115e"),
@@ -62,8 +62,12 @@ public class PageShapeTest {
             new Rule("a light blue button", Pattern.compile("\\bbtn-(?:outline-)?info\\b")),
             new Rule("a black table head", Pattern.compile("\\btable-dark\\b")),
             new Rule("a table head without its look", Pattern.compile("<thead>")),
+            // One with an id is written by the page's script, one with data-icon-above has it over it.
+            new Rule("a title without an icon", Pattern.compile("<h([2-6])\\b(?![^>]*(?:\\bdata-icon-above|\\bid=))[^>]*>(?:(?!<i |</h\\1>)[\\s\\S])*</h\\1>")),
             new Rule("a restart that is not yellow", Pattern.compile("<button\\b(?![^>]*\\bbtn-(?:warning|outline-warning)\\b)[^>]*>(?:(?!</button>)[\\s\\S])*?\\bfa-redo\\b")),
-            new Rule("a \"Refresh\" that is not grey", Pattern.compile("<button\\b(?![^>]*\\bbtn-outline-secondary\\b)[^>]*>(?:(?!</button>)[\\s\\S])*?\\{\\{t:common\\.refresh\\}\\}(?:(?!<button)[\\s\\S])*?</button>")));
+            new Rule("a \"Refresh\" that is not grey", Pattern.compile("<button\\b(?![^>]*\\bbtn-outline-secondary\\b)[^>]*>(?:(?!</button>)[\\s\\S])*?\\{\\{t:common\\.refresh\\}\\}(?:(?!<button)[\\s\\S])*?</button>")),
+            // A hidden one too: the tests in the browser see it only on the server where it shows (29/12/2026).
+            new Rule("a button without an icon", Pattern.compile("<button\\b[^>]*>\\s*\\{\\{t:[^}]*\\}\\}\\s*</button>")));
 
     static List<String> broken(String file, String text) {
         List<String> out = new ArrayList<>();
@@ -162,15 +166,16 @@ public class PageShapeTest {
 
         System.out.println("\n== 4. The rules see what breaks them ==");
         List<String> bad = List.of("<div class=\"card-header bg-primary text-white\">", "<div class=\"modal-header bg-info text-white\">", "<div class=\"card mb-4 border-info\">",
-                "<button class=\"btn btn-info\">x</button>", "<thead class=\"table-dark\">", "<table><thead><tr>",
+                "<button class=\"btn btn-info\">x</button>", "<thead class=\"table-dark\">", "<table><thead><tr>", "<h3 class=\"h6\">Why</h3>",
                 "<button class=\"btn btn-primary\"><i class=\"fas fa-redo\"></i>x</button>",
-                "<button class=\"btn btn-outline-primary\"><i class=\"fas fa-sync\"></i>{{t:common.refresh}}</button>");
+                "<button class=\"btn btn-outline-primary\"><i class=\"fas fa-sync\"></i>{{t:common.refresh}}</button>",
+                "<button class=\"btn btn-outline-primary\" hidden>{{t:x.y}}</button>");
         for (int k = 0; k < bad.size(); k++) {
             List<String> found = broken("x", bad.get(k));
             check(RULES.get(k).name(), found.size() == 1 && found.get(0).endsWith(RULES.get(k).name()));
         }
         check("and leave alone what is in order", broken("x", "<div class=\"card-header text-danger\"><button class=\"btn btn-warning\">"
-                + "<i class=\"fas fa-redo\"></i>Restart</button><button class=\"btn btn-sm btn-outline-secondary\">{{t:common.refresh}}</button>"
+                + "<i class=\"fas fa-redo\"></i>Restart</button><button class=\"btn btn-sm btn-outline-secondary\"><i class=\"fas fa-sync\"></i>{{t:common.refresh}}</button>"
                 + "<thead class=\"table-light\">").isEmpty());
 
         System.out.println(failed == 0 ? "\nALL GREEN" : "\n" + failed + " FAILED");

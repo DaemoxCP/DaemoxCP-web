@@ -1,7 +1,8 @@
 package org.daemoxcp.web.system;
 
+import org.daemoxcp.web.util.FileText;
+
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -42,7 +43,9 @@ public final class KafkaLogsCron {
             "(15 4 \\* \\* \\*)([ \\t]+)root([ \\t]+find /var/log/kafka -type f -name '\\*\\.log\\.\\*' -mtime \\+14 -delete[ \\t]*)");
 
     /** At every start (RootPartStart.bootRepairs), as root. */
-    public static void ensureAtBoot() {
+    public static void ensureAtBoot() { HandEdits.tend(place()); }
+
+    private static void write() {
         try {
             if (writeIfMissing()) LOGGER.info("[KafkaLogsCron] DONE: " + file + " written: Kafka's logs older than 14 days removed every night, as kafka");
             if (apply()) LOGGER.info("[KafkaLogsCron] DONE: " + file + " removes Kafka's old logs as kafka, no longer as root");
@@ -51,10 +54,26 @@ public final class KafkaLogsCron {
         }
     }
 
+    /** The file, or what the panel changes in one that is there: who runs it. */
+    static HandEdits.Place place() {
+        return HandEdits.Place.change("kafka-logs", file, text -> {
+            if (text == null) return needed() ? TEXT : null;
+            List<String> lines = moved(text);
+            return lines == null ? text : String.join("\n", lines) + "\n";
+        }, KafkaLogsCron::write).since(Redrawn.BEFORE);
+    }
+
+    private static boolean needed() {
+        try {
+            return Files.isDirectory(logs, LinkOption.NOFOLLOW_LINKS) && Files.getOwner(logs, LinkOption.NOFOLLOW_LINKS).getName().equals(owner);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
     /** The file for a Kafka that has none: true when written. */
     static boolean writeIfMissing() throws IOException {
-        if (Files.exists(file, LinkOption.NOFOLLOW_LINKS) || !Files.isDirectory(logs, LinkOption.NOFOLLOW_LINKS)
-                || !Files.getOwner(logs, LinkOption.NOFOLLOW_LINKS).getName().equals(owner)) return false;
+        if (Files.exists(file, LinkOption.NOFOLLOW_LINKS) || !needed()) return false;
         if (!Files.isDirectory(file.getParent(), LinkOption.NOFOLLOW_LINKS)) Files.createDirectories(file.getParent());
         AtomicReplace.text(file, TEXT, "rw-r--r--");
         return true;
@@ -63,10 +82,10 @@ public final class KafkaLogsCron {
     /** True if the file was changed. */
     static boolean apply() throws IOException {
         if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) return false;
-        String text = Files.readString(file, StandardCharsets.UTF_8);
+        String text = FileText.read(file);
         List<String> lines = moved(text);
         if (lines == null) return false;
-        AtomicReplace.lines(file, lines, "rw-r--r--");
+        AtomicReplace.textKeepingRights(file, String.join("\n", lines) + "\n", "rw-r--r--");
         return true;
     }
 

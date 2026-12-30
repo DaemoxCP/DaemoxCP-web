@@ -124,7 +124,7 @@ public final class SiteMysqlTls {
         }
         for (JailFiles.Entry e : JailFiles.list(SiteUser.sites, tls, n -> !want.contains(n) && !leftover(n))) {
             if (e.folder()) {
-                LOGGER.warning("[SiteMysqlTls] " + site + ": a folder in " + SiteUser.MYSQL_TLS + "/ (" + e.name() + "), not the panel's: left alone");
+                LOGGER.info("[SiteMysqlTls] " + site + ": a folder in " + SiteUser.MYSQL_TLS + "/ (" + e.name() + "), not the panel's: left alone");
                 continue;
             }
             if (JailFiles.delete(SiteUser.sites, tls.resolve(e.name()))) done.add(site + ": " + e.name() + " removed");

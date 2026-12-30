@@ -123,7 +123,7 @@ public class ConnectorHeartbeatTest {
         fresh();
         logs = Set.of("mysql-bin.000040");
         check("left running as it is", !ConnectorHeartbeat.look("shop", RUNS) && !ConnectorHeartbeat.look("shop", RUNS) && puts.isEmpty());
-        check("  said once, with what to do", count("WARNING") == 1 && count("new copy") == 1);
+        check("  said once, with what to do", count("WARNING") == 0 && count("new copy") == 1);
         offsets = place("mysql-bin.000040", 5);
         check("  one of its tables written, its place in a log MySQL has: given", ConnectorHeartbeat.look("shop", RUNS) && puts.size() == 1);
 
@@ -153,7 +153,7 @@ public class ConnectorHeartbeatTest {
         fresh();
         config = mysql("db.example.net");
         offsets = place("mysql-bin.000033", 90_000);
-        check("  older: left, although a log here has the same name", !ConnectorHeartbeat.look("shop", RUNS) && puts.isEmpty() && count("WARNING") == 1);
+        check("  older: left, although a log here has the same name", !ConnectorHeartbeat.look("shop", RUNS) && puts.isEmpty() && count("new copy") == 1);
 
         System.out.println("\n== 6. Refused ==");
         fresh();
@@ -185,8 +185,7 @@ public class ConnectorHeartbeatTest {
         System.out.println("\n== 9. In the sources ==");
         String creation = Files.readString(Path.of("src/main/java/org/daemoxcp/web/handlers/kafka/ConnectorCreation.java"));
         check("a connector made from the page has it", creation.contains("config.put(org.daemoxcp.web.system.ConnectorHeartbeat.KEY, org.daemoxcp.web.system.ConnectorHeartbeat.MILLIS);"));
-        check("  the example the installer leaves too", Files.readString(Path.of("src/main/java/org/daemoxcp/web/scripts/KafkaScript.java"))
-                .contains("\"" + ConnectorHeartbeat.KEY + "\": \"" + ConnectorHeartbeat.MILLIS + "\""));
+        check("  the installer leaves no connector of its own, which would lack it", !Files.readString(Path.of("src/main/java/org/daemoxcp/web/scripts/KafkaScript.java")).contains("connector.class"));
 
         System.out.println(failures == 0 ? "\nALL OK" : "\n" + failures + " CHECKS FAILED");
         System.exit(failures == 0 ? 0 : 1);

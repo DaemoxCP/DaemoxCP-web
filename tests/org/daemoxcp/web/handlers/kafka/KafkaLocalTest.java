@@ -334,6 +334,6 @@ public class KafkaLocalTest {
         String auth = Files.readString(Path.of("src/main/java/org/daemoxcp/web/system/KafkaAuth.java"));
         check("KafkaAuth.ensure puts pf's rule in place first", auth.indexOf("org.daemoxcp.web.security.PfPolicy.ensure();")
                 > auth.indexOf("public static synchronized boolean ensure()") && auth.indexOf("org.daemoxcp.web.security.PfPolicy.ensure();")
-                < auth.indexOf("return turnOn();"));
+                < auth.indexOf("return turnOn(whole);"));
     }
 }

@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.logging.Level;
 import java.util.regex.Pattern;
 import org.daemoxcp.web.i18n.I18n;
+import org.daemoxcp.web.util.DiskCopy;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -60,7 +61,7 @@ public final class CronVersions {
         do {
             f = dir.resolve(VERSION_NAME.format(Instant.ofEpochMilli(ms++).atOffset(ZoneOffset.UTC)) + ".txt");
         } while (Files.exists(f));
-        Files.writeString(f, text, StandardCharsets.ISO_8859_1);
+        DiskCopy.write(f, text.getBytes(StandardCharsets.ISO_8859_1));
         try {
             Files.setPosixFilePermissions(f, PosixFilePermissions.fromString("rw-------"));
         } catch (UnsupportedOperationException ignored) { }

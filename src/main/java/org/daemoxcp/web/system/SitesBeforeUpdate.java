@@ -1,8 +1,8 @@
 package org.daemoxcp.web.system;
 
+import org.daemoxcp.web.util.OthersFile;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
@@ -353,8 +353,8 @@ public final class SitesBeforeUpdate {
      */
     static String text(Path file) throws IOException {
         byte[] b;
-        try (InputStream in = Files.newInputStream(file, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
-            b = in.readNBytes((int) MAX_FILE + 1);
+        try {
+            b = OthersFile.read(file, (int) MAX_FILE + 1);
         } catch (IOException e) {
             // A link in its place (ELOOP), or gone: not read, never followed.
             if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) return null;

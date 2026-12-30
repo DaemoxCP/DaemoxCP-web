@@ -105,6 +105,12 @@ public class SiteLimitsTest {
         String after = w + "# a line added later\n";
         check("  a line after the block stays, the block rewritten in its place", SiteLimits.withBlock(after, users, 2).contains("pcpu:deny=100")
                 && SiteLimits.withBlock(after, users, 2).contains("# a line added later\n") && SiteLimits.withBlock(after, users, 2).startsWith(mine));
+        String older = w + "\n" + w.substring(w.indexOf(SiteLimits.BEGIN)).replace(SiteLimits.BEGIN, SiteLimits.BEGAN);
+        check("after a way back to 1.0.6 there are two blocks: the same rules are read once", SiteLimits.block(older).equals(SiteLimits.block(w)));
+        String gone = older.replaceFirst("(" + java.util.regex.Pattern.quote(SiteLimits.BEGIN) + "\n)", "$1user:4999:maxproc:deny=" + SiteLimits.MAX_PROCESSES + " # gone\n");
+        check("  nor those of a user who is no longer there", SiteLimits.block(gone).equals(SiteLimits.block(w)));
+        check("  but one somebody changed is", SiteLimits.block(older.replaceFirst("user:1002:maxproc:deny=100", "user:1002:maxproc:deny=50")).startsWith("user:1002:maxproc:deny=50"));
+        check("  written again there is one block", SiteLimits.withBlock(older, users, 4).equals(w));
         check("no site: the block goes, the administrator's lines stay", SiteLimits.withBlock(w, new TreeMap<>(), 4).equals(mine));
         check("no file, no site: nothing", SiteLimits.withBlock(null, new TreeMap<>(), 4).isEmpty());
         check("the block's uids read back, never a uid of the administrator's lines",
@@ -123,6 +129,22 @@ public class SiteLimitsTest {
         SiteLimits.sites = () -> users;
         Files.writeString(SiteLimits.rctlConf, "loginclass:daemon:maxproc:deny=500\n");
         SiteLimits.ensure();
+        Path boot = SiteLimits.loaderFile.getParent().resolveSibling("loader.conf"), ledger = base.resolve("by-hand-loader");
+        byte[] ours = Files.readAllBytes(SiteLimits.loaderFile);
+        Files.delete(SiteLimits.loaderFile);
+        HandEdits.in(ledger);
+        Files.writeString(boot, "kern.racct.enable=1\n");
+        check("the accounting turned on in loader.conf: nothing to say, nothing written", !HandEdits.tend(SiteLimits.accounting())
+                && HandEdits.list(java.util.List.of(SiteLimits.accounting())).isEmpty() && !Files.exists(SiteLimits.loaderFile));
+        Files.writeString(boot, "kern.racct.enable=0\n");
+        HandEdits.tend(SiteLimits.accounting());
+        var off = HandEdits.list(java.util.List.of(SiteLimits.accounting()));
+        check("turned off there: it stays so, and the page shows it: " + off, off.size() == 1 && off.getFirst().yours().equals("kern.racct.enable=0")
+                && off.getFirst().place().where().equals(boot.toString()) && !Files.exists(SiteLimits.loaderFile));
+        HandEdits.use(SiteLimits.accounting());
+        check("  the panel's asked for: its file is there, loader.conf as it was", java.util.Arrays.equals(Files.readAllBytes(SiteLimits.loaderFile), ours)
+                && Files.readString(boot).equals("kern.racct.enable=0\n") && HandEdits.list(java.util.List.of(SiteLimits.accounting())).isEmpty());
+        Files.delete(boot);
         check("the loader file: kern.racct.enable=1, 0644", Files.readAllLines(SiteLimits.loaderFile).equals(SiteLimits.LOADER_LINES)
                 && PosixFilePermissions.toString(Files.getPosixFilePermissions(SiteLimits.loaderFile)).equals("rw-r--r--"));
         check("  rctl.conf: the administrator's rule and the site's block", Files.readString(SiteLimits.rctlConf).startsWith("loginclass:daemon:maxproc:deny=500\n")

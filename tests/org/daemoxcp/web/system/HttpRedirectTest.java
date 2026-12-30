@@ -81,6 +81,27 @@ public class HttpRedirectTest {
                     !Files.exists(HttpRedirect.file()) && Files.readString(HttpRedirect.nginxConf).contains(HttpRedirect.INCLUDE)
                             && nginx.reloads == 2 && pfRuns[0] == 2);
 
+            HttpRedirect.set(true);
+            String theirs = Files.readString(HttpRedirect.file()).replace("server_name _;", "server_name _;\n    access_log off;");
+            Files.writeString(HttpRedirect.file(), theirs);
+            check("changed by hand: the page has it", HandEdits.list(java.util.List.of(HttpRedirect.place())).size() == 1);
+            nginx.testOk = false;
+            HttpRedirect.set(false);
+            check("  off, but nginx -t refuses: their file back, as it was", Files.readString(HttpRedirect.file()).equals(theirs) && HttpRedirect.dir.toFile().list().length == 1);
+            nginx.testOk = true;
+            HttpRedirect.set(false);
+            java.util.List<String> kept = new java.util.ArrayList<>();
+            try (var w = Files.walk(HandEdits.folder().resolve("by-hand"))) {
+                for (Path p : w.filter(Files::isRegularFile).toList()) if (Files.readString(p).equals(theirs)) kept.add(p.toString());
+            }
+            check("  off: it goes, with a copy of it put aside", HttpRedirect.dir.toFile().list().length == 0 && !kept.isEmpty());
+            Files.writeString(tmp.resolve("mine.conf"), theirs);
+            Files.createSymbolicLink(HttpRedirect.file(), tmp.resolve("mine.conf"));
+            HttpRedirect.set(false);
+            check("  a link: the link goes, their file stays", !Files.isSymbolicLink(HttpRedirect.file()) && Files.readString(tmp.resolve("mine.conf")).equals(theirs));
+
+            check("an include with a # before it does not count", !HttpRedirect.included("http {\n    # " + HttpRedirect.INCLUDE + "\n}\n") && HttpRedirect.included("http {\n    " + HttpRedirect.INCLUDE + " # mine\n}\n"));
+
             Files.writeString(HttpRedirect.nginxConf, "http {\n    include mime.types;\n}\n");
             int probes = nginx.probes;
             var r = HttpRedirect.set(true);

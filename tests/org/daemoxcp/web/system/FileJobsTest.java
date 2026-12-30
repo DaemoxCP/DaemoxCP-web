@@ -56,7 +56,7 @@ public class FileJobsTest {
 
     public static void main(String[] args) throws Exception {
         String site = "blog.example.net", other = "shop.example.net";
-        FileJobs.waitFor = Duration.ofMillis(300);
+        FileJobs.waitFor = Duration.ofSeconds(20);   // what ends soon ends: also with the whole suite running on the same machine
 
         System.out.println("== 1. What ends soon ==");
         JSONObject quick = FileJobs.run(site, "anna", "copy", () -> done(3));
@@ -69,6 +69,7 @@ public class FileJobsTest {
         check("  one that answers nothing: the same", code(FileJobs.run(site, "anna", "copy", () -> null)).equals("failed"));
 
         System.out.println("\n== 2. What takes long ==");
+        FileJobs.waitFor = Duration.ofMillis(300);
         CountDownLatch end = new CountDownLatch(1);
         JSONObject slow = FileJobs.run(site, "anna", "extract", () -> { end.await(); return done(9); });
         String id = slow.optString("running");

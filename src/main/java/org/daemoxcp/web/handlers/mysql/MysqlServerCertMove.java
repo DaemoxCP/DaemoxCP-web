@@ -60,7 +60,7 @@ public final class MysqlServerCertMove {
             if (r.startsWith("NOT") || r.contains("; NOT ")) KafkaApi.LOGGER.warning("[MysqlServerCertMove] " + r);
             else KafkaApi.LOGGER.info("[MysqlServerCertMove] DONE: " + r);
         } catch (Throwable t) {
-            KafkaApi.LOGGER.warning("[MysqlServerCertMove] not checked at this start: " + t.getClass().getSimpleName());
+            org.daemoxcp.web.db.MysqlLocal.notDone(KafkaApi.LOGGER, "[MysqlServerCertMove] not checked at this start", t);
         }
     }
 

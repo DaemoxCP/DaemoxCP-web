@@ -47,11 +47,12 @@ public final class PageRenderer {
         return I18n.render(page, lang);
     }
 
-    /** The Home's second line: the panel's host name, when it has one, and the system it runs on. No command is run. */
+    /** The Home's second line: the panel's host name, when it has one, the system it runs on, the panel's version. No command is run. */
     static String serverLine() {
         String host = WebConfig.panelHost();
-        String system = System.getProperty("os.name", "") + " " + System.getProperty("os.version", "");
-        return host == null || host.isBlank() ? system.trim() : host.trim() + " \u00b7 " + system.trim();
+        String system = (System.getProperty("os.name", "") + " " + System.getProperty("os.version", "")).trim()
+                + " \u00b7 " + org.daemoxcp.web.system.PanelInfo.named();
+        return host == null || host.isBlank() ? system : host.trim() + " \u00b7 " + system;
     }
 
     /**

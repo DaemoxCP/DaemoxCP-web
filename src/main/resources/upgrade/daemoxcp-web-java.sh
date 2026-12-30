@@ -263,7 +263,29 @@ strangers() {
 
 running() { timeout -f 60 service "$1" onestatus > /dev/null 2>&1; }
 listens() { sockstat -46lq -P tcp -p "$1" 2>/dev/null | grep -q .; }
-health() { curl -sk -m 15 -o /dev/null -w '%{http_code}' "https://127.0.0.1:$PANEL_PORT/health" 2>/dev/null; }
+# The HTTP code a page of this server answers with, 000 if it does not: $1 scheme, $2 name, $3 port, $4 path. With
+# FreeBSD's own programs only: until 28/12/2026 it was curl's work, and on a server without curl every answer was
+# empty, before and after alike, so nothing had changed.
+http_code() {
+    host=$2
+    case $1:$3 in https:443|http:80) ;; *) host=$2:$3 ;; esac
+    sni="-servername $2"
+    [ "$2" != 127.0.0.1 ] || sni=-noservername
+    answer=$(printf 'GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: daemoxcp\r\nAccept: */*\r\nConnection: close\r\n\r\n' "$4" "$host" | {
+        if [ "$1" = https ]; then
+            # shellcheck disable=SC2086  # two words, and the name is a plain host name
+            timeout -f 15 openssl s_client -quiet $sni -connect "127.0.0.1:$3" 2>/dev/null
+        else
+            timeout -f 15 nc -w 15 127.0.0.1 "$3" 2>/dev/null
+        fi
+    } | head -1)
+    case $answer in
+        HTTP/[0-9]*' '[1-5][0-9][0-9]*) answer=${answer#* }; printf '%.3s' "$answer" ;;
+        *) printf 000 ;;
+    esac
+}
+
+health() { http_code https 127.0.0.1 "$PANEL_PORT" /health; }
 
 # Its start is complete: the web part answers /health seconds before the parts that do the work are there.
 started() {

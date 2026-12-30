@@ -1,10 +1,10 @@
 package org.daemoxcp.web.system;
 
 import org.daemoxcp.web.i18n.I18n;
+import org.daemoxcp.web.util.FileText;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -105,16 +105,22 @@ public final class SslDiagnostics {
         return response;
     }
 
-    private static JSONObject diagnoseDomain(String domain, Path confFile, String basePath) {
+    static JSONObject diagnoseDomain(String domain, Path confFile, String basePath) {
         JSONObject diag = new JSONObject();
         diag.put("domain", domain);
         JSONArray issues = new JSONArray();
 
         try {
-            String vhostContent = Files.readString(confFile, StandardCharsets.UTF_8);
+            String vhostContent = FileText.read(confFile);
             String sslDir = basePath + "/" + domain + "/ssl/";
-            Path certPath = Paths.get(sslDir + domain + ".crt");
-            Path keyPath = Paths.get(sslDir + domain + ".key");
+            // The certificate its file names: the panel's in ssl/, or one somebody wrote there.
+            SiteConfig.Certificate named = SiteConfig.certificate(domain, vhostContent, Paths.get(sslDir));
+            if (named.file() == null || named.key() == null) {
+                // With a variable in its path only nginx knows it, at each visit: there is what nginx answers to look at.
+                fileAndAnswer(diag, issues, domain, vhostContent, named);
+                return diag;
+            }
+            Path certPath = named.reached(named.file()), keyPath = named.reached(named.key());
             Path caPath = Paths.get(sslDir + domain + ".ca-bundle.crt");
 
             // Check certificate file
@@ -199,8 +205,8 @@ public final class SslDiagnostics {
             // Check CA bundle - IMPORTANT: validate it properly!
             JSONObject caCheck = new JSONObject();
             caCheck.put("path", caPath.toString());
-            caCheck.put("exists", org.daemoxcp.web.util.SmallFiles.present(caPath));
-            if (org.daemoxcp.web.util.SmallFiles.present(caPath)) {
+            caCheck.put("exists", named.panels() && org.daemoxcp.web.util.SmallFiles.present(caPath));
+            if (named.panels() && org.daemoxcp.web.util.SmallFiles.present(caPath)) {
                 long caSize = org.daemoxcp.web.util.SmallFiles.size(caPath);
                 caCheck.put("size", caSize);
 
@@ -252,54 +258,7 @@ public final class SslDiagnostics {
             }
             diag.put("ca_bundle", caCheck);
 
-            // Check vhost config
-            JSONObject vhostCheck = new JSONObject();
-
-            // Extract server_name
-            Pattern snPattern = Pattern.compile("server_name\\s+([^;]+);");
-            Matcher snMatcher = snPattern.matcher(vhostContent);
-            if (snMatcher.find()) {
-                vhostCheck.put("server_name", snMatcher.group(1).trim());
-            }
-
-            // Extract ssl_certificate path from config
-            Pattern scPattern = Pattern.compile("ssl_certificate\\s+([^;]+);");
-            Matcher scMatcher = scPattern.matcher(vhostContent);
-            if (scMatcher.find()) {
-                String configCertPath = scMatcher.group(1).trim();
-                vhostCheck.put("ssl_certificate_path", configCertPath);
-                boolean pathExists = Files.exists(Paths.get(configCertPath));
-                vhostCheck.put("ssl_certificate_exists", pathExists);
-                if (!pathExists) {
-                    issues.put(I18n.tr("server.vhost.check.certPathMissing", java.util.Map.of("path", String.valueOf(configCertPath))));
-                }
-            }
-
-            // Extract ssl_certificate_key path
-            Pattern skPattern = Pattern.compile("ssl_certificate_key\\s+([^;]+);");
-            Matcher skMatcher = skPattern.matcher(vhostContent);
-            if (skMatcher.find()) {
-                String configKeyPath = skMatcher.group(1).trim();
-                vhostCheck.put("ssl_certificate_key_path", configKeyPath);
-                boolean pathExists = Files.exists(Paths.get(configKeyPath));
-                vhostCheck.put("ssl_certificate_key_exists", pathExists);
-                if (!pathExists) {
-                    issues.put(I18n.tr("server.diag.keyPathMissing", java.util.Map.of("path", String.valueOf(configKeyPath))));
-                }
-            }
-
-            diag.put("vhost_config", vhostCheck);
-
-            // SSL handshake test
-            JSONObject sslTest = testSSLHandshake(domain);
-            diag.put("ssl_handshake", sslTest);
-            if (!sslTest.optBoolean("success", false)) {
-                issues.put(I18n.tr("server.diag.handshakeFailed", java.util.Map.of("error", sslTest.optString("error", I18n.tr("common.unknownError")))));
-            }
-
-            diag.put("issues", issues);
-            diag.put("issues_count", issues.length());
-            diag.put("all_ok", issues.length() == 0);
+            fileAndAnswer(diag, issues, domain, vhostContent, named);
 
         } catch (Exception e) {
             // The kind of error on the page, its text in the log (rule r19).
@@ -311,6 +270,58 @@ public final class SslDiagnostics {
         }
 
         return diag;
+    }
+
+    /** What the site's file names, and what nginx answers for the site. */
+    private static void fileAndAnswer(JSONObject diag, JSONArray issues, String domain, String vhostContent, SiteConfig.Certificate named) {
+        // Check vhost config
+        JSONObject vhostCheck = new JSONObject();
+
+        // Extract server_name
+        Pattern snPattern = Pattern.compile("server_name\\s+([^;]+);");
+        Matcher snMatcher = snPattern.matcher(vhostContent);
+        if (snMatcher.find()) {
+            vhostCheck.put("server_name", snMatcher.group(1).trim());
+        }
+
+        // Extract ssl_certificate path from config
+        Pattern scPattern = Pattern.compile("ssl_certificate\\s+([^;]+);");
+        Matcher scMatcher = scPattern.matcher(vhostContent);
+        if (scMatcher.find()) {
+            String configCertPath = scMatcher.group(1).trim();
+            vhostCheck.put("ssl_certificate_path", configCertPath);
+            Boolean pathExists = named.file() == null ? null : Files.exists(named.file());
+            vhostCheck.putOpt("ssl_certificate_exists", pathExists);
+            if (Boolean.FALSE.equals(pathExists)) {
+                issues.put(I18n.tr("server.vhost.check.certPathMissing", java.util.Map.of("path", String.valueOf(configCertPath))));
+            }
+        }
+
+        // Extract ssl_certificate_key path
+        Pattern skPattern = Pattern.compile("ssl_certificate_key\\s+([^;]+);");
+        Matcher skMatcher = skPattern.matcher(vhostContent);
+        if (skMatcher.find()) {
+            String configKeyPath = skMatcher.group(1).trim();
+            vhostCheck.put("ssl_certificate_key_path", configKeyPath);
+            Boolean pathExists = named.key() == null ? null : Files.exists(named.key());
+            vhostCheck.putOpt("ssl_certificate_key_exists", pathExists);
+            if (Boolean.FALSE.equals(pathExists)) {
+                issues.put(I18n.tr("server.diag.keyPathMissing", java.util.Map.of("path", String.valueOf(configKeyPath))));
+            }
+        }
+
+        diag.put("vhost_config", vhostCheck);
+
+        // SSL handshake test
+        JSONObject sslTest = testSSLHandshake(domain);
+        diag.put("ssl_handshake", sslTest);
+        if (!sslTest.optBoolean("success", false)) {
+            issues.put(I18n.tr("server.diag.handshakeFailed", java.util.Map.of("error", sslTest.optString("error", I18n.tr("common.unknownError")))));
+        }
+
+        diag.put("issues", issues);
+        diag.put("issues_count", issues.length());
+        diag.put("all_ok", issues.length() == 0);
     }
 
     /** A command with a time bound, its output read while it runs (Shell.run): never left waiting. */

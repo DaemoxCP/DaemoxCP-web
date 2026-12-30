@@ -1,10 +1,10 @@
 package org.daemoxcp.web.system;
 
+import org.daemoxcp.web.util.FileText;
 import org.daemoxcp.web.util.Shell;
 import org.json.JSONObject;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -68,7 +68,9 @@ public final class SiteLimits {
             "# Read after /boot/loader.conf; /boot/loader.conf.local can still say otherwise.",
             TUNABLE + "=\"1\"");
 
-    static final String BEGIN = "# --- " + Product.NAME + ": the limits of each site's user (the panel rewrites this block) ---";
+    static final String BEGIN = "# --- " + Product.NAME + ": the limits of each site's user ---";
+    /** The block's first line up to version 1.0.6. */
+    static final String BEGAN = "# --- " + Product.NAME + ": the limits of each site's user (the panel rewrites this block) ---";
     static final String END = "# --- end of " + Product.NAME + "'s limits ---";
     private static final Pattern RULE_UID = Pattern.compile("^user:([0-9]{1,10}):");
 
@@ -87,23 +89,17 @@ public final class SiteLimits {
 
     /** rctl.conf with the panel's block for these users (uid -> name), the other lines as they are. Pure. */
     static String withBlock(String current, SortedMap<Integer, String> users, int processors) {
-        List<String> kept = new ArrayList<>();
-        boolean inBlock = false;
-        for (String l : (current == null ? "" : current).split("\n", -1)) {
-            if (l.equals(BEGIN)) { inBlock = true; continue; }
-            if (inBlock) { if (l.equals(END)) inBlock = false; continue; }
-            kept.add(l);
-        }
-        while (!kept.isEmpty() && kept.get(kept.size() - 1).isEmpty()) kept.remove(kept.size() - 1);
+        if (users.isEmpty()) return with(current, null);
+        String others = with(current, null);
         StringBuilder b = new StringBuilder();
-        for (String l : kept) b.append(l).append('\n');
-        if (users.isEmpty()) return b.toString();
-        if (b.length() > 0) b.append('\n');
-        b.append(BEGIN).append('\n');
         for (Map.Entry<Integer, String> u : users.entrySet())
-            for (String r : rules(u.getKey(), processors)) b.append(r).append(" # ").append(u.getValue()).append('\n');
-        b.append(END).append('\n');
-        return b.toString();
+            for (String r : rules(u.getKey(), processors)) {
+                // A limit of somebody's own for the same user and the same thing, outside the block: theirs is the one that counts
+                String what = r.split(":")[2];
+                if (others.lines().anyMatch(l -> l.strip().startsWith("user:" + u.getKey() + ":" + what + ":") || l.strip().startsWith("user:" + u.getValue() + ":" + what + ":"))) continue;
+                b.append(r).append(" # ").append(u.getValue()).append('\n');
+            }
+        return with(current, b.toString());
     }
 
     /** The uids of the panel's block in a rctl.conf. Pure. */
@@ -111,7 +107,7 @@ public final class SiteLimits {
         SortedSet<Integer> out = new TreeSet<>();
         boolean inBlock = false;
         for (String l : (text == null ? "" : text).split("\n")) {
-            if (l.equals(BEGIN)) { inBlock = true; continue; }
+            if (l.equals(BEGIN) || l.equals(BEGAN)) { inBlock = true; continue; }
             if (l.equals(END)) { inBlock = false; continue; }
             Matcher m = RULE_UID.matcher(l);
             if (inBlock && m.find()) out.add(Integer.parseInt(m.group(1)));
@@ -147,26 +143,132 @@ public final class SiteLimits {
         return "1".equals(sysctl.apply(TUNABLE));
     }
 
-    /** True if the panel's loader file says the tunable is on. */
-    static boolean tunableWritten() {
+    /** Whether the loader turns the accounting on at the next start: by the panel's file, or by the administrator's own. */
+    static boolean accountingWritten() {
         try {
-            return Files.isRegularFile(loaderFile, LinkOption.NOFOLLOW_LINKS)
-                    && Files.readAllLines(loaderFile, StandardCharsets.UTF_8).equals(LOADER_LINES);
+            for (Path f : List.of(loaderFile, loaderFile.getParent().resolveSibling("loader.conf"))) {
+                String text = HandEdits.text(f), said = text == null ? null : SysctlConf.value(text, TUNABLE);
+                if (said != null) return said.equals("1");
+            }
+        } catch (IOException ignored) { /* not read: not said to be written */ }
+        return false;
+    }
+
+    /** The kernel's accounting, on: the panel's own file, but where loader.conf turns it on already, or off, which is shown. */
+    static HandEdits.Place accounting() {
+        String said = saidElsewhere();
+        if (said != null && !said.isEmpty() && !said.equals("1")) {
+            Path conf = loaderFile.getParent().resolveSibling("loader.conf");
+            return HandEdits.Place.part("accounting", conf, () -> Files.exists(loaderFile) ? LOADED : TUNABLE + "=" + said, () -> LOADED, () -> {})
+                    .in(conf.toString(), loaderFile).before(SiteLimits::turnOn);
+        }
+        return HandEdits.Place.whole("accounting", loaderFile, () -> "1".equals(saidElsewhere()) ? null : String.join("\n", LOADER_LINES) + "\n", () -> {
+            if (saidElsewhere() == null) turnOn();
+        }).before(SiteLimits::turnOn).since(Redrawn.BEFORE);
+    }
+
+    private static final String LOADED = TUNABLE + "=1";
+
+    private static void turnOn() {
+        try {
+            if (LOADER_LINES.equals(Files.isRegularFile(loaderFile) ? FileText.lines(loaderFile) : null)) return;
+            Files.createDirectories(loaderFile.getParent());
+            AtomicReplace.textKeepingRights(loaderFile, String.join("\n", LOADER_LINES) + "\n", "rw-r--r--");
         } catch (IOException e) {
-            return false;
+            LOGGER.log(org.daemoxcp.web.util.LinkTarget.level(e), "[SiteLimits] " + loaderFile + " not written: " + e.getMessage());
         }
     }
+
+    /** What loader.conf says of the accounting, when the panel has no file for it: the administrator's word, to which the panel adds nothing by itself. */
+    private static String saidElsewhere() {
+        try {
+            String text = HandEdits.text(loaderFile.getParent().resolveSibling("loader.conf"));
+            return Files.exists(loaderFile, LinkOption.NOFOLLOW_LINKS) || text == null ? null : SysctlConf.value(text, TUNABLE);
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
+    /** The panel's block in rctl.conf, with the lines of each site's user. */
+    private static Redrawn.File limits(SortedMap<Integer, String> users, int processors) {
+        return new Redrawn.File("site-limits", rctlConf.toString(), rctlConf, () -> block(HandEdits.text(rctlConf)), () -> block(withBlock(HandEdits.text(rctlConf), users, processors)), text -> {
+            String next = with(HandEdits.text(rctlConf), text);
+            AtomicReplace.textKeepingRights(rctlConf, next, "rw-r--r--");
+            return true;
+        });
+    }
+
+    static List<HandEdits.Place> places() {
+        List<HandEdits.Place> out = new ArrayList<>(List.of(accounting()));
+        SortedMap<Integer, String> users = sites.get();
+        int processors = processors();
+        if (users != null && processors > 0) out.add(Redrawn.place(limits(users, processors)));
+        return out;
+    }
+
+    /**
+     * What is between the block's two lines; null when there is no block. A panel up to 1.0.6 does not know today's first line: going back
+     * to it puts its own block after today's. Of today's only what the other does not say counts then, for the users it still has. Pure.
+     */
+    static String block(String text) {
+        if (text == null) return null;
+        List<String> today = new ArrayList<>(), before = new ArrayList<>(), in = null;
+        boolean any = false, older = false;
+        for (String l : text.split("\n", -1)) {
+            if (l.equals(BEGIN) || l.equals(BEGAN)) {
+                any = true;
+                older |= l.equals(BEGAN);
+                in = l.equals(BEGIN) ? today : before;
+                continue;
+            }
+            if (l.equals(END)) in = null;
+            if (in != null) in.add(l);
+        }
+        if (older) today.removeIf(l -> {
+            Matcher m = RULE_UID.matcher(l);
+            return before.contains(l) || m.find() && before.stream().noneMatch(b -> b.startsWith(m.group()));
+        });
+        today.addAll(before);
+        return any ? String.join("\n", today) + "\n" : null;
+    }
+
+    /** The file with that text in the panel's block, or without the block (null); its other lines as they were. Pure. */
+    static String with(String current, String block) {
+        List<String> kept = new ArrayList<>();
+        boolean inBlock = false;
+        for (String l : (current == null ? "" : current).split("\n", -1)) {
+            if (l.equals(BEGIN) || l.equals(BEGAN)) { inBlock = true; continue; }
+            if (inBlock) { if (l.equals(END)) inBlock = false; continue; }
+            kept.add(l);
+        }
+        while (!kept.isEmpty() && kept.get(kept.size() - 1).isEmpty()) kept.remove(kept.size() - 1);
+        StringBuilder b = new StringBuilder();
+        for (String l : kept) b.append(l).append('\n');
+        if (block == null) return b.toString();
+        if (b.length() > 0) b.append('\n');
+        return b.append(BEGIN).append('\n').append(block).append(END).append('\n').toString();
+    }
+
+    /** The rules rctl.conf gives the sites' users for what the panel limits, wherever in the file: those the kernel is to have. Pure. */
+    static java.util.Set<String> written(String text, SortedMap<Integer, String> users) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (String l : (text == null ? "" : text).split("\n")) {
+            String rule = l.replaceFirst("#.*$", "").strip();
+            Matcher m = RULE_UID.matcher(rule);
+            if (m.find() && users.containsKey(Integer.parseInt(m.group(1))) && LIMITED.contains(rule.split(":").length > 2 ? rule.split(":")[2] : "")) out.add(rule);
+        }
+        return out;
+    }
+
+    /** What the panel limits; any other rule of a site's user is somebody's, and stays. */
+    private static final List<String> LIMITED = List.of("maxproc", "pcpu");
 
     /** At every start (RootPartStart.bootRepairs) and when a site gets its user, as root. */
     public static synchronized void ensure() {
         try {
             if (!Files.isExecutable(rctlProgram)) return;
             List<String> done = new ArrayList<>();
-            if (!tunableWritten()) {
-                Files.createDirectories(loaderFile.getParent());
-                AtomicReplace.lines(loaderFile, LOADER_LINES, "rw-r--r--");
-                done.add(loaderFile + " written (" + TUNABLE + "=1 at the next restart)");
-            }
+            if (HandEdits.tend(accounting())) done.add(loaderFile + " written (" + TUNABLE + "=1 at the next restart)");
             SortedMap<Integer, String> users = sites.get();
             int processors = processors();
             // What is not read is never "nothing": with no site users or one processor the limits would be written wrong,
@@ -176,14 +278,12 @@ public final class SiteLimits {
                 if (!done.isEmpty()) LOGGER.info("[SiteLimits] DONE: " + String.join("; ", done));
                 return;
             }
-            String before = Files.isRegularFile(rctlConf, LinkOption.NOFOLLOW_LINKS) ? Files.readString(rctlConf, StandardCharsets.UTF_8) : null;
-            String after = withBlock(before, users, processors);
-            if (!after.equals(before == null ? "" : before)) {
-                AtomicReplace.lines(rctlConf, after.isEmpty() ? List.of() : List.of(after.substring(0, after.length() - 1).split("\n", -1)), "rw-r--r--");
+            String before = HandEdits.text(rctlConf);
+            if (Redrawn.tend(limits(users, processors))) {
                 done.add(rctlConf + ": site users " + users.size() + ", each at most " + MAX_PROCESSES + " processes and "
                         + cpuPercent(processors) + "% of a processor");
             }
-            if (accountingOn()) done.addAll(applyToKernel(blockUids(before), users, processors));
+            if (accountingOn()) done.addAll(applyToKernel(blockUids(before), users, written(HandEdits.text(rctlConf), users)));
             // Said with what was written, not at every start while the restart is awaited: a second start is silent.
             else if (!users.isEmpty() && !done.isEmpty()) done.add("the kernel does not account resources yet: the limits apply after the next restart");
             if (!done.isEmpty()) LOGGER.info("[SiteLimits] DONE: " + String.join("; ", done));
@@ -196,16 +296,14 @@ public final class SiteLimits {
      * The rules in the kernel, only where they differ from what they must be (rctl -n): a former site's taken away, a
      * site's missing or different set. Nothing when they agree: the second start says nothing.
      */
-    static List<String> applyToKernel(SortedSet<Integer> previous, SortedMap<Integer, String> users, int processors) {
+    static List<String> applyToKernel(SortedSet<Integer> previous, SortedMap<Integer, String> users, java.util.Set<String> wanted) {
         SortedSet<Integer> touched = new TreeSet<>(previous);
         touched.addAll(users.keySet());
         java.util.Set<String> now = new java.util.HashSet<>();
         for (String l : rctl.apply(List.of("-n")).outputTrim().split("\n")) {
             Matcher m = RULE_UID.matcher(l.trim());
-            if (m.find() && touched.contains(Integer.parseInt(m.group(1)))) now.add(l.trim());
+            if (m.find() && touched.contains(Integer.parseInt(m.group(1))) && LIMITED.contains(l.trim().split(":")[2])) now.add(l.trim());
         }
-        java.util.Set<String> wanted = new java.util.HashSet<>();
-        for (int uid : users.keySet()) wanted.addAll(rules(uid, processors));
         int removed = 0, set = 0, failed = 0;
         for (String r : new TreeSet<>(now)) {
             if (wanted.contains(r)) continue;
@@ -228,7 +326,7 @@ public final class SiteLimits {
     /** For the Server page: whether the limits are on, written and waiting for a restart, or neither. */
     public static JSONObject status() {
         int processors = processors();
-        boolean on = accountingOn(), written = tunableWritten();
+        boolean on = accountingOn(), written = accountingWritten();
         SortedMap<Integer, String> users = sites.get();
         // Each count JSON's null when not read (the page shows -): never 0 sites, 0 rules or half of one processor.
         Object inForce = 0;

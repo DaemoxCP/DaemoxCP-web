@@ -170,6 +170,7 @@ public final class AuthStore {
         assignUserHandles();
         convertOldPasskeys();
         resetLegacyCounters();
+        purgeCodes(CodeFlow.values());
     }
 
     /**
@@ -609,17 +610,17 @@ public final class AuthStore {
      * One row of the log, written in the panel's database: who (name), what (code in English), the details (in English)
      * and from where. Since stage 6 only the root part writes it (it signs in and manages the administrators).
      */
-    public static void audit(String actor, String action, String detail, String ip) {
+    public static boolean audit(String actor, String action, String detail, String ip) {
         // In the work part the line is written by the root part (WorkOps "audit"), with the request's administrator and
         // address, whatever this process says (ROOT-REDUCTION.md stage 2): its database is root's.
         if (org.daemoxcp.web.util.Shell.inWorkPart()) {
             try {
-                org.daemoxcp.web.system.WorkOps.call("audit", new org.json.JSONObject().put("action", action)
-                        .put("detail", detail == null ? "" : detail));
+                return org.daemoxcp.web.system.WorkOps.call("audit", new org.json.JSONObject().put("action", action)
+                        .put("detail", detail == null ? "" : detail)).optBoolean("written");
             } catch (java.io.IOException e) {
                 java.util.logging.Logger.getLogger(AuthStore.class.getName()).warning("Audit line " + action + " not written: " + e.getMessage());
+                return false;
             }
-            return;
         }
         try (PreparedStatement p = panelDb().prepareStatement(
                 "INSERT INTO audit_log (created_at, actor, action, detail, ip) VALUES (?, ?, ?, ?, ?)")) {
@@ -629,8 +630,10 @@ public final class AuthStore {
             p.setString(4, detail == null ? "" : detail);
             p.setString(5, ip == null ? "" : ip);
             p.executeUpdate();
+            return true;
         } catch (SQLException e) {
             LOGGER.log(Level.WARNING, "Audit entry not saved: " + action, e);
+            return false;
         }
     }
 
@@ -900,7 +903,7 @@ public final class AuthStore {
 
     public record CodeRow(long id, long adminId, String codeHash, int attempts, String targetEnc, String targetIndex) {}
 
-    /** Saves a new code and cancels the still valid ones of the same administrator. */
+    /** Saves a new code and cancels the still valid ones of the same administrator; the ones expired for more than a day go. */
     public static boolean saveCode(CodeFlow flow, long adminId, String codeHash, Instant expires, String targetEnc, String targetIndex) {
         String now = utc(Instant.now());
         try (PreparedStatement inv = db().prepareStatement(flow.invalidate);
@@ -916,7 +919,9 @@ public final class AuthStore {
                 ins.setString(5, targetEnc);
                 ins.setString(6, targetIndex);
             }
-            return ins.executeUpdate() == 1;
+            boolean saved = ins.executeUpdate() == 1;
+            purgeCodes(flow);
+            return saved;
         } catch (SQLException e) {
             LOGGER.log(Level.WARNING, "Code not saved (" + flow + ")", e);
             return false;
@@ -965,10 +970,13 @@ public final class AuthStore {
         }
     }
 
-    /** Removes the codes that expired more than a day ago. */
-    public static void purgeCodes() {
+    /**
+     * Removes the codes that expired more than a day ago: at every start, and at every new one of the same kind. Until
+     * 1.0.6 nothing called this, and the rows (a code's keyed hash, whose it was, when) stayed for ever.
+     */
+    private static void purgeCodes(CodeFlow... flows) {
         String limit = utc(Instant.now().minusSeconds(86400));
-        for (CodeFlow f : CodeFlow.values()) {
+        for (CodeFlow f : flows) {
             try (PreparedStatement p = db().prepareStatement(f.purge)) {
                 p.setString(1, limit);
                 p.executeUpdate();

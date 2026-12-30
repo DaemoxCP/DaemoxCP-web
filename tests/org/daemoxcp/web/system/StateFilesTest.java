@@ -26,7 +26,7 @@ import java.util.stream.Stream;
  *       object, a link, a folder: put aside with the same bytes (the link as a link, what it points to the same), and
  *       read as none; two in the same second get two names.</li>
  *   <li>StateFiles.write: 0600, the whole object, a new file (another inode), nothing else left.</li>
- *   <li>AtomicReplace: the owner, group and permissions kept; a link in place of the file refused and left; a new file
+ *   <li>AtomicReplace: the owner, group and permissions kept; a link in place of the file left, and the file it leads to written; a new file
  *       with the permissions asked; a group set before the move; a group that does not exist: refused, the file as it
  *       was, no new file left.</li>
  *   <li>The four state files of the panel, each in a folder of the test's own: the version jump (the card names the file
@@ -177,14 +177,18 @@ public class StateFilesTest {
         Files.writeString(real, "real\n");
         Path link = dir.resolve("link.conf");
         Files.createSymbolicLink(link, real);
+        AtomicReplace.textKeepingRights(link, "through the link\n", "rw-r--r--");
+        check("  a link in place of the file: the link stays, what it leads to is written",
+                Files.isSymbolicLink(link) && "through the link\n".equals(Files.readString(real)));
+        Files.delete(link);
+        Files.createSymbolicLink(link, dir.resolve("nothing.conf"));
         boolean refused = false;
         try {
-            AtomicReplace.textKeepingRights(link, "through the link\n", "rw-r--r--");
+            AtomicReplace.textKeepingRights(link, "x\n", "rw-r--r--");
         } catch (java.io.IOException e) {
             refused = true;
         }
-        check("  a link in place of the file: refused, the link and what it points to as they were",
-                refused && Files.isSymbolicLink(link) && "real\n".equals(Files.readString(real)));
+        check("  one that leads nowhere: " + (refused ? "refused" : "the file made there") + ", the link stays", Files.isSymbolicLink(link) && (refused || Files.exists(link)));
 
         Path kafka = dir.resolve("server.properties");
         AtomicReplace.text(kafka, "listeners=x\n", "rw-r-----", "operator");
@@ -199,6 +203,18 @@ public class StateFilesTest {
         }
         check("  a group that does not exist: refused, the file as it was, no new file left", noGroup
                 && "listeners=x\n".equals(Files.readString(kafka)) && named(dir, ".server.properties.").isEmpty());
+        java.nio.file.attribute.FileTime old = java.nio.file.attribute.FileTime.from(java.time.Instant.parse("2026-01-01T00:00:00Z"));
+        Files.setLastModifiedTime(kafka, old);
+        AtomicReplace.textIfOther(kafka, Files.readString(kafka), "rw-r-----", "operator");
+        boolean left = Files.getLastModifiedTime(kafka).equals(old);
+        AtomicReplace.textIfOther(kafka, "listeners=y\n", "rw-r-----", "operator");
+        boolean text = Files.readString(kafka).equals("listeners=y\n") && !Files.getLastModifiedTime(kafka).equals(old);
+        Files.setPosixFilePermissions(kafka, java.nio.file.attribute.PosixFilePermissions.fromString("rw-r--r--"));
+        AtomicReplace.textIfOther(kafka, "listeners=y\n", "rw-r-----", "operator");
+        boolean rights = java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(kafka)).equals("rw-r-----");
+        AtomicReplace.textIfOther(kafka, "listeners=y\n", "rw-r-----", "wheel");
+        check("a file already as it should be is not written again; another text, other permissions, another group: it is", left && text && rights
+                && Files.readAttributes(kafka, java.nio.file.attribute.PosixFileAttributes.class).group().getName().equals("wheel"));
         check("  nothing left of any write in the folder", named(dir, ".").isEmpty());
     }
 
@@ -299,13 +315,14 @@ public class StateFilesTest {
         check("nginx.conf and the port 80 file whole, nginx.conf with its rights, the way back too",
                 http.split("AtomicReplace.textKeepingRights\\(nginxConf, ", -1).length == 3 && !http.contains("Files.writeString("));
         check("fail2ban's filter, action, jail.local and newsyslog whole; jail.local never appended to",
-                f2b.split("AtomicReplace.textKeepingRights\\(filter, ", -1).length == 3
-                        && f2b.split("AtomicReplace.textKeepingRights\\(action, ", -1).length == 3
-                        && f2b.split("AtomicReplace.textKeepingRights\\(jailLocal, ", -1).length == 4
+                f2b.split("AtomicReplace.textKeepingRights\\(filter, ", -1).length == 2
+                        && f2b.split("AtomicReplace.textKeepingRights\\(action, ", -1).length == 2
+                        && f2b.split("AtomicReplace.textKeepingRights\\(jailLocal, ", -1).length == 2
+                        && f2b.contains("AtomicReplace.textKeepingRights(file, text, ")
                         && f2b.contains("AtomicReplace.text(newsyslog,") && !f2b.contains("StandardOpenOption.APPEND")
                         && !f2b.matches("(?s).*Files\\.writeString\\((filter|action|jailLocal|newsyslog),.*"));
         check("Kafka's files whole with their group set before the move, no chown of a new file",
-                kafka.contains("AtomicReplace.text(f, content, perms, group);") && !kafka.contains("chown(tmp")
+                kafka.contains("AtomicReplace.textIfOther(f, content, perms, kafkaGroup ? group : null);") && !kafka.contains("chown(tmp")
                         && !kafka.contains("Files.writeString(server") && !kafka.contains("Files.writeString(connect"));
         check("the MySQL clients, the addresses and Cloudflare's ranges read through StateFiles",
                 clients.contains("StateFiles.read(state)") && addresses.contains("StateFiles.read(stateFile)")

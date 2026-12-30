@@ -1,6 +1,6 @@
 // The footer of the panel's pages in Chromium (18/12/2026): the sign-in page and the Home, in English and in Italian,
-// at 320, 375 and 1280 pixels, in the light and the dark theme. Each has the project's six links (the repository, the
-// DaemoxCP organisation, the author's website, "Buy me a coffee", the FreeBSD site, the trademark notices), https, in a
+// at 320, 375 and 1280 pixels, in the light and the dark theme. Each has the project's eleven links (its website, the repository, the
+// DaemoxCP organisation, the author's website, "Buy me a coffee", PayPal, Patreon, the FreeBSD site, the trademark notices), https, in a
 // new tab with noopener noreferrer, the new tab said; each link at least 44 by 44 and readable (4.5:1 against the
 // footer); GitHub's icon in white only, as GitHub's logo terms ask; the owners' notices readable and marked as English;
 // the copyright line starts with its holder, is readable and in small type, as in the mail panel (20/12/2026: the same
@@ -18,8 +18,9 @@ const path = require('path');
 const pages = process.argv[2];
 const resources = path.join(__dirname, '..', 'src', 'main', 'resources');
 const BASE = 'http://panel.test';
-const URLS = ['https://github.com/DaemoxCP/DaemoxCP-web', 'https://github.com/DaemoxCP', 'https://www.pietrogdamico.com',
-    'https://buymeacoffee.com/pietrogdamico', 'https://www.freebsd.org', 'https://github.com/DaemoxCP/DaemoxCP-web/blob/main/TRADEMARKS.md'];
+const URLS = ['https://daemoxcp.github.io', 'https://github.com/DaemoxCP/DaemoxCP-web', 'https://github.com/DaemoxCP', 'https://t.me/DaemoxCP', 'https://t.me/DaemoxCPchat', 'https://www.pietrogdamico.com',
+    'https://buymeacoffee.com/pietrogdamico', 'https://www.paypal.com/paypalme/pietrogdamico28',
+    'https://www.patreon.com/cw/pietrogdamico', 'https://www.freebsd.org', 'https://github.com/DaemoxCP/DaemoxCP-web/blob/main/TRADEMARKS.md'];
 // The owners' notices are in English in every language (footer.notice)
 const EN = JSON.parse(fs.readFileSync(path.join(resources, 'lang', 'en.json'), 'utf8'));
 let failures = 0;
@@ -83,12 +84,12 @@ async function serve(route) {
             });
             const [scroll, links, line, notice, github] = m;
             const tag = theme + ' ' + w + 'px:';
-            check(tag + ' the six links, in order', links.length === 6 && links.every((l, i) => l[0] === URLS[i]));
+            check(tag + ' the eleven links, in order', links.length === URLS.length && links.every((l, i) => l[0] === URLS[i]));
             check(tag + ' each in a new tab, noopener noreferrer, the new tab said, underlined', links.every(l => l[2] === '_blank'
                 && /\bnoopener\b/.test(l[1]) && /\bnoreferrer\b/.test(l[1]) && l[3] && l[7].includes('underline')));
             check(tag + ' each at least 44 by 44 (' + links.map(l => Math.round(l[4]) + 'x' + Math.round(l[5])).join(' ') + ')',
-                links.length === 6 && links.every(l => l[4] >= 44 && l[5] >= 44));
-            check(tag + ' each readable, 4.5:1 or more (' + links.map(l => l[6].toFixed(2)).join(' ') + ')', links.length === 6 && links.every(l => l[6] >= 4.5));
+                links.length === URLS.length && links.every(l => l[4] >= 44 && l[5] >= 44));
+            check(tag + ' each readable, 4.5:1 or more (' + links.map(l => l[6].toFixed(2)).join(' ') + ')', links.length === URLS.length && links.every(l => l[6] >= 4.5));
             const white = github && github.match(/[\d.]+/g).slice(0, 3).every(v => Number(v) === 255);
             check(tag + " GitHub's icon in white only, as GitHub's logo terms ask (" + github + ')', !!white);
             check(tag + ' the owners\' notices after the links, marked as English, readable (' + (notice ? notice[1].toFixed(2) : '-') + ')',

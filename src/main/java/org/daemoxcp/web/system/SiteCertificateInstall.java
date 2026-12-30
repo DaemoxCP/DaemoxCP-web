@@ -1,7 +1,6 @@
 package org.daemoxcp.web.system;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -36,7 +35,7 @@ public final class SiteCertificateInstall {
     public static synchronized Outcome install(String domain, String certificate, String key, String chain, String aliases) throws IOException {
         if (!VirtualHost.exists(domain)) return new Outcome("not a site: " + domain, "nothing written");
         Path conf = VirtualHost.vhosts.resolve(domain + ".conf");
-        if (!Files.isRegularFile(conf, LinkOption.NOFOLLOW_LINKS)) return new Outcome("the site's file is not there", "nothing written");
+        if (!Files.isRegularFile(conf)) return new Outcome("the site's file is not there", "nothing written");
         SiteConfig.Settings before = SiteConfig.settings(domain);
         Map<Path, byte[]> files = snapshot(certificateFiles(domain));
         String notDone = write(domain, certificate, key, chain, aliases == null ? before : before.withAliases(names(domain, aliases)));
@@ -66,7 +65,7 @@ public final class SiteCertificateInstall {
             AtomicReplace.text(ssl.resolve(domain + ".crt"), certificate, SiteKeys.CERTIFICATE_MODE);
             AtomicReplace.text(ssl.resolve(domain + ".key"), key, SiteKeys.KEY_MODE);
             SiteKeys.secureQuietly(ssl.getParent());
-            return SiteConfig.write(domain, settings, false).why();
+            return SiteConfig.writeCertificate(domain, settings, false).why();
         } catch (IOException e) {
             // Its kind in the reason the page shows, its text (a path) in the log (rule r19).
             LOGGER.warning(domain + "'s certificate not written: " + e.getMessage());
@@ -101,11 +100,11 @@ public final class SiteCertificateInstall {
         try {
             for (var e : before.entrySet()) {
                 if (e.getValue() == null) Files.deleteIfExists(e.getKey());
-                else AtomicReplace.text(e.getKey(), new String(e.getValue(), StandardCharsets.UTF_8),
+                else AtomicReplace.bytesKeepingRights(e.getKey(), e.getValue(),
                         e.getKey().toString().endsWith(".key") ? SiteKeys.KEY_MODE : SiteKeys.CERTIFICATE_MODE);
             }
             SiteKeys.secureQuietly(siteFolder);
-            SiteConfig.Outcome o = SiteConfig.write(domain, settings, true);
+            SiteConfig.Outcome o = SiteConfig.writeCertificate(domain, settings, true);
             return o.ok() ? "put back as it was" : "put back, and nginx still refuses: " + o.why();
         } catch (IOException e) {
             LOGGER.warning(domain + "'s certificate NOT put back: " + e.getMessage());

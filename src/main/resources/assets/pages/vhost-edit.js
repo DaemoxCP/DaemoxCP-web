@@ -79,12 +79,28 @@ let currentPreset = 'production';
         loadPhpVersion();
     }
 
+    // What the site's nginx file says by hand where a card has a choice of the panel's: shown as it is written there.
+    function ownLines(id, lines) {
+        const box = document.getElementById(id), own = lines || [];
+        box.hidden = !own.length;
+        if (!own.length) return;
+        const said = document.createElement('p'), text = document.createElement('pre');
+        said.className = 'small mb-1';
+        said.textContent = t('vhostMod.own');
+        text.className = 'small border rounded p-2 mb-0';
+        text.tabIndex = 0;
+        text.setAttribute('aria-label', t('vhostMod.own'));
+        text.textContent = own.join('\n');
+        box.replaceChildren(said, text);
+    }
+
     // Load current PHP settings
     async function loadPhpSettings() {
         const data = await panelAnswer(fetch('/vhost_php_api?domain=' + encodeURIComponent(domain)));
         if (data.success && data.settings) {
             currentPreset = data.settings.preset || 'production';
-            updatePresetUI(currentPreset);
+            updatePresetUI(currentPreset, (data.own || []).length > 0);
+            ownLines('phpOwn', data.own);
         } else {
             const badge = document.getElementById('currentPresetBadge');
             badge.textContent = t('common.errorShort');
@@ -93,20 +109,20 @@ let currentPreset = 'production';
         }
     }
 
-    function updatePresetUI(preset) {
+    function updatePresetUI(preset, own) {
         // Remove active from all
         document.querySelectorAll('.preset-card').forEach(c => c.classList.remove('active'));
         // Add active to selected
         const card = document.querySelector('.preset-card[data-preset="' + preset + '"]');
-        if (card) card.classList.add('active');
+        if (card && !own) card.classList.add('active');
         // The profile in use said to assistive technology too, on its button (never by the colour alone).
-        document.querySelectorAll('button[data-action="selectPreset"]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.preset === preset)));
+        document.querySelectorAll('button[data-action="selectPreset"]').forEach(b => b.setAttribute('aria-pressed', String(!own && b.dataset.preset === preset)));
         // Update badge
         const badge = document.getElementById('currentPresetBadge');
         const labels = { production: t('vhostMod.php.production'), development: t('vhostMod.php.development'), debug: 'Debug' };
         const colors = { production: 'bg-success', development: 'bg-warning text-dark', debug: 'bg-danger' };
-        badge.textContent = labels[preset] || preset;
-        badge.className = 'badge ms-2 ' + (colors[preset] || 'bg-secondary');
+        badge.textContent = own ? t('vhostMod.ownBadge') : labels[preset] || preset;
+        badge.className = 'badge ms-2 ' + (own ? 'bg-secondary' : colors[preset] || 'bg-secondary');
     }
 
     async function selectPreset(preset) {
@@ -120,8 +136,7 @@ let currentPreset = 'production';
         if (data.success) {
             msgDiv.className = 'alert alert-success';
             msgDiv.innerHTML = '<i class="fas fa-check me-2" aria-hidden="true"></i>' + escHtml(data.message || '');
-            currentPreset = preset;
-            updatePresetUI(preset);
+            loadPhpSettings();
             setTimeout(() => msgDiv.classList.add('d-none'), 3000);
         } else {
             msgDiv.className = 'alert alert-danger';
@@ -197,6 +212,9 @@ let currentPreset = 'production';
             setTimeout(() => {
                 loadPhpSettings();
                 loadCachingSettings();
+                loadHttpsSettings();
+                loadCertificate();
+                document.getElementById('siteByHand').hidden = true;
             }, 1000);
         } else {
             msgDiv.className = 'alert alert-danger';
@@ -229,12 +247,16 @@ let currentPreset = 'production';
         document.getElementById('cachingDays').value = days;
         document.getElementById('cachingDaysContainer').hidden = !enabled;
         document.getElementById('cachingSaveContainer').hidden = !enabled;
-        updateCachingBadge(enabled, days);
+        updateCachingBadge(enabled, days, (data.own || []).length > 0);
+        ownLines('cachingOwn', data.own);
     }
 
-    function updateCachingBadge(enabled, days) {
+    function updateCachingBadge(enabled, days, own) {
         const badge = document.getElementById('cachingStatusBadge');
-        if (enabled) {
+        if (own) {
+            badge.textContent = t('vhostMod.ownBadge');
+            badge.className = 'badge bg-secondary ms-2';
+        } else if (enabled) {
             badge.textContent = t('vhostMod.cache.daysValue', { n: days });
             badge.className = 'badge bg-success ms-2';
         } else {
@@ -266,7 +288,7 @@ let currentPreset = 'production';
         if (data.success) {
             msgDiv.className = 'alert alert-success';
             msgDiv.innerHTML = '<i class="fas fa-check me-2" aria-hidden="true"></i>' + escHtml(data.message);
-            updateCachingBadge(enabled, days);
+            loadCachingSettings();
             setTimeout(() => msgDiv.classList.add('d-none'), 3000);
         } else {
             msgDiv.className = 'alert alert-danger';
@@ -297,6 +319,7 @@ let currentPreset = 'production';
         }
         Object.keys(HTTPS_SWITCHES).forEach(function (k) { document.getElementById(HTTPS_SWITCHES[k]).checked = data[k] === true; });
         updateHttpsBadge(data);
+        ownLines('httpsOwn', data.own);
         httpsRead = true;
     }
 
@@ -372,10 +395,11 @@ let currentPreset = 'production';
         } else {
             last.hidden = true;
         }
-        document.getElementById('certLeHelp').textContent = d.letsEncrypt ? t('vhostMod.cert.leOn', { n: d.renewDays }) : t('vhostMod.cert.leHelp');
-        document.getElementById('certNoAcme').hidden = d.acmeInstalled;
+        document.getElementById('certLeHelp').textContent = d.another ? t('vhostMod.cert.another', { path: d.another })
+            : d.letsEncrypt ? t('vhostMod.cert.leOn', { n: d.renewDays }) : t('vhostMod.cert.leHelp');
+        document.getElementById('certNoAcme').hidden = d.acmeInstalled || !!d.another;
         const issue = document.getElementById('certIssue');
-        issue.hidden = !d.acmeInstalled;
+        issue.hidden = !d.acmeInstalled || !!d.another;
         issue.disabled = !!d.running;
         document.getElementById('certIssueText').textContent = d.letsEncrypt ? t('vhostMod.cert.renewNow') : t('vhostMod.cert.getLe');
         document.getElementById('certStop').hidden = !d.letsEncrypt;

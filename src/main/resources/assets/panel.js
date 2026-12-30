@@ -295,6 +295,18 @@ function panelScrollBehavior() {
     return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
 }
 
+// Something copied for whoever asks; done once it is. A browser that does not let it be copied is said: until 29/12/2026 it was
+// silence, and what was pasted afterwards was whatever had been copied before (tests/silent-copies.js looks for it).
+async function panelCopy(text, done) {
+    try {
+        await navigator.clipboard.writeText(text);
+    } catch (e) {
+        panelSay('warning', t('common.notCopied'));
+        return;
+    }
+    if (done) done();
+}
+
 // A notice. kind: success, danger, warning or info. It gives back the notice.
 function panelSay(kind, text) {
     var k = { success: 1, danger: 1, warning: 1, info: 1 }[kind] ? kind : 'info';
@@ -441,17 +453,46 @@ function panelSayNext(kind, text) {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show); else show();
 })();
 
+// What had the focus may go away with its line: a ban ended, a file deleted, a list drawn again. The browser then leaves
+// the focus on nothing, and whoever listens to the page starts again from its top. It goes to the title of the card, or of
+// the window, the thing was in (28/12/2026). What a script chooses itself wins: this runs after it.
+var panelFocused = { el: null, above: [] };
+function panelAbove(el) {
+    var above = [];
+    for (var n = el && el.parentElement; n && n !== document.body; n = n.parentElement) above.push(n);
+    return above;
+}
+function panelFocusNear(above) {
+    for (var i = 0; i < above.length; i++) {
+        var title = above[i].isConnected && Array.prototype.find.call(above[i].querySelectorAll('h1, h2, h3, h4, h5'), function (h) { return h.offsetParent !== null; });
+        if (!title) continue;
+        if (!title.hasAttribute('tabindex')) title.tabIndex = -1;
+        title.focus({ preventScroll: true });
+        return;
+    }
+}
+document.addEventListener('focusin', function (e) { panelFocused = { el: e.target, above: panelAbove(e.target) }; });
+new MutationObserver(function () {
+    if (!panelFocused.el || panelFocused.el.isConnected) return;
+    var above = panelFocused.above;
+    panelFocused = { el: null, above: [] };
+    if (!document.activeElement || document.activeElement === document.body) panelFocusNear(above);
+}).observe(document.documentElement, { childList: true, subtree: true });
+
 // Focus goes back to where it was when a window closes (r9). Bootstrap gives it back only to windows opened with
 // data-bs-toggle, and a window opened on top of another leaves the one below without its Tab trap (measured in
 // DaemoxCP Mail, 2026-11-18). On opening, who had focus is remembered; on closing, the window still open below
-// takes back the trap, and focus returns to whoever had it or, if that is gone, to the window itself.
+// takes back the trap, and focus returns to whoever had it or, if that is gone, to the window itself; with no window
+// left, to the title of the card it was in.
 document.addEventListener('show.bs.modal', function (e) {
     var a = document.activeElement;
     // Focus still inside a window that is closing (the question, answered, and right after it the confirmation of
     // who you are): the one to give it back to is whoever that window got it from.
     var closing = a && a.closest ? a.closest('.modal') : null;
-    if (closing && closing !== e.target && !closing.classList.contains('show')) a = closing.panelFocusBefore || null;
+    var above = null;
+    if (closing && closing !== e.target && !closing.classList.contains('show')) { a = closing.panelFocusBefore || null; above = closing.panelFocusAbove; }
     e.target.panelFocusBefore = a && a !== document.body ? a : null;
+    e.target.panelFocusAbove = above || panelAbove(e.target.panelFocusBefore);
 });
 // A window opened on top of another must also be drawn on top of it. Bootstrap gives every window the same z-index,
 // so the one further down the page won: the confirmation of who you are, asked while the form of a Kafka connector
@@ -489,6 +530,7 @@ document.addEventListener('hidden.bs.modal', function (e) {
     var usable = back && document.contains(back) && back.offsetParent !== null && !back.disabled && (!top || top.contains(back));
     if (usable) back.focus();
     if (top && !top.contains(document.activeElement)) top.focus();
+    if (!top && back && !document.contains(back)) panelFocusNear(e.target.panelFocusAbove);
 });
 
 // ---------- A page's own requests are not the administrator (the session's half hour without activity) ----------

@@ -52,7 +52,8 @@ public final class PackageJobWatch {
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                         return;
-                    } catch (RuntimeException e) {
+                    } catch (Throwable e) {
+                        // An Error too: what leaves this loop ends the watch until the panel's next start.
                         LOGGER.warning("Watching for interrupted package jobs failed: " + e);
                     }
                 }
@@ -76,6 +77,41 @@ public final class PackageJobWatch {
         JavaUpdate.settle();
         // Asked again: completing may take minutes, and a restart scheduled meanwhile would cut what goes on.
         return relocked + completed + (installing().isEmpty() && !RestartLock.ahead() ? goOn.get() : "");
+    }
+
+    /** Did a job die and leave its list of unlocked packages, or its trace? Every other job is refused until they are put in order. */
+    static boolean leftHalfway() {
+        org.json.JSONObject trace = PackageQueue.runningRecord();
+        return PackageQueue.statePresent() && !PackageQueue.listAtWork()
+                || !trace.isEmpty() && !PackageQueue.otherWriterAlive(trace) && PackageQueue.holder() == null;
+    }
+
+    /**
+     * What a job cut halfway left, put in order by who is about to start another one from the terminal menu: on a server
+     * whose panel is not on yet no watch would ever do it, and the installation, tried again after a power cut, was
+     * refused for ever (28/12/2026, the server killed while fail2ban was being installed). Where the panel runs, its
+     * watch may come first: then there is nothing left here.
+     *
+     * @return what was done, "" for nothing
+     */
+    public static String putInOrder(Supplier<String> restoreLocks) {
+        return putInOrder(restoreLocks, new RealMachine(), 5000);
+    }
+
+    static String putInOrder(Supplier<String> restoreLocks, InterruptedJobRecovery.Machine machine, long pauseMillis) {
+        StringBuilder did = new StringBuilder();
+        for (int i = 0; i < 24 && leftHalfway(); i++) {
+            if (PackageQueue.statePresent() && !PackageQueue.listAtWork()) did.append(restoreLocks.get());
+            did.append(InterruptedJobRecovery.completeIfInterrupted(machine));
+            if (!leftHalfway()) break;
+            try {
+                Thread.sleep(pauseMillis);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        return did.toString();
     }
 
     private static String relockOnce() {

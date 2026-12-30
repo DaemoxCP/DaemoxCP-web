@@ -29,7 +29,7 @@ import java.util.logging.Logger;
  * <p>And rotated (28/12/2026): nothing did, and on a real server PHP-FPM's log was 241 MB, the visitors' addresses in
  * nginx's kept for ever. A file of the panel's for newsyslog ({@code daemoxcp-services.conf}): every night, fourteen
  * kept, compressed, USR1 to the program, which opens them again (nginx's workers too: they can enter the folder). PHP-FPM's
- * only while the server's own PHP-FPM is on: without it nobody writes there, and newsyslog would complain every night of
+ * only while the server's own PHP-FPM is on, and is the sites' (SitesToJails.theirPhp): without it nobody writes there, and newsyslog would complain every night of
  * the pid file that is not there. A log the server's owner already rotates in a file of theirs is left to it. A PHP jail's
  * PHP-FPM is rotated by the jail's own newsyslog (JailCron).
  */
@@ -117,13 +117,12 @@ public final class ServiceLogs {
 
     /** newsyslog's file as it should be now: true when written or removed, false when it already was. */
     static synchronized boolean rotation() throws IOException {
-        boolean nginx = Files.isDirectory(nginxLogs, LinkOption.NOFOLLOW_LINKS);
-        String want = nginx ? rotationText(Files.exists(fpmPid) || fpmEnabled.getAsBoolean(), ServiceLogs::rotatedByOthers) : null;
-        if (want == null) return Files.deleteIfExists(rotation);
-        if (Files.isRegularFile(rotation, LinkOption.NOFOLLOW_LINKS) && want.equals(org.daemoxcp.web.util.SmallFiles.read(rotation, 64 << 10))) return false;
-        if (!Files.isDirectory(rotation.getParent(), LinkOption.NOFOLLOW_LINKS)) Files.createDirectories(rotation.getParent());
-        AtomicReplace.text(rotation, want, "rw-r--r--");
-        return true;
+        return Redrawn.tend(rotationFile());
+    }
+
+    static Redrawn.File rotationFile() {
+        return new Redrawn.File("service-logs", rotation, () -> Files.isDirectory(nginxLogs, LinkOption.NOFOLLOW_LINKS)
+                ? rotationText(!SitesToJails.theirPhp() && (Files.exists(fpmPid) || fpmEnabled.getAsBoolean()), ServiceLogs::rotatedByOthers) : null, Redrawn.plain(rotation));
     }
 
     /** At every start, and when the server's PHP-FPM is switched on or off: never an error of its own, only said. */
@@ -132,7 +131,7 @@ public final class ServiceLogs {
             if (rotation()) LOGGER.info("[ServiceLogs] DONE: " + rotation + (Files.exists(rotation, LinkOption.NOFOLLOW_LINKS)
                     ? " written: nginx's own logs and PHP-FPM's rotated every night, " + KEEP + " kept" : " removed: nothing of its to rotate"));
         } catch (Throwable t) {
-            LOGGER.warning("[ServiceLogs] " + rotation + " not written: " + t.getMessage());
+            LOGGER.log(org.daemoxcp.web.util.LinkTarget.level(t), "[ServiceLogs] " + rotation + " not written: " + t.getMessage());
         }
     }
 
@@ -153,22 +152,28 @@ public final class ServiceLogs {
             String after = describe(view.readAttributes());
             if (!before.equals(after)) done.add(nginxLogs + " " + before + " -> " + after);
             try (DirectoryStream<Path> ds = Files.newDirectoryStream(nginxLogs)) {
-                for (Path f : ds) closeFile(f, done);
+                for (Path f : ds) closeFile(f, done, before.equals(after));
             }
         }
-        for (Path f : phpLogs) if (Files.exists(f, LinkOption.NOFOLLOW_LINKS)) closeFile(f, done);
+        if (!SitesToJails.theirPhp()) for (Path f : phpLogs) if (Files.exists(f, LinkOption.NOFOLLOW_LINKS)) closeFile(f, done, true);
         return done;
     }
 
-    /** A log: a link or a second name removed; a file without the others' rights. */
-    private static void closeFile(Path f, List<String> done) throws IOException {
+    /**
+     * A log: a link or a second name removed; a file without the others' rights. In a folder that was already only
+     * root's nobody else can make them, so there a link of root's, or a second name, is the administrator's and stays
+     * (28/12/2026: until then their logs on another disk lost the link at every start).
+     */
+    private static void closeFile(Path f, List<String> done, boolean onlyRoots) throws IOException {
         if (Files.isSymbolicLink(f)) {
+            if (onlyRoots && ((Number) Files.getAttribute(f, "unix:uid", LinkOption.NOFOLLOW_LINKS)).intValue() == 0) return;
             done.add("link " + f + " -> " + Files.readSymbolicLink(f) + " removed");
             Files.delete(f);
             return;
         }
         if (!Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)) return;
         if (((Number) Files.getAttribute(f, "unix:nlink", LinkOption.NOFOLLOW_LINKS)).intValue() > 1) {
+            if (onlyRoots) return;
             done.add(f + " had another name (a hard link): this name removed");
             Files.delete(f);
             return;

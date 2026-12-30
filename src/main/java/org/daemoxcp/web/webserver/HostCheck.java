@@ -81,7 +81,7 @@ public final class HostCheck {
     }
 
     /** The name inside a Host header, without the port, lowercase and without the trailing dot. */
-    static String hostName(String header) {
+    public static String hostName(String header) {
         if (header == null) return "";
         String h = header.trim();
         if (h.startsWith("[")) {                       // IPv6 in brackets: [::1] or [::1]:2096

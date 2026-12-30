@@ -418,6 +418,34 @@ public class MysqlOwnershipTest {
         check("  one line in the audit log, never the password (rule r22): " + changed, changed.size() == 1
                 && changed.get(0).equals("admin|database=mot_t_2 user=mot_two|" + FakeExchange.IP));
         check("  none: null", SiteMysqlHost.ofPair(root, "mot_nobody", "mot_t_2") == null);
+
+        // "Reveal" of the databases page (29/12/2026): the password of one user, only while it is still MySQL's.
+        s = reveal("mot_t_2", "mot_two", csrf);
+        check("the password revealed: 200, the one just given", s.status == 200 && "New-Pass-42".equals(s.json().optString("password")));
+        List<String> looked = FakeExchange.audit("MYSQL_PASSWORD_REVEALED");
+        check("  one line in the audit log, never the password: " + looked, looked.size() == 1
+                && looked.get(0).equals("admin|database=mot_t_2 user=mot_two|" + FakeExchange.IP));
+        for (String p : List.of("Test1234!", "Aa1!" + "x".repeat(29), "Aa1!".repeat(16), "Aa1!".repeat(32))) {
+            exec(root, "ALTER USER 'mot_two'@'localhost' IDENTIFIED BY '" + p + "'");
+            Main.dbManager.updateMysqlUserPassword("mot_two", "mot_t_2", p);
+            s = reveal("mot_t_2", "mot_two", csrf);
+            check("  another of " + p.length() + " characters: compared with MySQL's hash and shown", p.equals(s.json().optString("password")));
+        }
+        exec(root, "ALTER USER 'mot_two'@'localhost' IDENTIFIED BY 'By-Hand-77'");
+        s = reveal("mot_t_2", "mot_two", csrf);
+        check("changed by hand in MySQL: the old one is not shown, and that is said", refused(s, 409, I18n.tr("server.db.reveal.changedByHand"))
+                && !s.text().contains("Aa1!"));
+        check("  a pair not in the panel's list: 404", refused(reveal("mot_t_2", "mot_one", csrf), 404, I18n.tr("server.db.reveal.notPanelUser")));
+        check("  without the token: 403", refused(reveal("mot_t_2", "mot_two", "wrong"), 403, I18n.tr("server.common.invalidToken")));
+        check("  a name with characters no name has: 400", reveal("mot_t_2", "mot`two", csrf).status == 400);
+        exec(root, "DROP USER 'mot_two'@'localhost'");
+        check("  the account no longer in MySQL: not shown either", refused(reveal("mot_t_2", "mot_two", csrf), 409, I18n.tr("server.db.reveal.changedByHand")));
+        check("  none of these wrote that a password was seen", FakeExchange.audit("MYSQL_PASSWORD_REVEALED").size() == 5);
+    }
+
+    static FakeExchange reveal(String database, String user, String token) throws Exception {
+        return FakeExchange.run(new org.daemoxcp.web.handlers.mysql.MysqlUserPassword(), new FakeExchange("POST", "/mysql_user_password",
+                new JSONObject().put("database", database).put("username", user).toString()).withCookie().withToken(token));
     }
 
     static void exports() throws Exception {
@@ -479,7 +507,7 @@ public class MysqlOwnershipTest {
                 create.split("ON `\" \\+ grantDatabase \\+ \"`", -1).length == 3 && !create.contains("\"CREATE DATABASE IF NOT EXISTS"));
         String grants = Files.readString(Path.of("src/main/java/org/daemoxcp/web/system/SiteUserGrants.java"));
         check("the migration runs at startup, before the rest of SiteUserGrants",
-                grants.indexOf("escapeWildcardGrants();") > 0 && grants.indexOf("escapeWildcardGrants();") < grants.indexOf("used = run();"));
+                grants.indexOf("escapeWildcardGrants();") > 0 && grants.indexOf("escapeWildcardGrants();") < grants.indexOf("used = run("));
     }
 
     static void atStart() throws Exception {

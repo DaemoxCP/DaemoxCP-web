@@ -1,13 +1,13 @@
 package org.daemoxcp.web.security;
 
 import org.daemoxcp.web.system.AtomicReplace;
+import org.daemoxcp.web.util.DiskCopy;
+import org.daemoxcp.web.util.FileText;
 import org.daemoxcp.web.util.Shell;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -49,17 +49,21 @@ public final class PfConfFile {
 
     /** Replaces conf with next if pfctl accepts it; when it does not, conf is not touched and no copy is made. */
     public static Replaced replace(Path conf, String next) throws IOException {
+        String theirs = conf.equals(PfPolicy.pfConf) ? PfPolicy.theirFile() : null;
+        if (theirs != null) return new Replaced(null, "pf reads its rules from " + theirs + " (pf_rules in rc.conf), not from " + conf);
         // The test copies Fail2ban made next to pf.conf until 18/12/2026, left by a test stopped half way (a kill, a
         // power cut): it removed them itself before each test, and nothing else would now.
         AtomicReplace.removeLeftovers(conf.toAbsolutePath().getParent(), OLD_TEST_COPIES, java.time.Instant.now());
-        String before = Files.isRegularFile(conf, LinkOption.NOFOLLOW_LINKS) ? Files.readString(conf, StandardCharsets.UTF_8) : null;
+        String before = Files.isRegularFile(conf) ? FileText.read(conf) : null;
         Path[] backup = new Path[1];
         String refused = AtomicReplace.textKeepingRightsIf(conf, next, NEW_MODE, tmp -> {
             Shell.Result check = Shell.run(LIMIT, pfctl, "-nf", tmp.toString());
             if (!check.success())
                 return check.timedOut() ? "pfctl -nf did not answer in " + LIMIT.toSeconds() + " s"
                         : check.outputTrim().isEmpty() ? "pfctl -nf exited with " + check.exitCode() : check.outputTrim();
-            if (before != null) backup[0] = backup(conf, before);
+            if (before != null && !before.equals(next)) backup[0] = backup(conf, before);
+            // The panel's own file stays the panel's; to somebody else's only what they asked for is added.
+            if ((before == null || PfPolicy.panels(before)) && conf.equals(PfPolicy.pfConf)) PfWritten.add(next);
             return null;
         });
         return new Replaced(refused == null ? backup[0] : null, refused);
@@ -68,6 +72,7 @@ public final class PfConfFile {
     /** Puts before back in conf, in one step, keeping its rights: it is what was there, so pfctl is not asked. */
     public static void putBack(Path conf, String before) throws IOException {
         AtomicReplace.textKeepingRights(conf, before, NEW_MODE);
+        if (conf.equals(PfPolicy.pfConf)) PfWritten.settle(before);
     }
 
     /**
@@ -75,17 +80,42 @@ public final class PfConfFile {
      * and loads that. Null if loaded or pf is disabled, otherwise pf's answer to the new file.
      */
     public static String loadOrPutBack(Path conf, String before) throws IOException {
-        if (!enabled()) return null;
-        Shell.Result load = Shell.run(LIMIT, pfctl, "-f", conf.toString());
-        if (load.success()) return null;
+        Shell.Result load = enabled() ? Shell.run(LIMIT, pfctl, "-f", conf.toString()) : null;
+        if (load == null || load.success()) {
+            if (conf.equals(PfPolicy.pfConf)) PfWritten.settle(FileText.read(conf));
+            return null;
+        }
         putBack(conf, before);
         Shell.run(LIMIT, pfctl, "-f", conf.toString());
         return load.timedOut() ? "pfctl -f did not answer in " + LIMIT.toSeconds() + " s"
                 : load.outputTrim().isEmpty() ? "pfctl -f exited with " + load.exitCode() : load.outputTrim();
     }
 
+    /**
+     * pfctl talks to the kernel through /dev/pf: without the module not even the syntax test starts. Loading it applies no
+     * rule (pf loaded and off does not look at the traffic).
+     */
+    static void module() {
+        if (!Shell.run(Duration.ofSeconds(10), "kldstat", "-q", "-m", "pf").success())
+            Shell.run(Duration.ofSeconds(20), "kldload", "pf");
+    }
+
+    /** Why pf refuses these rules, on one line, or "" when it accepts them. Nothing is loaded. */
+    static String refused(String text) {
+        module();
+        Shell.Result r = Shell.runWithInput(LIMIT, text, pfctl, "-nf", "-");
+        if (r.success()) return "";
+        String said = r.timedOut() ? "pfctl -nf did not answer in " + LIMIT.toSeconds() + " s" : r.outputTrim().replaceAll("\\s*\\R\\s*", "; ");
+        return said.isEmpty() ? "pfctl -nf exited with " + r.exitCode() : said.length() > 300 ? said.substring(0, 300) : said;
+    }
+
+    /** pf has the panel's rules: its first one closes everything that is not let in. */
+    static boolean inForce() {
+        return Shell.run(Duration.ofSeconds(15), pfctl, "-sr").output().contains("block drop in all");
+    }
+
     /** pf is enabled: "Status: Enabled" in pfctl -s info, whose exit code is 0 either way. */
-    static boolean enabled() {
+    public static boolean enabled() {
         return Shell.run(Duration.ofSeconds(15), pfctl, "-s", "info").output().contains("Status: Enabled");
     }
 
@@ -100,7 +130,7 @@ public final class PfConfFile {
         for (int n = 1; n < 100; n++) {
             Path b = backups.resolve(conf.getFileName() + "." + stamp + (n == 1 ? "" : "-" + n));
             try {
-                Files.writeString(b, current, StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+                DiskCopy.write(b, org.daemoxcp.web.util.FileText.bytes(current), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
             } catch (FileAlreadyExistsException e) {
                 continue;
             }

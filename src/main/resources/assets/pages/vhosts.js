@@ -704,8 +704,8 @@ panelActions({
                                 if (det.san && det.san.length > 0) domainsHtml += '<tr><th scope="row">' + t('vhosts.diag.san') + '</th><td><code>' + escHtml(det.san.join(', ')) + '</code></td></tr>';
                                 if (det.subject) domainsHtml += '<tr><th scope="row">Subject</th><td><code>' + escHtml(det.subject) + '</code></td></tr>';
                                 if (det.issuer) domainsHtml += '<tr><th scope="row">Issuer</th><td>' + escHtml(det.issuer) + '</td></tr>';
-                                if (det.valid_from) domainsHtml += '<tr><th scope="row">' + t('vhosts.diag.validFrom') + '</th><td>' + escHtml(det.valid_from) + '</td></tr>';
-                                if (det.valid_until) domainsHtml += '<tr><th scope="row">' + t('vhosts.diag.expires') + '</th><td>' + escHtml(det.valid_until) + '</td></tr>';
+                                if (det.valid_from) domainsHtml += '<tr><th scope="row">' + t('vhosts.diag.validFrom') + '</th><td>' + escHtml(panelDateTime(det.valid_from)) + '</td></tr>';
+                                if (det.valid_until) domainsHtml += '<tr><th scope="row">' + t('vhosts.diag.expires') + '</th><td>' + escHtml(panelDateTime(det.valid_until)) + '</td></tr>';
                                 if (det.expired !== undefined) domainsHtml += '<tr><th scope="row">' + t('vhosts.diag.expired') + '</th><td>' + (det.expired ? '<span class="badge bg-danger">' + t('vhosts.diag.yesAlarm') + '</span>' : '<span class="badge bg-success">' + t('vhosts.diag.no') + '</span>') + '</td></tr>';
                             }
                             // Domain validation check
@@ -802,11 +802,11 @@ panelActions({
                         if (vh.server_name) domainsHtml += '<tr><th scope="row" width="30%">server_name</th><td><code>' + escHtml(vh.server_name) + '</code></td></tr>';
                         if (vh.ssl_certificate_path) {
                             domainsHtml += '<tr><th scope="row">ssl_certificate</th><td><code>' + escHtml(vh.ssl_certificate_path) + '</code> ' +
-                                (vh.ssl_certificate_exists ? '<i class="fas fa-check text-success" aria-hidden="true"></i>' : '<i class="fas fa-times text-danger" aria-hidden="true"></i>') + '</td></tr>';
+                                (vh.ssl_certificate_exists === undefined ? '' : vh.ssl_certificate_exists ? '<i class="fas fa-check text-success" aria-hidden="true"></i>' : '<i class="fas fa-times text-danger" aria-hidden="true"></i>') + '</td></tr>';
                         }
                         if (vh.ssl_certificate_key_path) {
                             domainsHtml += '<tr><td>ssl_certificate_key</td><td><code>' + escHtml(vh.ssl_certificate_key_path) + '</code> ' +
-                                (vh.ssl_certificate_key_exists ? '<i class="fas fa-check text-success" aria-hidden="true"></i>' : '<i class="fas fa-times text-danger" aria-hidden="true"></i>') + '</td></tr>';
+                                (vh.ssl_certificate_key_exists === undefined ? '' : vh.ssl_certificate_key_exists ? '<i class="fas fa-check text-success" aria-hidden="true"></i>' : '<i class="fas fa-times text-danger" aria-hidden="true"></i>') + '</td></tr>';
                         }
                         domainsHtml += '</table>';
                     }

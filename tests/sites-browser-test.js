@@ -467,6 +467,26 @@ function exactly(a, fields) {
     check('  refused (500): said with the server\'s words (' + await text('#regenerateMessage') + ')', said
         && (await text('#regenerateMessage')) === 'nginx refused the file');
     delete replies['POST /api/vhost_regenerate'];
+    // The site's file changed by hand (29/12/2026): each card shows the lines written there, and the certificate the file names.
+    const keptReplies = { ...replies }, HAND = '/usr/local/etc/ssl/own/fullchain.pem';
+    replies['GET /vhost_php_api'] = { status: 200, body: { success: true, settings: { preset: 'production' }, own: ['fastcgi_param PHP_VALUE "display_errors=Off";'] } };
+    replies['GET /api/vhost_caching'] = { status: 200, body: { success: true, enabled: false, days: 30, own: ['expires 3d;'] } };
+    replies['GET /api/vhost_https'] = { status: 200, body: { success: true, headers: { noSniff: true, frameOptions: true, referrerPolicy: true, hstsPreload: false }, own: ['add_header X-Frame-Options "DENY" always;'] } };
+    replies['GET /api/vhost_certificate'] = { status: 200, body: { success: true, letsEncrypt: false, acmeInstalled: true, renewDays: 30, another: HAND,
+        last: { at: '', ok: true, why: '', automatic: false }, running: false,
+        certificate: { notAfter: '2030-01-01T00:00:00Z', daysLeft: 900, issuer: 'Own CA', names: [SHOP], letsEncrypt: false } } };
+    await site();
+    await until(() => document.getElementById('certLeHelp').textContent.includes('fullchain.pem'));
+    const own = await page.evaluate(() => ['phpOwn', 'cachingOwn', 'httpsOwn'].map(i => document.getElementById(i).hidden ? '' : document.querySelector('#' + i + ' pre').textContent));
+    check('lines written by hand: shown on each card as they are (' + own.join(' | ') + ')', JSON.stringify(own) === JSON.stringify(['fastcgi_param PHP_VALUE "display_errors=Off";', 'expires 3d;', 'add_header X-Frame-Options "DENY" always;']));
+    check('  the certificate the file names: said, and none offered from Let\'s Encrypt', (await text('#certLeHelp')) === fill(EN['vhostMod.cert.another'], { path: HAND })
+        && await page.evaluate(() => document.getElementById('certIssue').hidden && document.getElementById('certStop').hidden && document.getElementById('certNoAcme').hidden));
+    check('  the notice that the file was changed by hand', await page.isVisible('#siteByHand'));
+    for (const k of ['GET /vhost_php_api', 'GET /api/vhost_caching', 'GET /api/vhost_https', 'GET /api/vhost_certificate']) { if (keptReplies[k]) replies[k] = keptReplies[k]; else delete replies[k]; }
+    await click('[data-action="regenerateConfig"]');
+    said = await until(() => document.getElementById('siteByHand').hidden && !document.getElementById('certLeHelp').textContent.includes('fullchain.pem')
+        && ['phpOwn', 'cachingOwn', 'httpsOwn'].every(i => document.getElementById(i).hidden));
+    check('  drawn again: every card is read again, and the notice goes', said);
     replies['GET /api/vhost_key'] = { status: 404, body: { success: false, error: 'The site has no key' } };
     b4 = notices.length;
     await click('#showKeyBtn');

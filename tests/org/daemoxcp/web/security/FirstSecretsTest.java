@@ -125,30 +125,6 @@ public class FirstSecretsTest {
         check("always accepted by the form whitelist (r4)", !outsideSet);
         check("it is not always the same", distinct);
 
-        OUT.println("\n== The password does not end up on standard output ==");
-        // executeScript printed "Arguments: ..." with the MySQL root password inside, which
-        // is the first argument of the installation script. Started by the service, that
-        // standard output is a file: the database password ended up written on disk.
-        Path script = dir.resolve("nothing.sh");
-        Files.writeString(script, "#!/bin/sh\nexit 0\n");
-        script.toFile().setExecutable(true);
-        String secret = "Secret-Not-To-Print-9";
-        java.util.Map<String, String> secrets = java.util.Map.of("DAEMOXCP_TEST_SECRET", secret);
-        check("with executeScriptWithSecrets the password does not appear",
-                !printedBy(() -> Main.executeScriptWithSecrets(script.toString(), "test", secrets)).contains(secret));
-        check("and it says there is a secret, in the environment",
-                printedBy(() -> Main.executeScriptWithSecrets(script.toString(), "test", secrets))
-                        .contains(org.daemoxcp.web.i18n.I18n.tr("console.run.secretsHidden", java.util.Map.of("n", "1")).trim()));
-        // Until 29/11/2026 the secret was the script's first argument, which ps shows to every user (L1).
-        Path seen = dir.resolve("seen.txt");
-        Path tell = dir.resolve("tell.sh");
-        Files.writeString(tell, "#!/bin/sh\nprintf '%s|%s' \"$#\" \"${DAEMOXCP_TEST_SECRET}\" > '" + seen + "'\n");
-        printedBy(() -> Main.executeScriptWithSecrets(tell.toString(), "test", secrets));
-        check("the script gets the secret in its environment and no argument at all",
-                Files.exists(seen) && Files.readString(seen).equals("0|" + secret));
-        check("the arguments that are not secrets are still shown",
-                printedBy(() -> Main.executeScript(script.toString(), "test", "/home/panel/admin_pages/")).contains("/home/panel/admin_pages/"));
-
         OUT.println("\n== The certificate's alternative name (SAN) ==");
         check("an IP address goes as IP:", PanelCertificate.san("192.0.2.10").startsWith("IP:192.0.2.10"));
         check("a name goes as DNS:", PanelCertificate.san("panel.example.com").startsWith("DNS:panel.example.com"));

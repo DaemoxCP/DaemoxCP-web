@@ -103,7 +103,8 @@ public class InputProfilesTest {
                 t.startsWith("<template id=\"panelInputProfiles\">") && t.contains("<input data-profile=\"username\" " + u.attributes() + ">")
                 && t.contains("<input data-profile=\"email\" " + e.attributes() + ">")
                 && t.contains("<input data-profile=\"passkey_name\" " + p.attributes() + ">") && t.contains("<input data-profile=\"ftp_name\" ")
-                && t.contains("<input data-profile=\"ftp_folder\" ") && t.split("<input ", -1).length - 1 == 5);
+                && t.contains("<input data-profile=\"ftp_folder\" ") && t.contains("<input data-profile=\"ip_address\" ")
+                && t.contains("<input data-profile=\"ban_note\" ") && t.split("<input ", -1).length - 1 == 7);
         String framed = org.daemoxcp.web.content.Layout.expand("<body>{{LAYOUT:home}}<main></main></body>", "en", java.util.Set.of(),
                 org.daemoxcp.web.content.Layout.Viewer.NOBODY);
         check("  in every page with the frame, once", framed.split("id=\"panelInputProfiles\"", -1).length - 1 == 1);

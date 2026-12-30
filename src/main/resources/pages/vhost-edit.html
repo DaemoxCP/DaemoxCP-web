@@ -12,6 +12,9 @@
             {{TITLE:vhostMod.heading|fas fa-pen-to-square}}
         </div>
         <p class="page-lead"><strong class="text-long">{vhost}</strong> · {{t:vhostMod.lead}}</p>
+        <div class="alert alert-info" id="siteByHand"{by_hand}>
+            <i class="fas fa-pen me-2" aria-hidden="true"></i>{{t:vhostMod.byHand}} <a href="/server#by-hand" class="alert-link">{{t:vhostMod.byHandSee}}</a>
+        </div>
 
         <!-- The site's PHP version, each version in a jail of its own (PHP-JAILS.md) -->
         <div class="card mb-4" id="phpVersionSection">
@@ -42,6 +45,7 @@
             </div>
             <div class="card-body">
                 <p class="text-muted mb-3">{{t:vhostMod.php.intro}}</p>
+                <div id="phpOwn" class="mb-3" hidden></div>
 
                 <div class="row gy-3 mb-4">
                     <div class="col-md-4">
@@ -102,6 +106,7 @@
             </div>
             <div class="card-body">
                 <p class="text-muted mb-3">{{t:vhostMod.cache.intro}}</p>
+                <div id="cachingOwn" class="mb-3" hidden></div>
 
                 <div class="row align-items-center">
                     <div class="col-md-4">
@@ -141,6 +146,7 @@
             <div class="card-body">
                 <p class="text-muted mb-2">{{t:vhostMod.https.intro}}</p>
                 <p class="small mb-3"><i class="fas fa-shield-alt me-1" aria-hidden="true"></i>{{t:vhostMod.https.hsts.html}}</p>
+                <div id="httpsOwn" class="mb-3" hidden></div>
                 <fieldset>
                     <legend class="visually-hidden">{{t:vhostMod.https.title}}</legend>
                     <div class="form-check form-switch mb-2">

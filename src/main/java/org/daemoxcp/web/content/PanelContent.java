@@ -57,6 +57,10 @@ public final class PanelContent {
      * System > Server: restart and automatic start of the panel, that is, what acts on the machine; periodic report
      * and trusted proxy are in Settings.
      */
+    public static String getSecurityHtml() {
+        return Pages.html("security");
+    }
+
     public static String getServerHtml() {
         return Pages.html("server");
     }

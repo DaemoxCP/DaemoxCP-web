@@ -414,7 +414,7 @@ public final class MysqlClients {
                 next.add(new Entry(e.address(), e.label(), List.of(), e.resolvedAt()));
                 write = true;
             } else {
-                if (first) LOGGER.warning("[MysqlClients] " + e.address() + " does not resolve now: "
+                if (first) LOGGER.info("[MysqlClients] " + e.address() + " does not resolve now: "
                         + (e.resolved().isEmpty() ? "it has no address in pf's table" : "its addresses stay until " + at.plus(KEPT)));
                 next.add(e);
             }
@@ -479,7 +479,7 @@ public final class MysqlClients {
             LOGGER.info("[MysqlClients] DONE: " + tableFile + " written (" + (saved.everyone() ? "everyone"
                     : saved.entries().size() + " entries may reach MySQL from outside") + ")");
         } catch (Exception e) {
-            LOGGER.warning("[MysqlClients] pf's file not written: " + e.getMessage());
+            LOGGER.log(org.daemoxcp.web.util.LinkTarget.level(e), "[MysqlClients] pf's file not written: " + e.getMessage());
         }
     }
 

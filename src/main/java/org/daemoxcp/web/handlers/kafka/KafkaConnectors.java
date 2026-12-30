@@ -36,23 +36,14 @@ final class KafkaConnectors {
     // call stopped the whole panel for good (measured on the VM). "list_connectors" (the list without the task's
     // state) and "get_mysql_databases" went on 06/12/2026: no page asked for them (PAGES-SHAPE.md section 7).
 
-    /** The action "pause_connector" {name}. */
-    static JSONObject actionPauseConnector(KafkaCall call) throws Exception {
-        return pauseOrResume(call, "/pause", "KAFKA_CONNECTOR_PAUSED", "server.kafka.conn.pauseFailed");
-    }
-
     /** The action "resume_connector" {name}. */
     static JSONObject actionResumeConnector(KafkaCall call) throws Exception {
-        return pauseOrResume(call, "/resume", "KAFKA_CONNECTOR_RESUMED", "server.kafka.conn.resumeFailed");
-    }
-
-    private static JSONObject pauseOrResume(KafkaCall call, String path, String line, String failed) {
         JSONObject response = call.response();
         String name = existing(call.request(), response);
         if (name == null) return response;
-        if (!org.daemoxcp.web.system.KafkaConnect.put(org.daemoxcp.web.system.KafkaConnect.connectorPath(name, path)).ok())
-            return KafkaApi.refuse(response, 500, I18n.tr(failed));
-        KafkaApi.audit(call, line, "connector=" + name);
+        if (!org.daemoxcp.web.system.KafkaConnect.put(org.daemoxcp.web.system.KafkaConnect.connectorPath(name, "/resume")).ok())
+            return KafkaApi.refuse(response, 500, I18n.tr("server.kafka.conn.resumeFailed"));
+        KafkaApi.audit(call, "KAFKA_CONNECTOR_RESUMED", "connector=" + name);
         return response.put("success", true);
     }
 

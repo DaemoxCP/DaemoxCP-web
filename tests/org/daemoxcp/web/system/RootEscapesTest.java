@@ -193,6 +193,46 @@ public class RootEscapesTest {
         }
     }
 
+    /** The pages of before, made the ones of now as the site's user and nothing else. */
+    static void renewedPages(Path site) throws Exception {
+        java.util.Map<String, String> real = SitePages.before;
+        try {
+            java.util.Map<String, String> old = new java.util.HashMap<>();
+            for (String p : SitePages.ERRORS) old.put(p, sha("old " + p));
+            old.put("index.html", sha("<i></strong> {{domain}}</section>"));
+            SitePages.before = old;
+            Path errors = Files.createDirectories(site.resolve("errors")), html = Files.createDirectories(site.resolve("public_html"));
+            Path secret = site.resolveSibling("a-file-of-root");
+            Files.writeString(secret, "old 403.html");
+            Files.writeString(errors.resolve("404.html"), "old 404.html");
+            Files.setPosixFilePermissions(errors.resolve("404.html"), java.nio.file.attribute.PosixFilePermissions.fromString("rw-r-----"));
+            Files.writeString(errors.resolve("50x.html"), "old 50x.html, with a word of theirs");
+            Files.createSymbolicLink(errors.resolve("403.html"), secret);
+            Files.writeString(html.resolve("index.html"), "<i></strong> before.example.net</section>");
+            boolean root = "root".equals(System.getProperty("user.name"));
+            // The folders of a user who is not root, as a site's are; the site's own folder stays root's.
+            for (Path p : List.of(errors, html, errors.resolve("404.html"), errors.resolve("50x.html"), html.resolve("index.html")))
+                if (root) Files.setAttribute(p, "unix:uid", 65534, LinkOption.NOFOLLOW_LINKS);
+            if (!root) { System.out.println("  (not root: the pages of before not tried)"); return; }
+            // chroot and the user must get to the test's folder.
+            for (Path p : List.of(site.getParent(), site)) Files.setPosixFilePermissions(p, java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-xr-x"));
+            int n = SitePages.renew(site, "before.example.net");
+            check("the pages of before: made the ones of now (" + n + "), with the site's name", n == 2 && read(errors.resolve("404.html")).equals(SitePages.text("404.html"))
+                    && read(html.resolve("index.html")).contains("<h1>before.example.net</h1>"));
+            check("  still the user's, with the same permissions", Files.getAttribute(errors.resolve("404.html"), "unix:uid").equals(65534)
+                    && java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(errors.resolve("404.html"))).equals("rw-r-----"));
+            check("  one the site changed: left as it is", read(errors.resolve("50x.html")).equals("old 50x.html, with a word of theirs"));
+            check("  a link: not followed", Files.isSymbolicLink(errors.resolve("403.html")) && Files.readString(secret).equals("old 403.html"));
+            check("  nothing left beside them; again, nothing to do", Files.list(errors).count() == 3 && SitePages.renew(site, "before.example.net") == 0);
+        } finally {
+            SitePages.before = real;
+        }
+    }
+
+    static String sha(String text) throws Exception {
+        return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    }
+
     // ===================== 3 =====================
 
     static void sitePages() throws Exception {
@@ -213,7 +253,7 @@ public class RootEscapesTest {
             check("the missing pages: written, the script's texts byte for byte", read(errors.resolve("401.html")).equals(SitePages.text("401.html"))
                     && read(errors.resolve("403.html")).startsWith("<!DOCTYPE html") && Files.isRegularFile(errors.resolve("410.html"), LinkOption.NOFOLLOW_LINKS));
             check("the sample page in an empty public_html, with the site's name",
-                    read(html.resolve("index.html")).contains("<strong>Domain:</strong> shop.example.net") && !read(html.resolve("index.html")).contains("{{"));
+                    read(html.resolve("index.html")).contains("<h1>shop.example.net</h1>") && !read(html.resolve("index.html")).contains("{{"));
             Files.writeString(html.resolve("index.html"), "mine");
             Files.writeString(html.resolve("other.php"), "x");
             SitePages.writeMissing(site, "shop.example.net");
@@ -224,6 +264,7 @@ public class RootEscapesTest {
             check("a public_html holding only a link is not empty: nothing written", !Files.exists(gone.resolve("index.html"), LinkOption.NOFOLLOW_LINKS));
             check("every page of nginx's configuration has its text in the jar",
                     SitePages.ERRORS.stream().allMatch(p -> SitePages.text(p) != null) && SitePages.text("index.html") != null);
+            renewedPages(base.resolve("before.example.net"));
         } finally {
             try (Stream<Path> s = Files.walk(base)) { s.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete()); }
         }
@@ -236,8 +277,7 @@ public class RootEscapesTest {
         String vm = "security.bsd.see_other_uids=0\nkern.randompid=1\n";
         check("a file without it: the mark and the line at the end", List.of("security.bsd.see_other_uids=0",
                 "kern.randompid=1", HardLinks.MARK, "security.bsd.hardlink_check_uid=1").equals(HardLinks.withSetting(vm)));
-        check("a line that says 0, with spaces: changed in its place", List.of("a=1", "security.bsd.hardlink_check_uid=1", "b=2")
-                .equals(HardLinks.withSetting("a=1\n security.bsd.hardlink_check_uid = 0\nb=2\n")));
+        check("a line that says 0, with spaces: somebody's, nothing written", HardLinks.withSetting("a=1\n security.bsd.hardlink_check_uid = 0\nb=2\n") == null);
         check("already 1: nothing to write", HardLinks.withSetting("security.bsd.hardlink_check_uid=1\n") == null
                 && HardLinks.withSetting("security.bsd.hardlink_check_uid = 1\n") == null);
         check("a comment that names it is not a setting", List.of("#security.bsd.hardlink_check_uid=0", HardLinks.MARK,
@@ -264,7 +304,12 @@ public class RootEscapesTest {
             Path other = Files.writeString(base.resolve("other"), "x\n");
             Files.createSymbolicLink(HardLinks.sysctlConf, other);
             HardLinks.apply();
-            check("a link in place of sysctl.conf: not written through", read(other).equals("x\n"));
+            check("a link of root's in place of sysctl.conf (one's own configuration kept elsewhere): it stays, and the file it leads to has the line",
+                    Files.isSymbolicLink(HardLinks.sysctlConf) && read(other).startsWith("x\n") && read(other).contains("\nsecurity.bsd.hardlink_check_uid=1\n"));
+            Files.writeString(other, "x\n");
+            Files.setPosixFilePermissions(base, java.nio.file.attribute.PosixFilePermissions.fromString("rwxrwxrwx"));
+            try { HardLinks.apply(); } catch (Exception refused) { System.out.println("  (" + refused.getMessage() + ")"); }
+            check("  one in a folder others write in: not written through", read(other).equals("x\n"));
         } finally {
             HardLinks.sysctlConf = savedConf;
             HardLinks.read = savedRead;
@@ -318,6 +363,8 @@ public class RootEscapesTest {
                     if (l.startsWith("//") || l.startsWith("*") || l.startsWith("/*") || l.startsWith("#") || l.startsWith("\"#")) continue;
                     // Debezium's plugin folder taken by root: root's files, nobody else writes there.
                     if (l.contains("\"${DEBEZIUM_DIR}\"")) continue;
+                    // The copy that takes a link's place, in a folder only root enters: LinkTargetTest looks at what is in it.
+                    if (l.equals("chown -RP root \"$linked.unlinked/copy\"")) continue;
                     if (recursive.matcher(l).find()) found.add(SRC.relativize(f) + ":" + (i + 1) + " " + l);
                 }
             }

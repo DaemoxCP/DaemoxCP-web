@@ -1,9 +1,9 @@
 package org.daemoxcp.web.system;
 
+import org.daemoxcp.web.util.FileText;
 import org.daemoxcp.web.util.Shell;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -85,8 +85,7 @@ public final class MysqlConfigChange {
      */
     public static void write(Path file, byte[] content) throws IOException {
         // Whole, or as it was: with the disk full an empty my.cnf would stop MySQL. A link stays, what it leads to is written.
-        Path real = Files.isSymbolicLink(file) && Files.exists(file) ? file.toRealPath() : file;
-        AtomicReplace.bytesKeepingRights(real, content, MysqlTlsConf.RIGHTS);
+        AtomicReplace.bytesKeepingRights(file, content, MysqlTlsConf.RIGHTS);
     }
 
     /** The text given to {@code mysqld --validate-config} in a file beside my.cnf, root's and mysql's to read. */
@@ -138,7 +137,7 @@ public final class MysqlConfigChange {
         int gone = 0;
         while (System.nanoTime() < end) {
             if (Shell.run(Duration.ofSeconds(10), "mysqladmin", "--connect-timeout=3", "ping").success()) return true;
-            gone = Shell.run(Duration.ofSeconds(10), "pgrep", "-x", "mysqld").success() ? 0 : gone + 1;
+            gone = Shell.run(Duration.ofSeconds(10), "pgrep", "-j", "none", "-x", "mysqld").success() ? 0 : gone + 1;
             if (gone >= 5) return false;
             try {
                 Thread.sleep(1000);
@@ -151,5 +150,5 @@ public final class MysqlConfigChange {
     }
 
     /** The text as bytes, as the pages send it. */
-    public static byte[] bytes(String text) { return text.getBytes(StandardCharsets.UTF_8); }
+    public static byte[] bytes(String text) { return FileText.bytes(text); }
 }

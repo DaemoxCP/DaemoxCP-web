@@ -37,6 +37,20 @@ function showConnectorsAlert(n) {
     document.getElementById('connectorsAlert').classList.toggle('start-hidden', n === 0);
 }
 
+// What somebody changed by hand in the server's files (HandPlaces): for who may see the Server page.
+async function showByHand() {
+    const r = await sysApi('hand_status'), open = r && r.success && r.items ? r.items.filter(e => !e.kept).length : 0;
+    if (open) document.getElementById('byHandAlertTitle').textContent = tn('home.byHand', open);
+    document.getElementById('byHandAlert').classList.toggle('start-hidden', !open);
+}
+
+// The panel opened with a name that is not its own: said here, put right on the Server page.
+function showNameAlert(name) {
+    if (typeof name !== 'string') return;
+    if (name) document.getElementById('nameAlertTitle').textContent = t('home.panelName.title', { name: name });
+    document.getElementById('nameAlert').classList.toggle('start-hidden', !name);
+}
+
 // The counts (/stats): read in the pages' shape; an answer that is not one leaves them "Not known", never a number.
 async function loadStats() {
     const data = await panelAnswer(fetch('/stats'));
@@ -46,6 +60,7 @@ async function loadStats() {
         return;
     }
     showConnectorsAlert(data.connectorsStopped);
+    showNameAlert(data.openedAs);
     // Services installation status
     const services = data.services || {};
     const notInstalled = [];
@@ -57,12 +72,12 @@ async function loadStats() {
     } else {
         document.getElementById('dbCount').textContent = t('home.notInstalled');
         document.getElementById('userCount').textContent = t('home.notInstalled');
-        notInstalled.push('<li>' + escHtml(t('console.menu.mysql')) + '</li>');
+        notInstalled.push('<li>MySQL</li>');
     }
 
     // NGINX check
     if (!services.nginx) {
-        notInstalled.push('<li>' + escHtml(t('console.menu.nginx')) + '</li>');
+        notInstalled.push('<li>Nginx, PHP</li>');
         document.getElementById('vhostCount').textContent = t('home.notInstalled');
     } else {
         document.getElementById('vhostCount').textContent = t('home.total', { n: shownCount(data.vhosts) });
@@ -271,6 +286,7 @@ async function checkSignIn() {
     document.getElementById('signInAlert').classList.toggle('start-hidden', items.length === 0);
 }
 checkSignIn();
+showByHand();
 
 // The buttons (data-action, panel.js): the functions they call, with what their data- attributes carry.
 panelActions({

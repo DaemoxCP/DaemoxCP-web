@@ -87,10 +87,16 @@ public final class InputProfiles {
     public static final Profile FTP_FOLDER = new Profile("ftp_folder",
             "[A-Za-z0-9_][A-Za-z0-9._\\-]{0,63}(/[A-Za-z0-9_][A-Za-z0-9._\\-]{0,63}){0,7}", 1, 255, "off", "text");
 
+    /** An IPv4 or IPv6 address, or a network with its prefix (28/12/2026): BanList.read says what of it is right. */
+    public static final Profile IP_ADDRESS = new Profile("ip_address", BanList.ADDRESS_PATTERN, 2, BanList.LONGEST_ADDRESS, "off", "text");
+
+    /** Why an address is banned by hand, for who reads the list later. */
+    public static final Profile BAN_NOTE = new Profile("ban_note", BanList.NOTE_PATTERN, 1, BanList.LONGEST_NOTE, "off", "text");
+
     private static final Map<String, Profile> ALL = new LinkedHashMap<>();
     private static final Map<String, Pattern> COMPILED = new java.util.concurrent.ConcurrentHashMap<>();
     static {
-        for (Profile p : new Profile[] { USERNAME, EMAIL, PASSKEY_NAME, FTP_NAME, FTP_FOLDER }) ALL.put(p.name(), p);
+        for (Profile p : new Profile[] { USERNAME, EMAIL, PASSKEY_NAME, FTP_NAME, FTP_FOLDER, IP_ADDRESS, BAN_NOTE }) ALL.put(p.name(), p);
     }
 
     /** The profile of that name, or null. */

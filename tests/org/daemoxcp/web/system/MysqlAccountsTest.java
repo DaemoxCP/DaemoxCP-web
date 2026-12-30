@@ -387,8 +387,8 @@ public class MysqlAccountsTest {
         check("the import makes sure of the account's certificate, never the panel's", imp.contains("org.daemoxcp.web.system.MysqlAccounts.ready(username)")
                 && !imp.contains("MysqlTlsFiles.MYSQL_CLIENT"));
         String grants = Files.readString(Path.of(j + "system/SiteUserGrants.java"));
-        check("every start: the rule applied once the connectors' users are known", grants.contains("used = run();")
-                && grants.indexOf("MysqlAccounts.atBoot(used);") > grants.indexOf("used = run();"));
+        check("every start: the rule applied once the connectors' users are known", grants.contains("used = run(20);")
+                && grants.indexOf("MysqlAccounts.atBoot(used);") > grants.indexOf("used = run(20);"));
         String ops = Files.readString(Path.of(j + "system/WorkOps.java"));
         check("the work part asks root to forget only an account no longer in MySQL",
                 ops.indexOf("if (SiteMysqlHost.existsAnywhere(c, user)) throw new Refused(") > ops.indexOf("\"mysql_account_forget\"")

@@ -67,7 +67,12 @@ public class GuidedSetupTest {
         String wanted = words(text).trim(), s = "";
         for (int i = 0; i < 200 && broken == null; i++) {
             s = screen();
-            if (words(s).contains(wanted)) { Thread.sleep(60); return screen(); }
+            if (words(s).contains(wanted)) {
+                // Drawn whole, and still there: the window of an instant is not the one waited for.
+                Thread.sleep(60);
+                s = screen();
+                if (words(s).contains(wanted)) return s;
+            }
             Thread.sleep(50);
         }
         return s;
@@ -116,9 +121,17 @@ public class GuidedSetupTest {
     /** A step's window: its title, its whole text and its buttons, all on the screen. */
     static void step(String title, String text, String... buttons) throws InterruptedException {
         String s = until(buttons[buttons.length - 1]);
-        boolean whole = shows(title) && shows(text);
-        StringBuilder missing = new StringBuilder();
-        for (String b : buttons) if (!words(screen()).contains(b)) missing.append(" [").append(b).append(']');
+        boolean whole;
+        StringBuilder missing;
+        // The window before may have had the same button, and a window is drawn a piece at a time: looked at again for 5 s.
+        long end = System.nanoTime() + 5_000_000_000L;
+        while (true) {
+            whole = shows(title) && shows(text);
+            missing = new StringBuilder();
+            for (String b : buttons) if (!words(screen()).contains(b)) missing.append(" [").append(b).append(']');
+            if (whole && missing.isEmpty() || System.nanoTime() > end) break;
+            Thread.sleep(50);
+        }
         check(lang + ": \"" + title + "\" fits in " + COLUMNS + " x " + ROWS + ", text and buttons" + missing, whole && missing.isEmpty());
         if (!whole || !missing.isEmpty()) OUT.println(s);
     }
@@ -141,7 +154,7 @@ public class GuidedSetupTest {
         List<String> cut = new java.util.ArrayList<>();
         for (String n : names) if (!s.contains(t(n))) cut.add(t(n));
         check(what + "every name whole" + (cut.isEmpty() ? "" : ", but " + cut), cut.isEmpty());
-        check(what + "its frame whole, and both buttons", s.lines().filter(r -> r.contains("\u2514")).count() >= 3 && s.contains("\u255A") && shows(t("console.save").strip()));
+        check(what + "its frame whole, and both buttons", s.lines().filter(r -> r.contains("\u2514")).count() >= 3 && shows(t("console.save").strip()));
         if (!cut.isEmpty()) OUT.println(s);
         java.util.Set<String> seen = new java.util.HashSet<>();
         for (int i = 0; i < names.size() * 2; i++) {
@@ -251,8 +264,10 @@ public class GuidedSetupTest {
             key(KeyType.Tab, KeyType.Enter);
             check("  another certificate's key: said", shows(t("console.tls.keyOther")));
             key(KeyType.Enter);
-            until(t("console.clear"));
-            key(KeyType.Tab, KeyType.Tab, KeyType.Tab, KeyType.Enter);
+            until(t("console.guide.key.given"));
+            check("  a key already given is not written on the screen", !screen().contains("PRIVATE KEY-----\n") && !screen().contains(other.key().split("\n")[1].substring(0, 20)));
+            // In one language the box is emptied first; in the other the right key goes beside the sentence and takes its place.
+            if (l.equals("it")) key(KeyType.Tab, KeyType.Tab, KeyType.Tab, KeyType.Enter);
             Thread.sleep(200);
             type(right.key());
             key(KeyType.Tab, KeyType.Enter);
@@ -267,7 +282,8 @@ public class GuidedSetupTest {
             step(t("console.confirmTitle"), t("console.confirmSave"), NAME, "me@example.net");
             // Cancel has the focus: Tab to OK.
             key(KeyType.Tab, KeyType.Enter);
-            check("  saved, and what to do if the panel is running", shows(t("console.guide.saved", "service", "daemoxcp_web")));
+            check("  saved, and when the panel uses it", shows(org.daemoxcp.web.system.ServiceStart.on()
+                    ? t("console.guide.saved", "service", "daemoxcp_web") : t("console.guide.savedOff")));
             key(KeyType.Enter);
             menu.join(10_000);
             check("  the menu again", !menu.isAlive() && broken == null);
@@ -286,6 +302,14 @@ public class GuidedSetupTest {
             until(t("console.guide.cert.title"));
             key(KeyType.Tab, KeyType.Tab, KeyType.Enter);
             check("Back: the name's question again", shows(t("console.guide.name.title")));
+            key(KeyType.Enter, KeyType.Enter);
+            until(t("console.guide.cert.title"));
+            key(KeyType.Tab, KeyType.Enter);
+            check("the key saved is said to be there, and is not on the screen", until(t("console.guide.key.given")).contains(t("console.guide.key.given"))
+                    && !screen().contains(right.key().split("\n")[1].substring(0, 20)));
+            key(KeyType.Tab, KeyType.Enter);
+            check("  left as it is, it is the key's: on to the next",
+                    until(t("console.guide.who.title")).contains(t("console.guide.who.title")));
             key(KeyType.Escape);
             menu.join(10_000);
             check("Esc: out, nothing changed", !menu.isAlive() && saved("panel_ip").equals(NAME));

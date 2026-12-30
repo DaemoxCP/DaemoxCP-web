@@ -185,16 +185,54 @@ public final class SitesToJails {
     /** The panel's setting of the default version (PhpJails.defaultVersion: empty means the host's PHP). */
     static final String DEFAULT = "php_default_version";
 
+    /** The setting of a server whose sites have been in the jails from the first: the PHP installed on it, if any, is not theirs. */
+    static final String FRESH = "php_jails_fresh";
+
+    static boolean fresh() { return "1".equals(SitePhp.settings.get(FRESH)); }
+
+    /** True when the panel, or the FreeBSD Web Panel it comes from, put PHP on this server or in its jail; a test's own. */
+    static java.util.function.BooleanSupplier phpByPanel = () -> org.daemoxcp.web.Main.dbManager == null || org.daemoxcp.web.Main.dbManager.isServiceInstalled("php");
+
+    /**
+     * True when a PHP on the server itself is somebody's, for something of their own: the sites have always run in the jails, or
+     * the panel has not put any PHP yet and no site runs on this one. What the panel does to the server's PHP it does for
+     * the sites on it (its reload, its OPcache's walls, its log's rights and rotation, its packages' locks): of this one
+     * nothing is touched (30/12/2026: until then its php-fpm.conf got the panel's line, its scan folder the panel's file, and
+     * its packages were locked, from the moment nginx was installed).
+     */
+    public static boolean theirPhp() {
+        if (fresh()) return true;
+        if (phpByPanel.getAsBoolean() || moved()) return false;
+        List<String> on = onHost();
+        return on != null && on.isEmpty();
+    }
+
+    /**
+     * At the panel's start: a server installed before 29/12/2026 that has never had a PHP of its own gets the setting too, so
+     * that one installed there later is not taken for the sites'. Not one whose PHP was removed from the PHP page, which
+     * can install it again.
+     */
+    static void markFresh() {
+        if (!moved() || fresh() || !PhpJails.installedVersion().isEmpty() || !HostPhp.recorded(HostPhp.PACKAGES).isEmpty()) return;
+        SitePhp.settings.set(FRESH, "1");
+        LOGGER.info("[SitesToJails] DONE: this server's sites have only ever run in PHP's jails");
+    }
+
     /** The version a new server's sites get (PHP-JAILS.md choice 3: 8.4); the owner changes it from the PHP page. */
     public static final String FRESH_DEFAULT = "8.4";
 
     /**
      * A new server (PHP-JAILS.md stage 7, the console's step 3): no PHP on the host, ever. The default version written,
      * its jail made (FreeBSD's base and PHP's packages, the panel's own extensions and php.ini), and every site to come
-     * sent there. null when done, otherwise why not. A server that has its own PHP is left to the PHP page's step.
+     * sent there. null when done, otherwise why not. A server whose sites run on its own PHP is left to the PHP page's step; a
+     * PHP somebody installed there for something of their own stays as it is, and no site runs on it (29/12/2026: the
+     * installation stopped at it, and could never be finished).
      */
     public static synchronized String fresh(PhpJails.Log log) {
-        if (!PhpJails.hostVersion().isEmpty()) return "this server has its own PHP " + PhpJails.hostVersion() + ": its sites move to the jails from the PHP page";
+        String own = PhpJails.hostVersion();
+        List<String> on = own.isEmpty() ? List.of() : onHost();
+        if (on == null || !on.isEmpty()) return "this server's sites run on its own PHP " + own + ": they move to the jails from the PHP page";
+        SitePhp.settings.set(FRESH, "1");
         String def = PhpJails.defaultVersion();
         if (PhpJails.pkgName(def) == null) def = FRESH_DEFAULT;
         SitePhp.settings.set(DEFAULT, def);

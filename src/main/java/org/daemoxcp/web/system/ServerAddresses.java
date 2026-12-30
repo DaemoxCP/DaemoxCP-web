@@ -16,6 +16,8 @@ import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.daemoxcp.web.util.DiskCopy;
+import org.daemoxcp.web.util.FileText;
 import org.daemoxcp.web.util.Shell;
 import org.json.JSONObject;
 
@@ -221,7 +223,7 @@ public final class ServerAddresses {
         try {
             if (!Files.isRegularFile(rcConf)) return "";
             String v = "";
-            Matcher m = Pattern.compile("(?m)^[ \\t]*" + Pattern.quote(variable) + "=(.*)$").matcher(Files.readString(rcConf, StandardCharsets.UTF_8));
+            Matcher m = Pattern.compile("(?m)^[ \\t]*" + Pattern.quote(variable) + "=(.*)$").matcher(FileText.read(rcConf));
             while (m.find()) v = unquote(m.group(1));
             return v;
         } catch (Exception e) {
@@ -596,7 +598,7 @@ public final class ServerAddresses {
             Path dir = Files.createDirectories(workDir);
             Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwx------"));
             Path copy = dir.resolve("rc.conf." + stamp());
-            Files.copy(rcConf, copy, StandardCopyOption.COPY_ATTRIBUTES, StandardCopyOption.REPLACE_EXISTING);
+            DiskCopy.copy(rcConf, copy, StandardCopyOption.COPY_ATTRIBUTES, StandardCopyOption.REPLACE_EXISTING);
             Files.setPosixFilePermissions(copy, PosixFilePermissions.fromString("rw-------"));
             keepLast(dir, "rc.conf.", 20);
             job.line("copy of rc.conf: " + copy);

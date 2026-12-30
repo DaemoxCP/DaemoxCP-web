@@ -29,6 +29,13 @@
                 <p class="mb-0">{{t:home.connectors.text}} <a href="/kafka" class="alert-link">{{t:home.connectors.open}}</a></p>
             </div>{{END}}
 
+            <!-- The panel opened with a name that is not its own (28/12/2026): it works, but its emails carry the other.
+                 Hidden until /stats says so (home.js, showNameAlert). -->
+            <div class="alert alert-info mt-4 start-hidden" id="nameAlert" role="status">
+                <h2 class="h5"><i class="fas fa-signature me-2" aria-hidden="true"></i><span id="nameAlertTitle"></span></h2>
+                <p class="mb-0">{{t:home.panelName.text}} <a href="/server#panel-name" class="alert-link">{{t:home.panelName.open}}</a></p>
+            </div>
+
             <!-- The signed-in administrator's ways to sign in (20/12/2026): an account with no email gets no code by
                  email, and the sign-in page cannot say so; a passkey works only on the address it was made for. Said
                  here, where the administrator can fix it. Hidden until /api/account says so (home.js, checkSignIn). -->
@@ -36,6 +43,13 @@
                 <h2 class="h5"><i class="fas fa-key me-2" aria-hidden="true"></i>{{t:home.signIn.title}}</h2>
                 <p class="mb-2">{{t:home.signIn.text}}</p>
                 <ul class="mb-0" id="signInAlertList"></ul>
+            </div>
+
+            <!-- What somebody changed by hand in the server's files, while nobody has said to leave it so (home.js,
+                 showByHand): only said, nothing is wrong. -->
+            <div class="alert alert-info mt-4 start-hidden" id="byHandAlert" role="status">
+                <h2 class="h5"><i class="fas fa-pen-to-square me-2" aria-hidden="true"></i><span id="byHandAlertTitle"></span></h2>
+                <p class="mb-0">{{t:home.byHandText}} <a href="/server#by-hand" class="alert-link">{{t:home.byHandOpen}}</a></p>
             </div>
 
             <!-- The panel itself, the same card as DaemoxCP Mail's (PanelInfo, PanelCard): how long it has been running and,
@@ -58,6 +72,16 @@
                         <div class="col-sm-6">
                             <div class="small text-muted">{{t:hp.startedAt}}</div>
                             <div class="fs-5"><time id="panelInfoStarted">&ndash;</time></div>
+                        </div>
+                    </div>
+                    <div class="row g-3 mt-0" id="panelInfoServer" hidden>
+                        <div class="col-sm-6">
+                            <div class="small text-muted">{{t:hp.serverTime}}</div>
+                            <div><a href="/server#server-time" id="panelInfoZone"></a></div>
+                        </div>
+                        <div class="col-sm-6">
+                            <div class="small text-muted">{{t:hp.serverDns}}</div>
+                            <div><a href="/server#server-dns" id="panelInfoDns" class="text-break"></a></div>
                         </div>
                     </div>
                     <p class="small text-muted mb-0 mt-2" id="panelInfoState" role="status">{{t:hp.reading}}</p>

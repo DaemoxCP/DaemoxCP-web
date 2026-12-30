@@ -1,11 +1,10 @@
 package org.daemoxcp.web.system;
 
+import org.daemoxcp.web.util.FileText;
 import org.daemoxcp.web.util.Shell;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -201,7 +200,7 @@ public final class MysqlListen {
     public static int remotePort() {
         try {
             if (!Files.isExecutable(Path.of(MYSQLD)) || !Files.isRegularFile(myCnf)) return -1;
-            String text = Files.readString(myCnf);
+            String text = FileText.read(myCnf);
             return isLocal(bindAddress(text)) ? -1 : port(text);
         } catch (Exception e) {
             return -1;
@@ -210,9 +209,35 @@ public final class MysqlListen {
 
     /** At every start, as root (menu and service). */
     public static void ensureAtBoot() {
+        if (Files.isExecutable(Path.of(MYSQLD))) HandEdits.tend(place());
+    }
+
+    /**
+     * my.cnf as the panel would have it: the missing lines, and its own in place of a value somebody chose. Two are nobody's by
+     * hand: every address (*, or 0.0.0.0 as it was written once), which the MySQL page writes to open it, and the folder FreeBSD's package lets SQL read and write files in. Pure.
+     */
+    static String panels(String text) {
+        String t = harden(text) == null ? text : harden(text);
+        t = HandEdits.replaced(t, "mysqld", "(?i)bind[-_]address\\s*=.*", "(?i)bind[-_]address\\s*=\\s*(127\\.0\\.0\\.1|::1|localhost|0\\.0\\.0\\.0|\\*)", "bind-address = 127.0.0.1");
+        t = HandEdits.replaced(t, "mysqld", "(?i)(loose[-_])?mysqlx([-_]bind[-_]address)?(\\s*=.*)?", "(?i)(loose[-_])?(mysqlx\\s*=\\s*(0|off|false)|mysqlx[-_]bind[-_]address\\s*=\\s*(127\\.0\\.0\\.1|::1))", "mysqlx = OFF");
+        return HandEdits.replaced(t, "mysqld", "(?i)secure[-_]file[-_]priv\\s*(=.*)?", "(?i)secure[-_]file[-_]priv\\s*=\\s*\"?(NULL|/var/db/mysql_secure)\"?", "secure-file-priv = NULL");
+    }
+
+    /** The administrator asked for the panel's values in place of those written by hand. */
+    static void takeOver() throws Exception {
+        String before = HandEdits.text(myCnf), after = panels(before);
+        if (!after.equals(before) && !apply(before, after)) throw new java.io.IOException(myCnf + ": MySQL did not take the panel's values");
+    }
+
+    /** What my.cnf says of who reaches MySQL and what SQL may do with files: a value that is there stays its administrator's. */
+    static HandEdits.Place place() {
+        return HandEdits.Place.change("mysql-local", myCnf, text -> !Files.isExecutable(Path.of(MYSQLD)) ? text : panels(text), MysqlListen::write).before(MysqlListen::takeOver)
+                .since(Redrawn.BEFORE);
+    }
+
+    private static void write() {
         try {
-            if (!Files.isExecutable(Path.of(MYSQLD))) return;
-            String before = Files.exists(myCnf) ? Files.readString(myCnf) : null;
+            String before = Files.exists(myCnf) ? FileText.read(myCnf) : null;
             String after = harden(before);
             if (after == null || after.equals(before)) return;
             apply(before, after);
@@ -279,10 +304,7 @@ public final class MysqlListen {
 
     private static void write(String text) throws Exception {
         if (myCnf.getParent() != null) Files.createDirectories(myCnf.getParent());
-        Path tmp = myCnf.resolveSibling("." + myCnf.getFileName() + "." + Product.SLUG + ".tmp");
-        Files.writeString(tmp, text);
-        Files.setPosixFilePermissions(tmp, PosixFilePermissions.fromString("rw-r--r--"));
-        Files.move(tmp, myCnf, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        AtomicReplace.textKeepingRights(myCnf, text, "rw-r--r--");
     }
 
     private static void putBack(String before, boolean restart) throws Exception {

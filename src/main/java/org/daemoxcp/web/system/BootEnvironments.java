@@ -99,7 +99,7 @@ public final class BootEnvironments {
                 }
 
                 out.put(new JSONObject()
-                        .put("name", name).put("space", space).put("created", created)
+                        .put("name", name).put("space", space).put("created", I18n.local(created))
                         .put("inUse", inUse).put("atReboot", atReboot).put("abbreviation", active)
                         .put("origin", origin).put("explanation", explanation)
                         .put("state", inUse && atReboot ? I18n.tr("server.os.bootEnvironments.10")

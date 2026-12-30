@@ -190,11 +190,11 @@ public class WorkPartTest {
         check("its supervisor: its user and title only", WorkPart.recognisedSupervisor(42, "daemoxcp_work", "daemon: daemoxcp-web-work[43] (daemon)") == 42
                 && WorkPart.recognisedSupervisor(42, "root", "daemon: daemoxcp-web-work[43]") == -1
                 && WorkPart.recognisedSupervisor(42, "daemoxcp_work", "daemon: daemoxcp-web-part[43]") == -1);
-        check("the work routes: Cloudflare, the ten of the database pages (a user's site since MYSQL-ACCOUNT-CERTS.md), the ten of SQL import"
+        check("the work routes: Cloudflare, the eleven of the database pages (a user's site since MYSQL-ACCOUNT-CERTS.md, its password seen since 29/12/2026), the ten of SQL import"
                         + " and export, the fifteen of the sites' pages (SITES-OUT-OF-ROOT.md stage 6c), the file manager (stage 6d), the FTP users ("
                         + WorkPart.ROUTES.size() + ")",
-                WorkPart.ROUTES.size() == 41 && WorkPart.ROUTES.contains("/cloudflare_api") && WorkPart.ROUTES.contains("/delete_mysql_user")
-                && WorkPart.ROUTES.contains("/mysql_user_site")
+                WorkPart.ROUTES.size() == 42 && WorkPart.ROUTES.contains("/cloudflare_api") && WorkPart.ROUTES.contains("/delete_mysql_user")
+                && WorkPart.ROUTES.contains("/mysql_user_site") && WorkPart.ROUTES.contains("/mysql_user_password")
                 && WorkPart.ROUTES.contains("/files_api")
                 && WorkPart.ROUTES.contains("/api/sql/import/start") && WorkPart.ROUTES.containsAll(java.util.Set.of("/api/vhost_caching",
                         "/get_vhosts", "/api/vhost_key", "/api/nginx_health", "/api/vhost_users", "/api/vhost_certificate",
@@ -204,8 +204,8 @@ public class WorkPartTest {
         check("the Kafka page split by action: Connect's API, topics, presets, MySQL lists, the connectors' deletion, the snapshot's"
                 + " phase, the orphan topics there; services, settings, migrations, the full reset, the snapshots' disk, MySQL's TLS here ("
                 + WorkPart.KAFKA_ACTIONS.size() + ")",
-                WorkPart.SPLIT_ROUTES.get("/kafka_api") == WorkPart.KAFKA_ACTIONS && WorkPart.KAFKA_ACTIONS.size() == 22
-                && WorkPart.KAFKA_ACTIONS.containsAll(java.util.Set.of("pause_connector", "copy_connector_again", "create_topic", "save_preset", "get_mysql_users",
+                WorkPart.SPLIT_ROUTES.get("/kafka_api") == WorkPart.KAFKA_ACTIONS && WorkPart.KAFKA_ACTIONS.size() == 21
+                && WorkPart.KAFKA_ACTIONS.containsAll(java.util.Set.of("resume_connector", "copy_connector_again", "create_topic", "save_preset", "get_mysql_users",
                         "delete_connector", "cleanup_failed_connectors", "snapshot_phase", "orphan_topics", "orphan_topics_delete"))
                 && java.util.Collections.disjoint(WorkPart.KAFKA_ACTIONS, java.util.Set.of("start", "stop", "kafka_uninstall",
                         "update_broker_config", "migration_start", "set_mysql_ssl_options", "stream_start", "clear_logs", "repair",
@@ -219,7 +219,7 @@ public class WorkPartTest {
                 && WorkPart.MYSQL_CONFIG_ACTIONS.containsAll(java.util.Set.of("info", "variables", "processlist", "security_check", "get_mycnf",
                         "kill_processes", "validate_mycnf"))
                 && java.util.Collections.disjoint(WorkPart.MYSQL_CONFIG_ACTIONS, java.util.Set.of("restart", "reload", "save_params", "save_mycnf",
-                        "set_remote_connections", "set_remote_access", "add_remote_client", "remove_remote_client", "fix_kafka", "clear_slow_log", "restore_backup",
+                        "set_remote_access", "add_remote_client", "remove_remote_client", "fix_kafka", "clear_slow_log", "restore_backup",
                         "slow_log", "remote_clients", "backups"))
                 && WorkPart.servesAction("/mysql_config_api", "info", null) && !WorkPart.servesAction("/mysql_config_api", "restart", null)
                 && !WorkPart.servesAction("/mysql_config_api", "kafka_job_status", "work-1"));
@@ -320,7 +320,7 @@ public class WorkPartTest {
                 && start.split("WorkOps\\.open\\(\\)", -1).length == 2);
 
         System.out.println("\n== 1d. The folder of its log, made when it is missing ==");
-        // A clean clone started from the menu (option 8) before the PHP jails' install: no /var/db/daemoxcp-web, and the
+        // A clean clone started from the menu before the PHP jails' install: no /var/db/daemoxcp-web, and the
         // work part was not available (12/12/2026).
         if (!"root".equals(System.getProperty("user.name"))) System.out.println("  (SKIPPED: as root only)");
         else {
@@ -690,7 +690,7 @@ public class WorkPartTest {
         if (Files.isRegularFile(Path.of("src/main/java/org/daemoxcp/web/Main.java"))) {
             // The start and the terminal's commands are in classes of their own since CLASS-SPLIT.md stage 4.
             boolean none = true;
-            for (String f : List.of("Main", "RootPartStart", "ConsoleCommands"))
+            for (String f : List.of("Main", "RootPartStart", "ConsoleCommands", "ServerSetup"))
                 none &= !Files.readString(Path.of("src/main/java/org/daemoxcp/web/" + f + ".java")).contains("check_tables()");
             check("the start decides a new installation on the configuration table, never on check_tables' count", none);
         }

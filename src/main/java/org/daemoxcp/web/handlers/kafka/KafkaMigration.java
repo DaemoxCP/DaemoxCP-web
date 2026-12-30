@@ -21,6 +21,7 @@ import java.util.function.Supplier;
 import java.util.logging.Level;
 import org.daemoxcp.web.i18n.I18n;
 import org.daemoxcp.web.system.KafkaConnect;
+import org.daemoxcp.web.util.OthersFile;
 import org.daemoxcp.web.util.Shell;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -95,6 +96,7 @@ final class KafkaMigration {
         try {
             String refusal = fillBackup(work, names, log);
             if (refusal != null) return KafkaApi.refuse(response, 500, refusal);
+            org.daemoxcp.web.util.Shell.run(java.time.Duration.ofMinutes(2), "/bin/sync");   // on the disk before it has its name
             Files.move(work, folder, StandardCopyOption.ATOMIC_MOVE);
             work = null;
         } catch (FileAlreadyExistsException e) {
@@ -132,9 +134,7 @@ final class KafkaMigration {
         // kafka's own folder: read without following a link.
         Path meta = KafkaServices.file("/var/db/kafka/meta.properties");
         if (Files.isRegularFile(meta, LinkOption.NOFOLLOW_LINKS)) {
-            try (var in = Files.newInputStream(meta, LinkOption.NOFOLLOW_LINKS)) {
-                put(work, "meta.properties.before", in.readAllBytes());
-            }
+            put(work, "meta.properties.before", OthersFile.read(meta, 1024 * 1024));
         } else {
             log.append(I18n.tr("server.kafka.backup.noMeta")).append("\n");
         }
@@ -240,10 +240,7 @@ final class KafkaMigration {
             else replaceWith(chosen, type + "\n");
             Path live = KafkaServices.file(CONNECT_FILE);
             if (Files.isRegularFile(live, LinkOption.NOFOLLOW_LINKS)) {
-                String text;
-                try (var in = Files.newInputStream(live, LinkOption.NOFOLLOW_LINKS)) {
-                    text = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-                }
+                String text = new String(OthersFile.read(live, 1024 * 1024), StandardCharsets.UTF_8);
                 String after = withoutKey(text, COMPRESSION_KEY) + (type.isEmpty() ? "" : COMPRESSION_KEY + "=" + type + "\n");
                 // Whole: Connect's file keeps its owner and mode.
                 if (!after.equals(text)) org.daemoxcp.web.system.AtomicReplace.textKeepingRights(live, after, "rw-r-----");

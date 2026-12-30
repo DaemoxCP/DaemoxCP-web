@@ -41,7 +41,7 @@ public class VhostRegenerateApi implements HttpHandler {
             if (!r.optBoolean("ok")) {
                 String why = r.optString("why");
                 LOGGER.warning("Site file of " + domain + " not drawn again: " + why);
-                SiteApi.failText(exchange, 500, I18n.tr("server.vhost.regenNotDone", java.util.Map.of("why", SiteApi.withoutPaths(why))));
+                SiteApi.failText(exchange, 500, I18n.tr("server.vhost.regenNotDone", java.util.Map.of("why", SiteApi.withoutPaths(org.daemoxcp.web.system.SiteConfig.said(why)))));
                 return;
             }
             LOGGER.info("Regenerated vhost config for: " + domain);

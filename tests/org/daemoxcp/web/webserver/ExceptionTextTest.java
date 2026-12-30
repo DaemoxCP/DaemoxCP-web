@@ -38,7 +38,6 @@ public class ExceptionTextTest {
     static {
         String console = "the server's console, read by root at the server's terminal, not a page";
         for (String k : List.of("ConsoleCommands.java console.rootPw.failed", "ConsoleCommands.java console.genericError",
-                "Main.java console.run.error", "Main.java console.run.interrupted", "Main.java console.mysql.secretsError",
                 "ModifyData.java console.saveFailedWhy"))
             LEFT.put(k, console);
         String register = "an operation's register, kept on disk and shown on its page: as it is until the owner decides how much"

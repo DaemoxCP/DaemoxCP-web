@@ -1,5 +1,6 @@
 package org.daemoxcp.web.system;
 
+import org.daemoxcp.web.util.FileText;
 import org.daemoxcp.web.util.Shell;
 
 import java.io.IOException;
@@ -86,7 +87,7 @@ public final class SitePhp {
         if (u.isEmpty()) return null;
         String s;
         try {
-            s = SiteUser.socketInConf(Files.readString(SiteUser.vhosts.resolve(domain + ".conf"), StandardCharsets.UTF_8));
+            s = SiteUser.socketInConf(FileText.read(SiteUser.vhosts.resolve(domain + ".conf")));
         } catch (IOException e) {
             return null;
         }
@@ -163,7 +164,7 @@ public final class SitePhp {
     static boolean legacyThere(String version, Path folder) throws IOException {
         Path f = PhpJails.fstab(version);
         return mounted(inJail(version, folder).toString())
-                || Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS) && Files.readAllLines(f).contains(legacyLine(version, folder));
+                || Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS) && FileText.lines(f).contains(legacyLine(version, folder));
     }
 
     /**
@@ -175,7 +176,7 @@ public final class SitePhp {
     static boolean legacyOut(String version, Path folder, PhpJails.Log log, Held held) throws IOException {
         String line = legacyLine(version, folder);
         Path f = PhpJails.fstab(version);
-        boolean inFstab = Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS) && Files.readAllLines(f).contains(line);
+        boolean inFstab = Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS) && FileText.lines(f).contains(line);
         String at = inJail(version, folder).toString();
         boolean isMounted = mounted(at);
         if (!inFstab && !isMounted) return false;
@@ -357,11 +358,11 @@ public final class SitePhp {
     /** A line added to, or removed from, the jail's fstab; true if the file changed. */
     static boolean fstab(String version, String line, boolean add) throws IOException {
         Path f = PhpJails.fstab(version);
-        List<String> lines = new ArrayList<>(Files.isRegularFile(f) ? Files.readAllLines(f) : List.of());
+        List<String> lines = new ArrayList<>(Files.isRegularFile(f) ? FileText.lines(f) : List.of());
         boolean has = lines.contains(line);
         if (add == has) return false;
         if (add) lines.add(line); else lines.remove(line);
-        AtomicReplace.lines(f, lines, "rw-r--r--");
+        AtomicReplace.textKeepingRights(f, String.join("\n", lines) + "\n", "rw-r--r--");
         return true;
     }
 
@@ -523,7 +524,7 @@ public final class SitePhp {
             if (notMounted != null) return undoJail(version, domain, u, log, notMounted, new Added(userAdded, fstabAdded, mountAdded, false, null));
             jailLogLinks(version, folder, u.gid(), log);
             if (JailFiles.isFile(jail, pool)) poolBefore = JailFiles.read(jail, pool);
-            JailFiles.replace(jail, pool, SiteUser.poolText(u.name(), domain), "rw-------");
+            JailFiles.replace(jail, pool, SiteUser.poolFor(domain, u.name(), version, log), "rw-------");
             poolWritten = true;
             Added added = new Added(userAdded, fstabAdded, mountAdded, true, poolBefore);
             if (!step(log, Duration.ofSeconds(30), "/usr/sbin/jexec", jailName, "/usr/local/sbin/php-fpm", "-t"))
@@ -601,8 +602,8 @@ public final class SitePhp {
         if (!run(Duration.ofSeconds(15), "/usr/sbin/service", "php_fpm", "status").success()) return "the host's PHP-FPM is not running";
         Path pool = SiteUser.pool.resolve(u.name() + ".conf");
         try {
-            String before = Files.isRegularFile(pool) ? Files.readString(pool) : null;
-            SiteUser.writeAtomically(pool, SiteUser.poolText(u.name(), domain));
+            String before = Files.isRegularFile(pool) ? FileText.read(pool) : null;
+            SiteUser.writeAtomically(pool, SiteUser.poolFor(domain, u.name(), "", log));
             if (!step(log, Duration.ofSeconds(30), "/usr/local/sbin/php-fpm", "-t")
                     || !step(log, Duration.ofMinutes(1), "/usr/sbin/service", "php_fpm", "reload") || !waitSocket(socket("", u.name()))) {
                 if (before != null) SiteUser.writeAtomically(pool, before); else Files.deleteIfExists(pool);
@@ -847,7 +848,7 @@ public final class SitePhp {
             List<String> lines;
             try {
                 if (!Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)) continue;
-                lines = Files.readAllLines(f);
+                lines = FileText.lines(f);
             } catch (IOException e) {
                 LOGGER.warning("[SitePhp] PHP " + v + "'s fstab not read: " + e.getMessage());
                 continue;
@@ -855,11 +856,11 @@ public final class SitePhp {
             for (String domain : legacySites(v, lines)) {
                 Optional<SiteUser.User> u = SiteUser.siteUserOf(domain);
                 if (u.isEmpty()) {
-                    LOGGER.warning("[SitePhp] LEFT: " + domain + " is mounted whole in PHP " + v + "'s jail and has no user of its own");
+                    LOGGER.info("[SitePhp] left as it is: " + domain + " is mounted whole in PHP " + v + "'s jail and has no user of its own");
                     continue;
                 }
                 if (!PhpJails.running(v)) {
-                    LOGGER.warning("[SitePhp] LEFT: " + domain + " is mounted whole in PHP " + v + "'s jail, which is not running: the next start");
+                    LOGGER.info("[SitePhp] left as it is: " + domain + " is mounted whole in PHP " + v + "'s jail, which is not running: the next start");
                     continue;
                 }
                 StringBuilder said = new StringBuilder();
@@ -911,7 +912,7 @@ public final class SitePhp {
         String line = fstabLine(version, folder, SiteUser.MYSQL_TLS);
         try {
             Path f = PhpJails.fstab(version);
-            boolean inFstab = Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS) && Files.readAllLines(f).contains(line);
+            boolean inFstab = Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS) && FileText.lines(f).contains(line);
             if (inFstab && mounted(at)) return null;
             SiteMysqlTls.folder(domain, u.gid());
             PhpJails.mountPoint(PhpJails.path(version), from);

@@ -1,7 +1,8 @@
 package org.daemoxcp.web.system;
 
+import org.daemoxcp.web.util.FileText;
+
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -120,18 +121,18 @@ public final class ProductRename {
         Path oldScript = Path.of("/usr/local/etc/rc.d", OLD_ID), newScript = Path.of(RcService.SCRIPT_PATH);
         if (!Files.isRegularFile(oldScript, LinkOption.NOFOLLOW_LINKS)) return;
         if (Files.exists(newScript, LinkOption.NOFOLLOW_LINKS)) {
-            LOGGER.warning("[ProductRename] LEFT: both " + oldScript + " and " + newScript + " exist");
+            LOGGER.info("[ProductRename] left as it is: both " + oldScript + " and " + newScript + " exist");
             return;
         }
         String text;
         try {
-            text = Files.readString(oldScript, StandardCharsets.UTF_8);
+            text = FileText.read(oldScript);
         } catch (IOException e) {
             LOGGER.warning("[ProductRename] LEFT: " + oldScript + " cannot be read: " + e.getMessage());
             return;
         }
         if (!text.contains(OLD_RC_MARK) && !text.contains(Product.WRITTEN)) {
-            LOGGER.warning("[ProductRename] LEFT: " + oldScript + " was not written by the panel");
+            LOGGER.info("[ProductRename] left as it is: " + oldScript + " was not written by the panel");
             return;
         }
         Map<String, String> set = new LinkedHashMap<>();
@@ -150,7 +151,7 @@ public final class ProductRename {
                 Files.createLink(Path.of(newJar), Path.of(oldJar));
                 linked = true;
             }
-            Files.writeString(temp, RcService.scriptText(newJar.isEmpty() ? oldJar : newJar), StandardCharsets.UTF_8);
+            Files.write(temp, FileText.bytes(RcService.scriptText(newJar.isEmpty() ? oldJar : newJar)));
             if (!ok("sh -n \"$1\"", temp.toString())) throw new IllegalStateException("sh -n refuses the new script");
             Files.setPosixFilePermissions(temp, PosixFilePermissions.fromString("rwxr-xr-x"));
             Files.move(temp, newScript, StandardCopyOption.ATOMIC_MOVE);
@@ -236,7 +237,7 @@ public final class ProductRename {
         String oldLog = logs.resolve(OLD_JAIL + ".log").toString(), newLog = AuthLog.FILE;
         String jail;
         try {
-            jail = Files.isRegularFile(jailLocal) ? Files.readString(jailLocal, StandardCharsets.UTF_8) : "";
+            jail = Files.isRegularFile(jailLocal) ? FileText.read(jailLocal) : "";
         } catch (IOException e) {
             LOGGER.warning("[ProductRename] LEFT: " + jailLocal + " cannot be read: " + e.getMessage());
             return;
@@ -245,7 +246,7 @@ public final class ProductRename {
         boolean section = h.find();
         if (!section && !Files.exists(oldFilter) && !Files.exists(Path.of(oldLog)) && !Files.exists(oldRot)) return;
         if (jail.contains("[" + Fail2ban.JAIL + "]") || Files.exists(newFilter)) {
-            LOGGER.warning("[ProductRename] LEFT: both " + OLD_JAIL + " and " + Fail2ban.JAIL + " exist in fail2ban");
+            LOGGER.info("[ProductRename] left as it is: both " + OLD_JAIL + " and " + Fail2ban.JAIL + " exist in fail2ban");
             return;
         }
         List<Path[]> moved = new ArrayList<>();
@@ -260,11 +261,11 @@ public final class ProductRename {
                 }
             }
             if (Files.exists(oldFilter)) {
-                String f = Files.readString(oldFilter, StandardCharsets.UTF_8);
+                String f = FileText.read(oldFilter);
                 Files.move(oldFilter, newFilter, StandardCopyOption.ATOMIC_MOVE);
                 moved.add(new Path[] {oldFilter, newFilter});
                 // The filter written by the panel takes the current text; one changed by hand stays as it is.
-                if (f.startsWith(OLD_FILTER_MARK)) Files.writeString(newFilter, Fail2ban.filterText(), StandardCharsets.UTF_8);
+                if (f.startsWith(OLD_FILTER_MARK)) Files.write(newFilter, FileText.bytes(Fail2ban.filterText()));
             }
             if (section) {
                 int start = h.start();
@@ -274,13 +275,13 @@ public final class ProductRename {
                         .replace(oldLog, newLog).replace("name=" + OLD_JAIL, "name=" + Fail2ban.JAIL);
                 s = Pattern.compile("(?m)^(filter\\s*=\\s*)" + Pattern.quote(OLD_JAIL) + "\\s*$").matcher(s)
                         .replaceAll("$1" + Matcher.quoteReplacement(Fail2ban.JAIL));
-                Files.writeString(jailLocal, jail.substring(0, start) + s + jail.substring(end), StandardCharsets.UTF_8);
+                Files.write(jailLocal, FileText.bytes(jail.substring(0, start) + s + jail.substring(end)));
             }
             if (Files.exists(oldRot)) {
-                rotBefore = Files.readString(oldRot, StandardCharsets.UTF_8);
+                rotBefore = FileText.read(oldRot);
                 Files.move(oldRot, newRot, StandardCopyOption.ATOMIC_MOVE);
                 moved.add(new Path[] {oldRot, newRot});
-                Files.writeString(newRot, rotBefore.replace(oldLog, newLog), StandardCharsets.UTF_8);
+                Files.write(newRot, FileText.bytes(rotBefore.replace(oldLog, newLog)));
             }
             if (ok(Fail2ban.CLIENT + " ping")) {
                 if (!ok(Fail2ban.CLIENT + " -t")) throw new IllegalStateException("fail2ban-client -t refuses the renamed jail");
@@ -290,8 +291,8 @@ public final class ProductRename {
             }
         } catch (IOException | RuntimeException e) {
             try {
-                if (section) Files.writeString(jailLocal, jail, StandardCharsets.UTF_8);
-                if (rotBefore != null && Files.exists(newRot)) Files.writeString(newRot, rotBefore, StandardCharsets.UTF_8);
+                if (section) Files.write(jailLocal, FileText.bytes(jail));
+                if (rotBefore != null && Files.exists(newRot)) Files.write(newRot, FileText.bytes(rotBefore));
                 for (int i = moved.size() - 1; i >= 0; i--) Files.move(moved.get(i)[1], moved.get(i)[0], StandardCopyOption.REPLACE_EXISTING);
                 ok(Fail2ban.CLIENT + " reload");
             } catch (IOException x) {

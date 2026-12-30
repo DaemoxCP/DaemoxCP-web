@@ -323,7 +323,7 @@ public class KafkaApiTest {
         FakeExchange list = act("list_connectors_with_status");
         check("the list with each state: 200", list.status == 200 && clean(list) && json(list).optJSONArray("connectors") != null);
         String nope = "kat-none-" + Long.toString(System.nanoTime(), 36);
-        for (String a : new String[] { "pause_connector", "resume_connector", "restart_connector", "copy_connector_again", "delete_connector", "connector_status" }) {
+        for (String a : new String[] { "resume_connector", "restart_connector", "copy_connector_again", "delete_connector", "connector_status" }) {
             check(a + " of a name that is not one (\"a b\", \"x;y\", a number, none): 400",
                     refused(act(a, "name", "a b"), 400, tr("server.kafka.badConnector")) && refused(act(a, "name", "x;y"), 400, tr("server.kafka.badConnector"))
                             && refused(act(a, "name", 7), 400, tr("server.kafka.badConnector")) && refused(act(a), 400, tr("server.kafka.badConnector")));
@@ -342,8 +342,8 @@ public class KafkaApiTest {
         KafkaConnectors.connectRunning = () -> false;
         try {
             String down = tr("server.kafka.connectNotRunning");
-            check("Connect down: the list, a pause, a deletion 503 (until 06/12/2026 the list said \"no connectors\")",
-                    refused(act("list_connectors_with_status"), 503, down) && refused(act("pause_connector", "name", nope), 503, down)
+            check("Connect down: the list, a restart, a deletion 503 (until 06/12/2026 the list said \"no connectors\")",
+                    refused(act("list_connectors_with_status"), 503, down) && refused(act("restart_connector", "name", nope), 503, down)
                             && refused(act("delete_connector", "name", nope), 503, down));
         } finally {
             KafkaConnectors.connectRunning = () -> KafkaApi.checkServiceStatus("connect");
@@ -352,13 +352,13 @@ public class KafkaApiTest {
         org.daemoxcp.web.system.KafkaConnect.base = "http://127.0.0.1:9";
         try {
             String mute = tr("server.kafka.conn.listFailed");
-            check("Connect up but mute (it does not say which connectors it has): the list and a pause 500, never an empty list"
+            check("Connect up but mute (it does not say which connectors it has): the list and a restart 500, never an empty list"
                     + " (until 06/12/2026 the list said \"no connectors\")", refused(act("list_connectors_with_status"), 500, mute)
-                    && refused(act("pause_connector", "name", nope), 500, mute));
+                    && refused(act("restart_connector", "name", nope), 500, mute));
         } finally {
             org.daemoxcp.web.system.KafkaConnect.base = realBase;
         }
-        check("no line for any refusal", FakeExchange.audit("KAFKA_CONNECTOR_PAUSED").isEmpty() && FakeExchange.audit("KAFKA_CONNECTOR_DELETED").isEmpty()
+        check("no line for any refusal", FakeExchange.audit("KAFKA_CONNECTOR_DELETED").isEmpty()
                 && FakeExchange.audit("KAFKA_CONNECTOR_RESTARTED").isEmpty() && FakeExchange.audit("KAFKA_CONNECTOR_COPIED_AGAIN").isEmpty() && FakeExchange.audit("KAFKA_CONNECTOR_DESCRIPTION_CHANGED").isEmpty());
         // MySQL's address, from this run's own configuration (a database of its own, in its folder): each case written.
         String[] kept = new String[2];

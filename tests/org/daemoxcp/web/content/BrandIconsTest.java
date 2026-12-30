@@ -39,6 +39,13 @@ public class BrandIconsTest {
         }
     }
 
+    /**
+     * The horns stop where the card begins: their mask hides the whole card, not its outline alone. Until 28/12/2026 it
+     * hid the outline only, and the horns' feet, inside the card, showed through the lines cut in it (the first of the three dots was cut).
+     */
+    static final Pattern HORNS_BEHIND = Pattern.compile("<mask id=\"hweb\"[^>]*><rect width=\"64\" height=\"64\" fill=\"#fff\"/>"
+            + "<rect x=\"10\" y=\"22\" width=\"44\" height=\"31\" rx=\"4.5\" fill=\"#000\" stroke=\"#000\" stroke-width=\"2.6\"/></mask>");
+
     /** What a drawing must not have: anything that runs, links elsewhere or brings a style sheet. */
     static final Pattern NOT_A_DRAWING = Pattern.compile(
             "(?i)<script|\\son[a-z]+\\s*=|href\\s*=|<image|<foreignObject|<style|@import|url\\((?!#)|javascript:|<!ENTITY|<!DOCTYPE");
@@ -63,6 +70,7 @@ public class BrandIconsTest {
             String svg = bytes == null ? "" : new String(bytes, StandardCharsets.UTF_8);
             check(name + ": an SVG, nothing but shapes (no script, handler, link, image or style)",
                     svg.startsWith("<svg xmlns=\"http://www.w3.org/2000/svg\"") && !NOT_A_DRAWING.matcher(svg).find());
+            check(name + ": the horns wholly behind the card", HORNS_BEHIND.matcher(svg).find());
         }
         String markSvg = mark == null ? "" : new String(mark, StandardCharsets.UTF_8);
         check("the mark is DaemoxCP Web's (the browser window with </>), not the mail's envelope",
@@ -134,6 +142,7 @@ public class BrandIconsTest {
             String svg = Files.exists(p) ? Files.readString(p) : "";
             check(logo + ": there, a drawing and its name only", !svg.isEmpty() && !NOT_A_DRAWING.matcher(svg).find()
                     && svg.contains(">Daemox<") && svg.contains(">Web<"));
+            check(logo + ": the horns wholly behind the card", HORNS_BEHIND.matcher(svg).find());
         }
 
         System.out.println(failed == 0 ? "\nALL PASSED" : "\nFAILED: " + failed);

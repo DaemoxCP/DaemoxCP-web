@@ -461,28 +461,6 @@ public class MysqlConfigApiTest {
     static void remote() throws Exception {
         OUT.println("\n== MySQL from other machines ==");
         String before = state();
-        check("a switch that is not true or false (\"yes\", none): 400, nothing written",
-                refused(post(new JSONObject().put("action", "set_remote_connections").put("enable", "yes")), 400, tr("server.common.badRequest"))
-                && refused(post(new JSONObject().put("action", "set_remote_connections")), 400, tr("server.common.badRequest")) && state().equals(before));
-        List<String> names = backupNames();
-        int p0 = pf.get();
-        FakeExchange on = post(new JSONObject().put("action", "set_remote_connections").put("enable", true));
-        String backup = newest(names);
-        check("open: bind-address " + org.daemoxcp.web.system.MysqlListen.bindFor(true) + " in my.cnf, MySQL restarted, pf following",
-                answered(on) && Files.readString(cnf).contains("bind-address = " + org.daemoxcp.web.system.MysqlListen.bindFor(true)) && pf.get() == p0 + 1);
-        check("  its line (" + last("MYSQL_REMOTE_SET") + ")",
-                last("MYSQL_REMOTE_SET").equals("Admin|enable=true backup=" + backup + " restarted=true|" + FakeExchange.IP));
-        notStarting.set(1);
-        names = backupNames();
-        String open = Files.readString(cnf);
-        FakeExchange off = post(new JSONObject().put("action", "set_remote_connections").put("enable", false));
-        backup = newest(names);
-        check("closed with MySQL not starting: 500 \"the previous one is back\", my.cnf as it was, its line says so",
-                refused(off, 500, tr("server.mysqlConf.putBack")) && Files.readString(cnf).equals(open)
-                && last("MYSQL_REMOTE_SET").equals("Admin|enable=false backup=" + backup + " restarted=false put back|" + FakeExchange.IP));
-        check("closed: bind-address 127.0.0.1", answered(post(new JSONObject().put("action", "set_remote_connections").put("enable", false)))
-                && Files.readString(cnf).contains("bind-address = 127.0.0.1"));
-        before = state();
         FakeExchange badClient = post(new JSONObject().put("action", "add_remote_client").put("address", "not an address").put("label", "x"));
         check("an address of the list that is not one: 400, the reason in the panel's language, no line",
                 badClient.status == 400 && !json(badClient).optBoolean("success", true) && json(badClient).length() == 2
@@ -496,6 +474,8 @@ public class MysqlConfigApiTest {
     static void remoteAccess() throws Exception {
         OUT.println("\n== Who reaches MySQL from outside: this machine, the list, everyone ==");
         events.clear();
+        // As the installer writes it. Without the line MySQL listens on every address: that is not "this machine".
+        Files.writeString(cnf, "[mysqld]\nbind-address = 127.0.0.1\nmax_connections = 151\n");
         String bad = tr("server.common.badRequest"), before = state();
         check("a choice that is not one of the three (\"all\", true, none): 400, nothing written, nothing set",
                 refused(post(access("all")), 400, bad) && refused(post(new JSONObject().put("action", "set_remote_access").put("mode", true)), 400, bad)
@@ -557,11 +537,6 @@ public class MysqlConfigApiTest {
                 refused(notSaved, 500, tr("mysqlConf.clients.err.notSaved")) && !everyone
                 && last("MYSQL_REMOTE_ACCESS_SET").equals("Admin|mode=everyone before=list backup=- restarted=unneeded everyone=not saved|" + FakeExchange.IP));
 
-        everyone = true;
-        events.clear();
-        post(new JSONObject().put("action", "set_remote_connections").put("enable", false));
-        check("the old switch closed: everyone goes with it, so opening again means the list (" + events + ")",
-                events.contains("everyone=false") && !everyone);
         events.clear();
     }
 

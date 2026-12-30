@@ -165,7 +165,7 @@ let iniRead = false, wwwRead = false;
         }
         // Sort by modified date descending
         const backups = data.backups.sort((a, b) => b.modified - a.modified);
-        let html = '<div class="row"><div class="col-md-6"><h3 class="h5">php.ini</h3>';
+        let html = '<div class="row"><div class="col-md-6"><h3 class="h5"><i class="fas fa-file-code me-2" aria-hidden="true"></i>php.ini</h3>';
         const iniBackups = backups.filter(b => b.type === 'ini');
         const wwwBackups = backups.filter(b => b.type === 'www_conf');
 
@@ -180,7 +180,7 @@ let iniRead = false, wwwRead = false;
                 </div>`;
             });
         }
-        html += '</div><div class="col-md-6"><h3 class="h5">www.conf</h3>';
+        html += '</div><div class="col-md-6"><h3 class="h5"><i class="fas fa-cogs me-2" aria-hidden="true"></i>www.conf</h3>';
         if (wwwBackups.length === 0) {
             html += '<p class="text-muted">' + t('php.noBackup') + '</p>';
         } else {

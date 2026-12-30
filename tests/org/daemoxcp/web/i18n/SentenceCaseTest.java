@@ -42,7 +42,7 @@ public class SentenceCaseTest {
     }
 
     /** Names of the software the panel drives, English day names and the oceans' (the zone list): a capital in every language. */
-    static final Set<String> NAMES = Set.of("Kafka", "Web", "Connect", "Cloudflare", "Debezium", "Encrypt", "Let's",
+    static final Set<String> NAMES = Set.of("Telegram", "Patreon", "Kafka", "Web", "Connect", "Cloudflare", "Debezium", "Encrypt", "Let's",
             "Apache", "Python", "Java", "Nginx", "Passkey", "Connector", "Topic", "Admin", "Col", "Monday", "Friday",
             "Ocean", "Atlantico", "Pacifico", "Indiano");
 

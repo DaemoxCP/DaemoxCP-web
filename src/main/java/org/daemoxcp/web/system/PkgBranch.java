@@ -3,6 +3,7 @@ package org.daemoxcp.web.system;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.daemoxcp.web.i18n.I18n;
+import org.daemoxcp.web.util.FileText;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -420,7 +421,7 @@ public final class PkgBranch {
             public String read(Path p) {
                 try {
                     if (!Files.isRegularFile(p) || Files.size(p) > 65536) return null;
-                    return Files.readString(p, StandardCharsets.UTF_8);
+                    return FileText.read(p);
                 } catch (Exception e) {
                     return null;
                 }
@@ -448,8 +449,9 @@ public final class PkgBranch {
                     catch (UnsupportedOperationException ignored) { /* not POSIX: only in the tests */ }
                 }
                 // The temporary file starts with a dot: if it stayed there, pkg would not read it.
+                p = org.daemoxcp.web.util.LinkTarget.of(p);
                 Path tmp = p.getParent().resolve("." + p.getFileName() + ".tmp");
-                Files.writeString(tmp, content, StandardCharsets.UTF_8);
+                Files.write(tmp, FileText.bytes(content));
                 try { Files.setPosixFilePermissions(tmp, PosixFilePermissions.fromString("rw-r--r--")); }
                 catch (UnsupportedOperationException ignored) { /* not POSIX: only in the tests */ }
                 Files.move(tmp, p, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);

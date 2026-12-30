@@ -1,5 +1,6 @@
 package org.daemoxcp.web.system;
 
+import org.daemoxcp.web.util.FileText;
 import org.daemoxcp.web.util.Shell;
 
 import java.io.IOException;
@@ -29,9 +30,9 @@ import java.util.regex.Pattern;
  * <p>On FreeBSD the PHP packages of two versions conflict (lang/phpXY: CONFLICTS_INSTALL php[0-9][0-9]): one system,
  * one PHP. So each version the sites may choose gets a thick jail of its own: a whole FreeBSD userland in a ZFS dataset
  * of its own ({@code <pool>/daemoxcp_php/phpXY}, at {@code /usr/local/daemoxcp_php/phpXY}), the version's official
- * packages inside, started at every boot by rc ({@code /etc/jail.conf.d/daemoxcp_phpXY.conf}, {@code jail_list}).
+ * packages inside, started at every boot by rc ({@code /etc/jail.conf.d/daemoxcp_phpXY.conf}, {@link PhpJailsService}).
  *
- * <p>Measured on the VM (PHP-JAILS.md section 3): the release's base.txz, checked against its MANIFEST, extracted, then
+ * <p>Measured on the VM (PHP-JAILS.md section 3): the release's base.txz, checked against its signed MANIFEST, extracted, then
  * patched to the host's level with {@code freebsd-update -b ... --currently-running}; a jail's FreeBSD may not be newer
  * than the host's. PHP with {@code pkg -j}. PHP-FPM's package installs an example pool listening on 127.0.0.1:9000,
  * which in a jail sharing the host's addresses would listen on the host's loopback: removed, and PHP-FPM stays off until
@@ -84,12 +85,8 @@ public final class PhpJails {
 
     /** What to write after sysrc for the jails with PHP to start with the server; empty when they do. */
     static String missingAtBoot() {
-        List<String> out = new ArrayList<>();
-        String enable = AtBoot.missing("jail");
-        if (enable != null) out.add(enable);
-        String list = " " + run(Duration.ofSeconds(10), "/usr/sbin/sysrc", "-n", "jail_list").outputTrim() + " ";
-        for (String v : present()) if (!list.contains(" " + jailName(v) + " ")) out.add("jail_list+=" + jailName(v));
-        return String.join(" ", out);
+        String missing = AtBoot.missing(PhpJailsService.NAME);
+        return missing == null ? "" : missing;
     }
 
     /** The jail's console log, as its configuration names it. */
@@ -164,6 +161,17 @@ public final class PhpJails {
     static String dataset(String pool, String version) { return pool + "/" + PARENT + "/" + pkgName(version); }
 
     // ---------- the jail's files ----------
+
+    /** The jail's configuration: written when it is made, and only then. */
+    static HandEdits.Place place(String version) {
+        return HandEdits.Place.whole("jail:" + version, conf(version), () -> jailConf(version), () -> {
+            try {
+                if (!jailConf(version).equals(HandEdits.text(conf(version)))) AtomicReplace.text(conf(version), jailConf(version), "rw-r--r--");
+            } catch (IOException e) {
+                LOGGER.log(org.daemoxcp.web.util.LinkTarget.level(e), "[PhpJails] " + conf(version) + " not written: " + e.getMessage());
+            }
+        }).shownOnly();
+    }
 
     /** The jail's configuration for /etc/jail.conf.d. Pure. */
     static String jailConf(String version) {
@@ -453,6 +461,8 @@ public final class PhpJails {
                 boolean interrupted = unfinished || mark.found();
                 boolean[] ours = {interrupted && pools(version).isEmpty()};
                 String why = make(version, ours, log);
+                // Whole only once it is on the disk: with the power gone in the next seconds its last files would be empty.
+                if (why == null) Shell.run(Duration.ofMinutes(2), "/bin/sync");
                 // Kept while something of an unfinished jail is there (undo said so): the next try, or start, removes it.
                 // Never on what this making did not make: a mark means "to be removed".
                 String pool = pool();
@@ -468,6 +478,51 @@ public final class PhpJails {
 
     private static boolean datasetThere(String ds) {
         return run(Duration.ofSeconds(15), "/sbin/zfs", "list", "-H", "-o", "name", ds).success();
+    }
+
+    /** FreeBSD's package with the MANIFEST of every release, and where they are in it. */
+    static final String MANIFESTS = "freebsd-release-manifests", MANIFESTS_FOLDER = "/usr/local/share/freebsd/MANIFESTS/";
+
+    /**
+     * What base.txz's SHA-256 must be, into {@code want[0]}; null when it is known, else why not. It is read in FreeBSD's
+     * package of the releases' MANIFESTs, whose signature pkg checks (the package is downloaded, not installed): the
+     * MANIFEST beside base.txz comes from the same server and nobody signs it, so it proves only a whole download. That
+     * one is used, and the log says so, only for a release the package does not have yet.
+     */
+    private static String releaseHash(Path work, String url, String name, String[] want, Log log) throws Exception {
+        AtomicReplace.removeLeftoverFolders(work, Pattern.compile("manifests-[0-9]{1,20}"), java.time.Instant.now());
+        Path folder = Files.createTempDirectory(work, "manifests-"), manifest = work.resolve("MANIFEST");
+        Files.deleteIfExists(manifest);
+        try {
+            // pkg fetch updates the server's catalog first, when it is old: that alone can take minutes.
+            if (!step(log, Duration.ofSeconds(CatalogRefresh.LIMIT_SECONDS), Map.of("ASSUME_ALWAYS_YES", "yes", "PATH", Shell.fullPath()), "/usr/sbin/pkg", "fetch", "-y", "-o", folder.toString(), MANIFESTS))
+                return "FreeBSD's signed list of the releases (the package " + MANIFESTS + ") was not downloaded";
+            Path pkg;
+            try (var files = Files.walk(folder)) {
+                pkg = files.filter(f -> f.getFileName().toString().startsWith(MANIFESTS + "-") && Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)).findFirst().orElse(null);
+            }
+            if (pkg == null) return "pkg downloaded no " + MANIFESTS;
+            List<String> held = runner.run(Duration.ofSeconds(60), null, "/usr/bin/tar", "-tf", pkg.toString()).output().lines().map(String::strip).toList();
+            boolean signed = held.contains(MANIFESTS_FOLDER + name);
+            if (signed) {
+                want[0] = manifestHash(runner.run(Duration.ofSeconds(60), null, "/usr/bin/tar", "-xOf", pkg.toString(), MANIFESTS_FOLDER + name).output());
+                log.line("base.txz's SHA-256 from FreeBSD's signed package " + MANIFESTS);
+            } else {
+                // An empty or damaged list is not "a release it does not have": then nothing is trusted.
+                if (held.stream().noneMatch(l -> l.startsWith(MANIFESTS_FOLDER))) return MANIFESTS + " was not read";
+                log.line(MANIFESTS + " does not have this release yet: its MANIFEST from the download server instead");
+                if (!step(log, Duration.ofSeconds(120), null, "/usr/bin/fetch", "-q", "-o", manifest.toString(), url + "MANIFEST"))
+                    return "the release's MANIFEST was not downloaded";
+                want[0] = manifestHash(Files.readString(manifest, StandardCharsets.UTF_8));
+            }
+            return want[0] == null ? "base.txz is not in the release's MANIFEST" : null;
+        } finally {
+            Files.deleteIfExists(manifest);
+            // Root's own folder, made above: nobody else can write in it.
+            try (var files = Files.walk(folder)) {
+                for (Path f : files.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(f);
+            }
+        }
     }
 
     /**
@@ -511,33 +566,31 @@ public final class PhpJails {
             if (!step(log, Duration.ofSeconds(60), null, "/sbin/zfs", "create", "-o", "setuid=off", ds)) return "the dataset was not made";
             created = ours[0] = true;
 
-            // FreeBSD's base, checked against the release's MANIFEST before root extracts anything of it.
-            Path work = Path.of(workDir);
-            Path manifest = work.resolve("MANIFEST"), base = work.resolve("base.txz");
-            Files.deleteIfExists(manifest);
+            // FreeBSD's base, checked before root extracts anything of it.
+            Path work = Path.of(workDir), base = work.resolve("base.txz");
             Files.deleteIfExists(base);
             String url = DOWNLOAD + releaseFolder(machine, processor, release);
-            if (!step(log, Duration.ofSeconds(120), null, "/usr/bin/fetch", "-q", "-o", manifest.toString(), url + "MANIFEST"))
-                return undo(version, ds, log, "the release's MANIFEST was not downloaded");
-            String want = manifestHash(Files.readString(manifest, StandardCharsets.UTF_8));
-            if (want == null) return undo(version, ds, log, "base.txz is not in the release's MANIFEST");
+            String[] want = { null };
+            String noHash = releaseHash(work, url, machine + "-" + processor + "-" + release, want, log);
+            if (noHash != null) return undo(version, ds, log, noHash);
             // A download that stalls (fetch gives up after 120 s without data: measured on the VM, 96 of its 156 MB) is
-            // taken up where it stopped (fetch -r, on this make's own file, deleted above), twice at most; the MANIFEST's
-            // hash below is still what decides.
+            // taken up where it stopped (fetch -r, on this make's own file, deleted above), twice at most; the hash below
+            // is still what decides.
             boolean downloaded = false;
             for (int attempt = 1; !downloaded && attempt <= DOWNLOAD_ATTEMPTS; attempt++)
                 downloaded = attempt == 1 ? step(log, Duration.ofMinutes(30), null, "/usr/bin/fetch", "-q", "-o", base.toString(), url + "base.txz")
                         : step(log, Duration.ofMinutes(30), null, "/usr/bin/fetch", "-r", "-q", "-o", base.toString(), url + "base.txz");
             if (!downloaded) return undo(version, ds, log, "base.txz was not downloaded");
             String got = sha256(base);
-            log.line("base.txz SHA-256 " + got + (want.equals(got) ? " = the MANIFEST's" : " != the MANIFEST's " + want));
-            if (!want.equals(got)) { Files.deleteIfExists(base); return undo(version, ds, log, "base.txz is not the release's: not extracted"); }
+            log.line("base.txz SHA-256 " + got + (got.equals(want[0]) ? " = the MANIFEST's" : " != the MANIFEST's " + want[0]));
+            if (!got.equals(want[0])) { Files.deleteIfExists(base); return undo(version, ds, log, "base.txz is not the release's: not extracted"); }
             if (!step(log, Duration.ofMinutes(15), null, "/usr/bin/tar", "-xf", base.toString(), "-C", p.toString(), "--unlink"))
                 return undo(version, ds, log, "base.txz was not extracted");
             Files.deleteIfExists(base);
-            Files.deleteIfExists(manifest);
             Files.copy(Path.of("/etc/resolv.conf"), p.resolve("etc/resolv.conf"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            Files.copy(Path.of("/etc/localtime"), p.resolve("etc/localtime"), java.nio.file.StandardCopyOption.REPLACE_EXISTING, LinkOption.NOFOLLOW_LINKS);
+            // A server that nobody gave a time zone has no such file, and is in UTC: the jail too.
+            if (Files.isRegularFile(Path.of("/etc/localtime")))
+                Files.copy(Path.of("/etc/localtime"), p.resolve("etc/localtime"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             Files.writeString(p.resolve("etc/rc.conf"), jailRcConf(), StandardCharsets.UTF_8);
             readable(p);
 
@@ -546,9 +599,10 @@ public final class PhpJails {
             if (!step(log, Duration.ofMinutes(30), env, "/usr/sbin/freebsd-update", "-b", p.toString(), "--currently-running", release,
                     "--not-running-from-cron", "fetch"))
                 return undo(version, ds, log, "freebsd-update fetch failed");
+            // Said before it runs: it takes minutes, and the log is what tells whoever waits what is being done.
+            log.line("$ freebsd-update -b " + p + " --currently-running " + release + " install");
             Shell.Result install = runner.run(Duration.ofMinutes(30), env, "/usr/sbin/freebsd-update", "-b", p.toString(),
                     "--currently-running", release, "install");
-            log.line("$ freebsd-update -b " + p + " --currently-running " + release + " install");
             if (!install.outputTrim().isEmpty()) log.line(install.outputTrim());
             if (!install.success() && !install.output().contains("No updates are available to install"))
                 return undo(version, ds, log, "freebsd-update install failed");
@@ -560,10 +614,10 @@ public final class PhpJails {
             // Its configuration, then rc starts it at every boot.
             Files.writeString(fstab(version), "# Made by DaemoxCP Web: the folders of the sites on PHP " + version + " (PHP-JAILS.md stage 2).\n", StandardCharsets.UTF_8);
             Files.writeString(conf(version), jailConf(version), StandardCharsets.UTF_8);
-            if (!step(log, Duration.ofSeconds(30), null, "/usr/sbin/sysrc", "jail_enable=YES")
-                    || !step(log, Duration.ofSeconds(30), null, "/usr/sbin/sysrc", "jail_list+=" + jailName(version)))
-                return undo(version, ds, log, "rc.conf was not changed");
-            if (!step(log, Duration.ofMinutes(2), null, "/usr/sbin/service", "jail", "start", jailName(version)) || !running(version))
+            String service = PhpJailsService.install(true);
+            if (service != null) return undo(version, ds, log, service);
+            log.line("started with the server by " + PhpJailsService.script);
+            if (!step(log, Duration.ofMinutes(2), null, "/usr/sbin/service", "jail", "onestart", jailName(version)) || !running(version))
                 return undo(version, ds, log, "the jail did not start");
 
             // The host's repositories (its branch, quarterly or latest), then the catalogue: until it is fetched every
@@ -572,7 +626,7 @@ public final class PhpJails {
             if (Files.isDirectory(repos, LinkOption.NOFOLLOW_LINKS)) {
                 Files.createDirectories(p.resolve("usr/local/etc/pkg/repos"));
                 try (var s = Files.list(repos)) {
-                    for (Path r : s.filter(x -> x.getFileName().toString().endsWith(".conf") && Files.isRegularFile(x, LinkOption.NOFOLLOW_LINKS)).toList())
+                    for (Path r : s.filter(x -> x.getFileName().toString().endsWith(".conf") && Files.isRegularFile(x)).toList())
                         Files.copy(r, p.resolve("usr/local/etc/pkg/repos").resolve(r.getFileName().toString()), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                 }
             }
@@ -626,6 +680,7 @@ public final class PhpJails {
             }
             // Its cron as the panel keeps it (stage 5): the panel's system crontab and allow file now, not at the panel's
             // next start (measured: a jail made from the PHP page ran FreeBSD's periodic jobs until then).
+            JailCron.madeAnew(version);
             List<String> cron = JailCron.ensureJail(version);
             if (!cron.isEmpty()) log.line("its cron: " + String.join(", ", cron));
             log.line("== DONE: PHP " + version + "'s jail is ready (" + jailName(version) + ", " + p + ")");
@@ -688,7 +743,7 @@ public final class PhpJails {
             String ini = null;
             try {
                 Path i = Path.of(hostIni);
-                if (Files.isRegularFile(i, LinkOption.NOFOLLOW_LINKS)) ini = Files.readString(i, StandardCharsets.UTF_8);
+                if (Files.isRegularFile(i)) ini = FileText.read(i);
             } catch (IOException e) {
                 LOGGER.warning("[PhpJails] the server's php.ini not read: " + e.getMessage());
             }
@@ -870,7 +925,7 @@ public final class PhpJails {
         Path f = fstab(version);
         if (!Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)) return changed;
         Path jail = path(version);
-        for (String l : Files.readAllLines(f)) {
+        for (String l : FileText.lines(f)) {
             String[] x = l.trim().split("\\s+");
             if (x.length < 3 || x[0].startsWith("#") || !x[2].equals("nullfs") || !x[0].startsWith("/")) continue;
             if (!x[1].equals(jail + x[0])) continue;
@@ -932,7 +987,7 @@ public final class PhpJails {
      * dataset of nobody's.
      */
     static String takeDown(String version, String ds, Log log) {
-        if (running(version)) step(log, Duration.ofMinutes(2), null, "/usr/sbin/service", "jail", "stop", jailName(version));
+        if (running(version)) step(log, Duration.ofMinutes(2), null, "/usr/sbin/service", "jail", "onestop", jailName(version));
         if (running(version)) step(log, Duration.ofMinutes(1), null, "/usr/sbin/jail", "-r", jailName(version));
         if (running(version)) return "the jail did not stop";
         List<String> left = mountsBelow(version);
@@ -946,14 +1001,15 @@ public final class PhpJails {
                 && !step(log, Duration.ofMinutes(5), null, "/sbin/zfs", "destroy", "-r", ds))
             return ds + " was not destroyed (the jail is stopped, still the panel's: remove it again)";
         try {
+            HandEdits.putAside(place(version));   // changed by hand, a copy of it stays
             Files.deleteIfExists(conf(version));
             Files.deleteIfExists(fstab(version));
             // Its console's log, which rc kept writing at each start and stop: nothing reads it once the jail is gone.
             Files.deleteIfExists(Path.of(consoleLog(version)));
+            PhpJailsService.removeIfUnused();
         } catch (IOException e) {
             return "its configuration was not removed: " + e.getMessage();
         }
-        step(log, Duration.ofSeconds(30), null, "/usr/sbin/sysrc", "jail_list-=" + jailName(version));
         return null;
     }
 
@@ -1089,6 +1145,7 @@ public final class PhpJails {
         StartWork.start("php-jails-at-start", () -> {
             try {
                 Thread.sleep(waitAtStart(bootWait, sinceBoot.get()).toMillis());
+                PhpJailsService.atStart();
                 startStopped();
                 // Each jail's PHP-FPM lets the requests in flight end at a reload (PhpFpmGraceful, 20/12/2026).
                 PhpFpmGraceful.jailsAtBoot();
@@ -1109,13 +1166,14 @@ public final class PhpJails {
         try {
             for (String v : present()) {
                 if (running(v)) continue;
-                Shell.Result r = run(Duration.ofMinutes(2), "/usr/sbin/service", "jail", "start", jailName(v));
+                Shell.Result r = run(Duration.ofMinutes(2), "/usr/sbin/service", "jail", "onestart", jailName(v));
                 if (running(v)) LOGGER.info("[PhpJails] DONE: PHP " + v + "'s jail started");
                 else LOGGER.warning("[PhpJails] PHP " + v + "'s jail NOT started: " + r.outputTrim().lines().reduce((a, b) -> b).orElse(""));
             }
         } catch (Throwable t) {
             LOGGER.warning("[PhpJails] not checked at this start: " + t.getMessage());
         }
+        SitesToJails.markFresh();
     }
 
     /** The default version: the one chosen on the PHP page (stage 4), or, until one is, the host's PHP. */
@@ -1124,8 +1182,17 @@ public final class PhpJails {
         return pkgName(d) != null ? d : hostVersion();
     }
 
-    /** "8.4" for the host's PHP (php84-* installed), or "". */
+    /**
+     * "8.4" for the host's PHP (php84-* installed) that the sites run on, or did before they were moved; or "". On a server
+     * whose sites were in the jails from the first there is none: one found there is somebody's, for something of their own,
+     * and the panel neither offers it to the sites nor to remove it.
+     */
     public static String hostVersion() {
+        return SitesToJails.fresh() ? "" : installedVersion();
+    }
+
+    /** The version of the PHP installed on the server itself, whoever put it there; or "". */
+    static String installedVersion() {
         for (String l : run(Duration.ofSeconds(30), "/usr/sbin/pkg", "query", "%n").output().split("\n")) {
             String v = version(l.trim());
             if (v != null) return v;

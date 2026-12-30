@@ -51,7 +51,9 @@ They are classes with a `main`, compiled against the jar already built and run b
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.JailUpdatesTest   # from the project's folder: it reads src/; no command run for real
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.HostPhpTest       # anywhere: a fake pkg and rc, its own folders
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.gui.WelcomeTest          # from the project's folder: it reads src/
-    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.ConsolePauseTest         # from the project's folder: two small scripts of its own, then it reads src/
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.TerminalMenuTest [show]  # from the project's folder: the whole menu, key by key; show: every page printed
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.ServerSetupTest          # anywhere: scripts of its own in place of the real ones
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.MenuPartsTest     # anywhere: files and commands of its own
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.content.PageLandmarksTest # from the project's folder: it reads src/
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.content.TouchAndMotionTest # from the project's folder: it reads src/
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.content.PageAccessibilityTest # from the project's folder: it reads src/
@@ -130,7 +132,7 @@ They are classes with a `main`, compiled against the jar already built and run b
     PANEL_SECRETS=/home/panel/config/panel-secrets.properties java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.db.MysqlLocalTest   # as root on the VM, from the project's folder: the real MySQL too
     (D=$(mktemp -d) && mkdir $D/database && ln -s "$PWD/src" $D/src && cd $D && PANEL_SECRETS=/home/panel/config/panel-secrets.properties java -cp "$OLDPWD/tests:$OLDPWD/target/daemoxcp-web.jar" org.daemoxcp.web.system.MysqlOwnershipTest)   # as root on the VM: the real MySQL too
     (D=$(mktemp -d) && mkdir $D/database && ln -s "$PWD/src" $D/src && cd $D && PANEL_SECRETS=/home/panel/config/panel-secrets.properties java -cp "$OLDPWD/tests:$OLDPWD/target/daemoxcp-web.jar" org.daemoxcp.web.handlers.system.MysqlDataDirTest)   # as root on the VM: the real MySQL too
-    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.MysqlInitTest   # as root on the VM: a MySQL of its own on a data folder of its own
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.scripts.MysqlDataFolderTest   # as root on the VM: a MySQL of its own on a data folder of its own
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.UpgradeCopiesTest   # as root on the VM, from the project's folder: folders of its own in /var/tmp
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.UpgradeMirrorTest   # as root on the VM, from the project's folder: DNS answered by the test
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.MysqlClientsTest   # its own files; pf never touched
@@ -490,6 +492,15 @@ said with why, the list of packages cut with the rest said; the HTML lets no mar
 h1, no link, no image. The codes: the code in the body, never in the subject nor in the preview line; the address it
 was asked from only towards the administrator, never in the email change. No bare language key in about seventy
 composed forms. With `-Dpanelmail.dump=<folder>` it writes them as .html and .eml.
+
+**VulnerabilityListTest** — pkg's list of the known vulnerabilities (28/12/2026), with the answers pkg 2.9 really gave: a
+list that came keeps the site's date, so "did the file change now" is not the question; one that did not come leaves `pkg
+audit -F` without a single name, which was read as "nothing vulnerable"; the download asked again up to three times by the
+automatic report; the packages judged on the list that is there; no list at all is "not known".
+
+**ReportStateTest** — what the weekly report of a real server got wrong (28/12/2026): a service turned off on purpose is not
+"stopped"; the PHP the sites run on, in the jails, is in the report; no key of the language files ends up in an email; the
+panel's name, said when the administrators use another one.
 
 **ReportMailTest**: the periodic report by email. When it goes out (every day, every Monday, the 1st of
 the month, at the hour; once per period, once again after the panel was off; six hours after a failure,
@@ -1747,13 +1758,12 @@ move (found by the live move: with PHP only in its jails and no Kafka, the move,
 an error). Fourteen faults planted on the VM, all caught; the move to 8.4 and back also run live
 through the panel's actions on a clone of the VM.
 
-**MysqlInitTest** (as root on the VM) — MySQL's root never without its password (security review of
-01/12/2026, F59): the installation gives root's password to the initialization itself
-(`--init-file`, in a folder of a random name, umask 077, mysql's only, removed at once; a failed
-initialization stops the script), where before it set it five seconds after MySQL's first start. The
-script's own block is run on a data folder of the test; a MySQL of the test on it, without network,
-refuses root without a password from its first moment and lets it in with it (caching_sha2_password,
-no anonymous user).
+**MysqlDataFolderTest** (as root on the VM) — MySQL's data folder whole or not there at all, and root never without its
+password (security review of 01/12/2026, F59; 28/12/2026: with the server restarted while MySQL prepared its folder,
+the installation could never be finished). The installation's own function is run on folders of the test: from nothing,
+killed after half a second, one and two and tried again, cut while its files were moved, on a folder that holds something
+else (refused, left as it was). A MySQL of the test on each, without network, refuses root without a password from its
+first moment and lets it in with it (caching_sha2_password, no anonymous user). The same test in both panels.
 
 **UpgradeCopiesTest** (as root on the VM) — the copies of /etc the FreeBSD upgrade's preparation keeps are root's only
 (security review of 01/12/2026, F10: etc.tar, with master.passwd and the SSH host's keys, was 0644 in 0755 folders).
@@ -2111,6 +2121,7 @@ scope, every field and button shown with a name; one without is a failure:
     NODE_PATH=$(npm root -g) node tests/database-descriptions-browser-test.js $D
     NODE_PATH=$(npm root -g) node tests/database-certs-browser-test.js $D
     NODE_PATH=$(npm root -g) node tests/new-password-browser-test.js $D [screenshots-folder]
+    NODE_PATH=$(npm root -g) node tests/database-reveal-browser-test.js $D [screenshots-folder]
     NODE_PATH=$(npm root -g) node tests/php-config-browser-test.js $D
     NODE_PATH=$(npm root -g) node tests/kafka-browser-test.js $D
     NODE_PATH=$(npm root -g) node tests/system-scripts-browser-test.js $D
@@ -2157,7 +2168,8 @@ style sheet it fails.
 
 **BrandIconsTest** — DaemoxCP Web's logo in the panel (MAIL-PARITY.md stage 10, as DaemoxCP Mail's): the jar carries
 vendor/favicon.svg, vendor/mark.svg and vendor/apple-touch-icon.png (a PNG of 180 x 180); the SVGs are drawings only
-(no script, handler, link, image, style or entity), and the mark is the web's browser window, not the mail's envelope;
+(no script, handler, link, image, style or entity), with the horns wholly behind the card (until 28/12/2026 their feet
+showed through its first dot), and the mark is the web's browser window, not the mail's envelope;
 StaticFiles serves them as image/svg+xml and image/png, only from vendor/ itself; every page with a head links both
 icons (Pages.head, and the sign-in page's own head); the menu, in both places, and the sign-in page show the mark as a
 decorative image before the name, and the server icon of before is gone; the README's title is the logo, light and
@@ -2199,9 +2211,9 @@ panelIconText (panel.js). On the panel of before: 63 checks failed.
       CHROMIUM=<chrome binary> NODE_PATH=$(npm root -g) node tests/icons-browser-test.js
 
 **footer-links-browser-test.js** — the footer of every page (18/12/2026), on the sign-in page and the Home, in English
-and in Italian, at 320, 375 and 1280 pixels, in the light and the dark theme: the project's six links in order (the
-repository DaemoxCP/DaemoxCP-web, the DaemoxCP organisation, the author's website, "Buy me a coffee", the FreeBSD site,
-the trademark notices), each in a new tab with noopener noreferrer (the panel's address never sent to them) and the new
+and in Italian, at 320, 375 and 1280 pixels, in the light and the dark theme: the project's nine links in order (its website, the
+repository DaemoxCP/DaemoxCP-web, the DaemoxCP organisation, the Telegram channel and group, the author's website, "Buy me a coffee", PayPal, Patreon, the
+FreeBSD site, the trademark notices), each in a new tab with noopener noreferrer (the panel's address never sent to them) and the new
 tab said to a screen reader, underlined, at least 44 by 44 and 4.5:1 against the footer; GitHub's icon in white only, as
 GitHub's logo terms ask (since 20/12/2026 the footer is the mail panel's, dark in both themes); the owners' notices after
 the links, word for word, marked as English and readable; the copyright line starting with its holder ("© <year> Pietro
@@ -2209,7 +2221,7 @@ Giuseppe D'Amico"), readable and in small type (14 px) as in the mail panel; no 
 the panel's strict policy.
 
 **ProjectLinksTest** — the same footer from its source (Pages.footer, one place for every page): the mail panel's
-markup (dark ground, white text, a centred container, the copyright line in small type), exactly the six links, https, new tab, noopener noreferrer, the new tab said, the icon decorative, in a named navigation landmark, then
+markup (dark ground, white text, a centred container, the copyright line in small type), exactly the nine links, the three to donate the same as in the READMEs, https, new tab, noopener noreferrer, the new tab said, the icon decorative, in a named navigation landmark, then
 the trademark owners' notices (FreeBSD, Cloudflare, Apache Kafka, and that DaemoxCP is not affiliated with any of
 them) word for word and marked as English, then the copyright line; every page with the footer once, the sign-in page
 among them; the texts in every language file, English and Italian each in their own words, the line after the
@@ -2296,6 +2308,11 @@ is a number. Against the scripts from before 05/12/2026 it fails 40 checks, each
 review of 01/12/2026): on MySQL's own socket, checked to be MySQL's, the panel's connection is green
 with its sentence and the cipher says TLS is not needed there; in clear over the network it stays
 yellow, encrypted green.
+
+**database-reveal-browser-test.js** — "Reveal the password" in the databases list (29/12/2026): the button of each row, from
+the keyboard too, the confirmation of who is asking first, the password as text, copied or left selected, gone from the page
+when its window closes, and what a refusal shows. On the server's side: MysqlOwnershipTest (MySQL's own hash, a password
+changed by hand), RolesTest, WorkPartTest and WorkOpsTest.
 
 **new-password-browser-test.js** — a new password for a MySQL user (28/12/2026), on the page that changes it and on the
 page of a new database, in English and in Italian, at 1280, 390 and 320 pixels. The page that changes it generated one
@@ -2649,6 +2666,9 @@ line.
 **notice-kinds.js** (node, no browser, no panel; called by check-pages.sh; the same file in DaemoxCP Mail): in the
 scripts of every page, no notice of a fixed kind (green, red, yellow, blue) says words that depend on how it went.
 
+**silent-copies.js** (node, no browser, no panel; called by check-pages.sh; the same file in DaemoxCP Mail): a copy the
+browser does not let the panel make is said, on every page (`panelCopy`). On the pages before 29/12/2026 it names three.
+
 **VHOST-OVERHAUL.md stage 1** (01/12/2026). **VhostStage1Test**: the copies of a site's nginx file taken before each
 change beside nginx's folder and never in it (`configurations_files/vhost-history/<site>/`, root's 0700), the last
 three; no file, no copy; a link where a site's history is refused, nothing written through it; at the start the copies
@@ -3000,11 +3020,8 @@ when it stopped let go at the next start (state T, php-fpm only). **SiteJailMoun
 was stronger (every move holding the jail's PHP-FPM, a move undone while it was held), and 2 in `panelSay`, caught by
 layout-browser-test.js.
 
-**VHOST-OVERHAUL.md stage 7**, what the clean install from the README found (12/12/2026). **ConsolePauseTest** (new): a
-script run by the console pauses at its end ("Press ENTER to continue...") unless the option has more to say after it;
-its "first" variants never pause, also when the script fails or is not there; options 3, 4 and 5 run theirs without the
-pause and pause once after their last line, before the menu comes back (read in the sources: no other script run without
-its pause); the nginx job is named for what its script does. **WelcomeTest**: no message window of the console built
+**VHOST-OVERHAUL.md stage 7**, what the clean install from the README found (12/12/2026): the nginx job is named for
+what its script does (**ServerSetupTest** since 28/12/2026). **WelcomeTest**: no message window of the console built
 outside Welcome (the one that wraps), the emergency code's among them. **WorkPartTest** (sections 1c, 1d): the work
 part's start makes its user and group, then opens the root operations' socket, then starts its process, and nothing else
 opens that socket; the panel's data folder, missing, made root's and 0755 under a folder of another group, one already
@@ -3087,7 +3104,7 @@ was linked after the page's and made them 300 px tall; on the pages of before it
 ### An installation that forgives mistakes (23/12/2026)
 
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.gui.GuidedSetupTest       # openssl, a database/ folder of its own
-    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.gui.MenuTest
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.TerminalMenuTest
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.gui.ZoneListTest
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.InstallCheckTest   # as root on FreeBSD the real reading too
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.OutsideCheckTest
@@ -3096,12 +3113,19 @@ was linked after the page's and made them 300 px tall; on the pages of before it
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.content.NotInstalledTest
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.ZoneDnsTest
     NODE_PATH=$(npm root -g) node tests/panel-door-browser-test.js <folder of the pages> [<folder for screenshots>]
+    NODE_PATH=$(npm root -g) node tests/server-time-browser-test.js <folder of the pages> [<folder for screenshots>]
+    NODE_PATH=$(npm root -g) node tests/panel-name-browser-test.js <folder of the pages> [<folder for screenshots>]
     zsh tests/menu-mistakes.zsh web <ssh key> <host> <panel folder> <jar's name> <server's address>
 
 **GuidedSetupTest** — menu option 2 one question at a time, on a terminal of 80 x 24 that is not there, key by
 key, in both languages: every window whole on the screen, every mistake of a first installation refused with its own
-words, then what is saved read back from the database. **MenuTest** — the menu in that same terminal: the next step at the
-top, every entry, the way out. **ZoneListTest** — the time zone from the list of them all: none lost, the server's own
+words, then what is saved read back from the database. **TerminalMenuTest** — the menu in that same terminal, in both
+languages: the language asked the first time and changed at any time, the first page in every state a server can be in,
+every page with its text whole, an installation followed, failed and cut, the way out, the emergency code with its
+administrator, its line in the audit log and its email. **ServerSetupTest** — what "Install the server" runs, in which
+order, what it leaves out, what a failure leaves and what going on does. **MenuPartsTest** — the choices kept, the time
+zone without the clock and the DNS, the panel started as a service and why when it does not start, FreeBSD's newest
+patches believed only with the key this server knows. **ZoneListTest** — the time zone from the list of them all: none lost, the server's own
 kept by two Enters, a letter that goes to a city, Esc back to the areas, a name written wrong and asked again.
 **InstallCheckTest** — "Check the installation" and `--check`: a good installation says
 everything is in order, and each mistake is found by itself with what to do; what stops an installation before it starts.
@@ -3133,7 +3157,7 @@ The jail is not offered to the sites, what is left is taken down at the panel's 
 made; the two states an earlier panel left without a mark are recognised. Never touched: one with a site's PHP in it, one
 whose dataset is not mounted, one another program is making right now (a second Java holds its mark, then is killed).
 
-**MysqlReinstallTest** — MySQL installed again from the terminal menu (option 4) deletes no database: the data folder,
+**MysqlReinstallTest** — MySQL installed again from the terminal menu (Maintenance) deletes no database: the data folder,
 my.cnf, the TLS settings and the certificates are renamed aside with the time, all or none, with MySQL stopped; an
 installation cut halfway has no database and nothing to keep; a link in the data folder's place, a name already taken, a
 data folder that is a file system of its own are refused before MySQL is stopped; a MySQL that does not stop, or is still
@@ -3243,3 +3267,14 @@ owner's newsyslog file when it has them; Kafka's old logs removed also where no 
 VM, with nginx installed.
 
     java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.system.NightRotationTest
+
+**The Fail2ban page and the bans by hand** (28/12/2026). **BanListTest**: an address, an IPv6 /64 or a network read in its
+one form, what is refused and why (names, host bits, too wide, nobody's, one's own, the server's, Cloudflare's, the ones
+never banned), the times, the file's text there and back, a hand's mistake kept as a comment. **JailSectionTest**: one value
+of jail.local changed, everything else byte for byte. **LoginGuardTest**: fail2ban's numbers, SSH in or out, the addresses
+never banned, a ban by hand in place of the jail's own, with a fail2ban of the test's; when fail2ban does not take a change
+the file goes back. **AddressBansTest**: what is banned is in the file, in pf and refused by the panel, for as long as it was
+asked; pf that lost its rules, or their table only, gets them back; the web part's list after a change. **AddressBansLiveTest**
+(root, pf on; otherwise skipped): the same with FreeBSD's own pf, in an anchor of the test's own.
+**security-browser-test.js**: the page with the simulated answers, in English and Italian, 320 to 1366 px.
+On a real panel, with a visitor of its own behind pf: `bans-live.js` of the test kit.

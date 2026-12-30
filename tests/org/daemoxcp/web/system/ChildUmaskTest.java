@@ -88,7 +88,7 @@ public class ChildUmaskTest {
             String tmp = System.getProperty("java.io.tmpdir");
             // Started as a part of the panel is (runPanelPart, never wrapped): it starts even with the wrapper broken.
             Shell.Result r = Shell.runPanelPart(Duration.ofMinutes(5), null, "/bin/sh", "-c", "umask 077 && exec \"$0\" \"$@\"", java,
-                    "-Djava.io.tmpdir=" + tmp, "-cp", cp, ChildUmaskTest.class.getName(), "--inside");
+                    "-Djava.io.tmpdir=" + tmp, "-Ddaemoxcp.by.hand.dir=" + tmp, "-cp", cp, ChildUmaskTest.class.getName(), "--inside");
             System.out.print(r.output());
             // Green only if the checks really ran there and passed: a JVM that never started says nothing.
             boolean ran = r.output().contains("== 5. In the sources ==");

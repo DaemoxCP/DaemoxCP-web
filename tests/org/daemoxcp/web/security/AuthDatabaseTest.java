@@ -217,6 +217,19 @@ public class AuthDatabaseTest {
         check("  the old config's password emptied there", "".equals(one(panel, "SELECT panel_password FROM config")));
         long created = AuthStore.createAdmin("Leo");
         check("a new administrator goes into auth.db", created > 0 && one(auth, "SELECT count(*) FROM panel_admin WHERE username = 'Leo'").equals("1"));
+        for (AuthStore.CodeFlow f : AuthStore.CodeFlow.values()) {
+            java.time.Instant now = java.time.Instant.now();
+            String table = f.purge.replaceAll("^DELETE FROM (\\S+).*", "$1");
+            boolean saved = AuthStore.saveCode(f, created, "old", now.minusSeconds(86400 + 60), "x", "y")
+                    && AuthStore.saveCode(f, created, "recent", now.minusSeconds(3600), "x", "y")
+                    && AuthStore.saveCode(f, created, "fresh", now.plusSeconds(600), "x", "y");
+            check(f + ": a code expired for more than a day goes with the next one, a later one stays",
+                    saved && one(auth, "SELECT group_concat(code_hash) FROM (SELECT code_hash FROM " + table + " ORDER BY id)").equals("recent,fresh"));
+            exec(auth, "UPDATE " + table + " SET expires_at = '2026-01-01 00:00:00'");
+        }
+        AuthStore.migrate();
+        for (AuthStore.CodeFlow f : AuthStore.CodeFlow.values())
+            check(f + ": the old ones go at a start too", one(auth, "SELECT count(*) FROM " + f.purge.replaceAll("^DELETE FROM (\\S+).*", "$1")).equals("0"));
         Main.dbManager.closeAll();
     }
 
@@ -241,7 +254,7 @@ public class AuthDatabaseTest {
         }
         check("SQL on the sign-in's tables only in AuthStore, AuthDatabase and the administrator methods on auth() (" + outside + ")", outside.isEmpty());
         String dbm = Files.readString(src.resolve("db/DatabaseManager.java"));
-        int first = dbm.indexOf("public ResultSet getAdminByUsername("), last = dbm.indexOf("// ===================== kafka_connectors, kafka_presets");
+        int first = dbm.indexOf("private static Connection auth()"), last = dbm.indexOf("// ===================== kafka_connectors, kafka_presets");
         String admins = dbm.substring(first, last);
         check("  the administrator methods of DatabaseManager use auth(), never the panel's connection",
                 admins.contains("auth().prepareStatement") && !admins.contains("this.database_.get(1).connection") && !admins.contains("get_connection()"));

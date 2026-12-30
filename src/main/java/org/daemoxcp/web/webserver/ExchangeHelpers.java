@@ -104,10 +104,10 @@ public class ExchangeHelpers {
     /**
      * One line of the audit log for this request: the session's administrator and the request's address. In the work
      * part the line goes to root (WorkOps "audit"), which writes it with the request's own administrator and address,
-     * whatever this process says, and only a line of the request's route (WorkOps.AUDIT_LINES).
+     * whatever this process says, and only a line of the request's route (WorkOps.AUDIT_LINES). False if it was not written.
      */
-    public static void audit(HttpExchange ex, String sessionId, String action, String detail) {
-        org.daemoxcp.web.security.AuthStore.audit(org.daemoxcp.web.Main.sessionsManager.getUsername(sessionId), action, detail,
+    public static boolean audit(HttpExchange ex, String sessionId, String action, String detail) {
+        return org.daemoxcp.web.security.AuthStore.audit(org.daemoxcp.web.Main.sessionsManager.getUsername(sessionId), action, detail,
                 RequestOrigin.getRealIpAddress(ex));
     }
 
@@ -138,10 +138,6 @@ public class ExchangeHelpers {
         ex.getResponseHeaders().set("Cache-Control", "no-store");
         ex.sendResponseHeaders(status, b.length);
         try (OutputStream os = ex.getResponseBody()) { os.write(b); }
-    }
-
-    public static void sendError(HttpExchange ex, int status, String message) throws IOException {
-        json(ex, status, new JSONObject().put("success", false).put("message", message));
     }
 
     /** The JSON body of a POST, with a cap: beyond it, null. */

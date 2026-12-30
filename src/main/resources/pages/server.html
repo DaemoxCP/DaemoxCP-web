@@ -24,6 +24,89 @@
                 </div>
             </div>
 
+            <div class="card mb-4" id="panel-name">
+                <div class="card-header">
+                    <h2 class="card-heading"><i class="fas fa-signature me-2" aria-hidden="true"></i>{{t:panelName.title}}</h2>
+                </div>
+                <div class="card-body">
+                    <p class="small text-muted">{{t:panelName.does}}</p>
+                    <p id="name-now" class="fw-semibold" role="status" aria-live="polite">{{t:common.loading}}</p>
+                    <div id="name-other"></div>
+                    <p class="small text-muted mt-3 mb-0">{{t:panelName.elsewhere}}</p>
+                    <div id="name-result" role="status" aria-live="polite"></div>
+                </div>
+            </div>
+
+            <div class="card mb-4" id="server-time">
+                <div class="card-header">
+                    <h2 class="card-heading"><i class="fas fa-clock me-2" aria-hidden="true"></i>{{t:serverTime.title}}</h2>
+                </div>
+                <div class="card-body">
+                    <p class="small text-muted">{{t:serverTime.does}}</p>
+                    <p id="time-now" class="fw-semibold" role="status" aria-live="polite">{{t:common.loading}}</p>
+                    <div class="row g-2 align-items-end">
+                        <div class="col-sm-5 col-md-4">
+                            <label class="form-label" for="time-area">{{t:serverTime.area}}</label>
+                            <select class="form-select" id="time-area" disabled></select>
+                        </div>
+                        <div class="col-sm-7 col-md-5">
+                            <label class="form-label" for="time-city">{{t:serverTime.city}}</label>
+                            <select class="form-select" id="time-city" aria-describedby="time-not" disabled></select>
+                        </div>
+                        <div class="col-md-3">
+                            <button type="button" class="btn btn-primary" id="time-change" data-action="serverTimeChange" disabled><i class="fas fa-check me-1" aria-hidden="true"></i>{{t:serverTime.change}}</button>
+                        </div>
+                    </div>
+                    <p class="small mt-3 mb-0"><span id="time-clock"></span>
+                        <button type="button" class="btn btn-sm btn-outline-primary ms-1" id="time-keep" data-action="serverTimeKeep" hidden><i class="fas fa-power-off me-1" aria-hidden="true"></i>{{t:serverTime.keep}}</button></p>
+                    <p id="time-not" class="small text-muted mt-2 mb-0">{{t:serverTime.doesNot}}</p>
+                    <div id="time-result" role="status" aria-live="polite"></div>
+                </div>
+            </div>
+
+            <div class="card mb-4" id="server-dns">
+                <div class="card-header">
+                    <h2 class="card-heading"><i class="fas fa-globe me-2" aria-hidden="true"></i>{{t:dns.title}}</h2>
+                </div>
+                <div class="card-body">
+                    <p class="small text-muted">{{t:serverDns.intro}}</p>
+                    <p id="dns-now" class="fw-semibold" role="status" aria-live="polite">{{t:common.loading}}</p>
+                    <p id="dns-not" class="mb-0" hidden></p>
+                    <div id="dns-form" hidden>
+                        <fieldset class="mb-3">
+                            <legend class="fs-6">{{t:serverDns.legend}}</legend>
+                            <div id="dns-options"></div>
+                        </fieldset>
+                        <div id="dns-own" class="mb-3" hidden>
+                            <label class="form-label" for="dns-servers">{{t:serverDns.addresses}}</label>
+                            <textarea class="form-control font-monospace" id="dns-servers" rows="3" maxlength="160" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off"></textarea>
+                        </div>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2 mt-3">
+                        <button type="button" class="btn btn-primary" id="dns-change" data-action="serverDnsChange"><i class="fas fa-check me-1" aria-hidden="true"></i>{{t:serverDns.change}}</button>
+                        <button type="button" class="btn btn-outline-secondary" id="dns-check" data-action="serverDnsCheck"><i class="fas fa-magnifying-glass me-1" aria-hidden="true"></i>{{t:serverDns.check}}</button>
+                    </div>
+                    <div id="dns-result" role="status" aria-live="polite"></div>
+                </div>
+            </div>
+
+            <!-- What is written otherwise than the panel does (HandPlaces): it stays until one of these buttons is pressed. -->
+            <section class="card mb-4" id="by-hand" aria-labelledby="byHandTitle">
+                <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <h2 class="card-heading" id="byHandTitle"><i class="fas fa-pen-to-square me-2" aria-hidden="true"></i>{{t:byHand.title}}</h2>
+                    <button type="button" class="btn btn-sm btn-outline-primary" data-action="byHandLook"><i class="fas fa-magnifying-glass me-1" aria-hidden="true"></i>{{t:byHand.look}}</button>
+                </div>
+                <div class="card-body">
+                    <p class="small text-muted">{{t:byHand.intro}}</p>
+                    <p id="by-hand-state" class="fw-semibold" role="status" aria-live="polite">{{t:byHand.looking}}</p>
+                    <div id="by-hand-list"></div>
+                    <details id="by-hand-kept-box" hidden>
+                        <summary class="small" id="by-hand-kept-title"></summary>
+                        <div id="by-hand-kept" class="mt-3"></div>
+                    </details>
+                </div>
+            </section>
+
             <div class="card mb-4 border-danger">
                 <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
                     <h2 class="card-heading"><i class="fas fa-rotate-right me-2" aria-hidden="true"></i>{{t:serverPage.reboot.title}}</h2>
@@ -53,21 +136,6 @@
 
             <div class="card mb-4">
                 <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-                    <h2 class="card-heading"><i class="fas fa-shield-halved me-2" aria-hidden="true"></i>{{t:serverPage.f2b.title}}</h2>
-                    <div class="d-flex flex-wrap gap-2">
-                        <button class="btn btn-sm btn-outline-primary" data-action="f2bStatus"><i class="fas fa-magnifying-glass me-1" aria-hidden="true"></i>{{t:serverPage.f2b.status}}</button>
-                        <button class="btn btn-sm btn-outline-success" data-action="f2bPrev"><i class="fas fa-shield-halved me-1" aria-hidden="true"></i>{{t:serverPage.f2b.install}}</button>
-                    </div>
-                </div>
-                <div class="card-body">
-                    <p class="small text-muted">{{t:serverPage.f2b.intro.html}}</p>
-                    <div id="f2b-result"><span class="text-muted">{{t:serverPage.f2b.hint}}</span></div>
-                    <pre id="f2b-log" class="bg-dark text-light p-2 mt-2 small start-hidden mh-420 overflow-auto pre-wrap"></pre>
-                </div>
-            </div>
-
-            <div class="card mb-4">
-                <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
                     <h2 class="card-heading"><i class="fas fa-power-off me-2" aria-hidden="true"></i>{{t:serverPage.rc.title}}</h2>
                     <div class="d-flex flex-wrap gap-2">
                         <button class="btn btn-sm btn-outline-primary" data-action="rcStatus"><i class="fas fa-magnifying-glass me-1" aria-hidden="true"></i>{{t:serverPage.rc.status}}</button>
@@ -86,6 +154,6 @@
     </main>
 {{FOOTER}}
     <input type="hidden" id="csrf_token" value="{{CSRF_TOKEN}}">
-{{SCRIPTS:server:system-api.js,system.js,install-check.js}}
+{{SCRIPTS:server:system-api.js,system.js,install-check.js,server-time.js,server-dns.js,by-hand.js,panel-name.js}}
 </body>
 </html>

@@ -109,19 +109,19 @@ public final class SiteUserGrants {
                 return;
             }
         } catch (Throwable e) {
-            LOGGER.warning("[SiteUserGrants] not checked at this start: " + e.getClass().getSimpleName());
+            org.daemoxcp.web.db.MysqlLocal.notDone(LOGGER, "[SiteUserGrants] not checked at this start", e);
             return;
         }
         try {
             escapeWildcardGrants();
         } catch (Throwable e) {
-            LOGGER.warning("[SiteUserGrants] the grants' database names not checked at this start: " + e.getClass().getSimpleName());
+            org.daemoxcp.web.db.MysqlLocal.notDone(LOGGER, "[SiteUserGrants] the grants' database names not checked at this start", e);
         }
         Set<String> used = null;
         try {
-            used = run();
+            used = run(20);
         } catch (Throwable e) {
-            LOGGER.warning("[SiteUserGrants] not checked at this start: " + e.getClass().getSimpleName());
+            org.daemoxcp.web.db.MysqlLocal.notDone(LOGGER, "[SiteUserGrants] not checked at this start", e);
         }
         // Then what every account requires (MYSQL-ACCOUNT-CERTS.md, 19/12/2026), with the users the connectors log in
         // with known: a site's account a connector of before still uses keeps what it has.
@@ -137,7 +137,62 @@ public final class SiteUserGrants {
         return WorkPart.active() || org.daemoxcp.web.Main.dbManager.mysqlUsersLocal();
     }
 
-    static Set<String> run() throws Exception {
+    /**
+     * Asked again by the daily renewal of the accounts' certificates, when the start could not know the connectors' users
+     * (Kafka off, or MySQL installed after the panel started): until 29/12/2026 nothing asked again, and a panel left running
+     * would have let every site's certificate end.
+     */
+    static void again() {
+        Set<String> used = null;
+        try {
+            if (usersReadable(true, java.time.Duration.ofSeconds(30))) used = run(1);
+        } catch (Throwable e) {
+            org.daemoxcp.web.db.MysqlLocal.notDone(LOGGER, "[SiteUserGrants] not checked", e);
+        }
+        MysqlAccounts.atBoot(used);
+    }
+
+    /**
+     * The sites' users a connector may be logging in with, when Kafka Connect does not say it: a connector cannot do without
+     * the right to follow the changes, so only who has it. Null when MySQL or the list could not be read.
+     */
+    static Set<String> mayBeConnectors() {
+        try {
+            List<String> users = new ArrayList<>();
+            for (org.json.JSONObject r : org.daemoxcp.web.Main.dbManager.mysqlUserRows()) users.add(r.optString("username", ""));
+            users.removeIf(u -> !u.matches("[A-Za-z0-9_.-]{1,32}"));
+            Set<String> out = new LinkedHashSet<>();
+            try (Connection c = org.daemoxcp.web.db.MysqlLocal.root(org.daemoxcp.web.security.PanelSecrets.mysqlRootPassword(), "")) {
+                held(c, users, SiteMysqlHost.hosts(c, users)).forEach((u, rights) -> { if (!rights.isEmpty()) out.add(u); });
+            }
+            return out;
+        } catch (Exception e) {
+            org.daemoxcp.web.db.MysqlLocal.notDone(LOGGER, "[SiteUserGrants] who has a connector's rights is not known", e);
+            return null;
+        }
+    }
+
+    /** The rights of change data capture each of these users has; without those who have no account in MySQL. */
+    private static Map<String, Set<String>> held(Connection c, List<String> users, Map<String, String> hosts) throws java.sql.SQLException {
+        Map<String, Set<String>> held = new LinkedHashMap<>();
+        try (Statement st = c.createStatement()) {
+            for (String u : users) {
+                List<String> grants = new ArrayList<>();
+                String h = hosts.get(u);
+                if (h == null) continue;
+                try (ResultSet rs = st.executeQuery("SHOW GRANTS FOR `" + u.replace("`", "``") + "`@'" + h + "'")) {
+                    while (rs.next()) grants.add(rs.getString(1));
+                } catch (java.sql.SQLException noSuchAccount) {
+                    continue;
+                }
+                held.put(u, cdcRights(grants));
+            }
+        }
+        return held;
+    }
+
+    /** @param tries how many times Kafka Connect is asked, half a minute apart */
+    static Set<String> run(int tries) throws Exception {
         if (org.daemoxcp.web.Main.dbManager == null || !org.daemoxcp.web.Main.dbManager.isServiceInstalled("mysql")) return null;
         String rootPassword = org.daemoxcp.web.security.PanelSecrets.mysqlRootPassword();
         if (rootPassword.isEmpty()) return null;
@@ -151,9 +206,14 @@ public final class SiteUserGrants {
                 return null;
             }
             List<String> names = null;
-            for (int i = 0; i < 20 && names == null; i++) {
+            for (int i = 0; i < tries && names == null; i++) {
+                if (i > 0) Thread.sleep(30_000);
                 names = KafkaConnect.connectors();
-                if (names == null) Thread.sleep(30_000);
+                // Turned off by the administrator: it will not answer, and it is no fault (until 29/12/2026: ten minutes, then a warning).
+                if (names == null && !KafkaConnectAtBoot.enabled.getAsBoolean() && !KafkaConnectAtBoot.running.getAsBoolean()) {
+                    LOGGER.info("[SiteUserGrants] Kafka Connect is off: the rights of the sites' users are checked once it is on");
+                    return null;
+                }
             }
             if (names == null) {
                 LOGGER.warning("[SiteUserGrants] Kafka Connect did not answer: the rights of the sites' users are checked at the next start");
@@ -172,23 +232,12 @@ public final class SiteUserGrants {
 
         try (Connection c = org.daemoxcp.web.db.MysqlLocal.root(rootPassword, "");
              Statement st = c.createStatement()) {
-            Map<String, Set<String>> held = new LinkedHashMap<>();
             // Each user's own host, 'localhost' or '%' (SiteMysqlHost, 29/11/2026): until then '%' was assumed.
             Map<String, String> hosts = SiteMysqlHost.hosts(c, users);
-            for (String u : users) {
-                List<String> grants = new ArrayList<>();
-                String h = hosts.get(u);
-                if (h == null) continue;
-                try (ResultSet rs = st.executeQuery("SHOW GRANTS FOR `" + u.replace("`", "``") + "`@'" + h + "'")) {
-                    while (rs.next()) grants.add(rs.getString(1));
-                } catch (java.sql.SQLException noSuchAccount) {
-                    continue;
-                }
-                held.put(u, cdcRights(grants));
-            }
+            Map<String, Set<String>> held = held(c, users, hosts);
             for (String u : used)
                 if (held.getOrDefault(u, Set.of()).size() > 0)
-                    LOGGER.warning("[SiteUserGrants] the site user " + u + " keeps the rights of change data capture: a connector logs in"
+                    LOGGER.info("[SiteUserGrants] the site user " + u + " keeps the rights of change data capture: a connector logs in"
                             + " with it. Create that connector again: it gets a MySQL user of its own, and this user loses them");
             Map<String, Set<String>> revoke = toRevoke(held, used);
             int done = 0;
@@ -256,7 +305,7 @@ public final class SiteUserGrants {
             try {
                 h = SiteMysqlHost.ofPair(c, u, db);
             } catch (IllegalStateException twoAccounts) {
-                LOGGER.warning("[SiteUserGrants] " + u + ": an account both at 'localhost' and at '%', its grant on " + db + " left as it is");
+                LOGGER.info("[SiteUserGrants] " + u + ": an account both at 'localhost' and at '%', its grant on " + db + " left as it is");
                 continue;
             }
             if (h == null) continue;

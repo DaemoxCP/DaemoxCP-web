@@ -15,6 +15,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.logging.Logger;
 
@@ -144,17 +145,63 @@ public final class KafkaAuth {
         return before.endsWith("\n\n") ? before.substring(0, before.length() - 1) : before;
     }
 
+    /** The name a line gives a value to; "" for a comment or an empty line. */
+    private static String name(String line) {
+        String l = line.strip();
+        return l.startsWith("#") || l.startsWith("!") || l.indexOf('=') < 1 ? "" : l.substring(0, l.indexOf('=')).strip();
+    }
+
+    private static final java.util.regex.Pattern LOGIN = java.util.regex.Pattern.compile("(password|user_[A-Za-z0-9_-]+)=\"([^\"]*)\"");
+
+    /** The passwords of a line, by the name each has there; none for a line that logs nobody in. Pure. */
+    private static Map<String, String> logins(String line) {
+        Map<String, String> out = new java.util.LinkedHashMap<>();
+        if (!name(line).endsWith("sasl.jaas.config")) return out;
+        var m = LOGIN.matcher(line);
+        while (m.find()) out.put(m.group(1), m.group(2));
+        return out;
+    }
+
+    /** The lines from the MARKER on that give a value to something the panel's piece names, their passwords not shown; "" without a MARKER. Pure. */
+    static String lines(String text, String piece) {
+        int at = text.indexOf(MARKER);
+        if (at < 0) return "";
+        List<String> names = piece.lines().map(KafkaAuth::name).toList();
+        return MARKER + "\n" + text.substring(at).lines().map(String::strip).filter(l -> !name(l).isEmpty() && names.contains(name(l)))
+                .map(l -> logins(l).isEmpty() ? l : LOGIN.matcher(l).replaceAll("$1=\"\u2026\"")).collect(java.util.stream.Collectors.joining("\n"));
+    }
+
+    /** The configuration with the panel's piece, whole: in the place of the one it has, or at its end. The lines somebody added after it stay after it. Pure. */
+    static String withPiece(String text, String piece) {
+        int at = text.indexOf(MARKER);
+        List<String> names = piece.lines().map(KafkaAuth::name).toList();
+        String after = at < 0 ? "" : text.substring(at).lines().filter(l -> !l.strip().equals(MARKER) && (name(l).isEmpty() || !names.contains(name(l))))
+                .map(l -> l + "\n").collect(java.util.stream.Collectors.joining());
+        return withoutPiece(text) + "\n" + piece + after;
+    }
+
+    /** The same configuration with the passwords of this piece in place of others: no other word of it changes. Pure. */
+    static String withPasswords(String text, String piece) {
+        int at = text.indexOf(MARKER);
+        if (at < 0) return text;
+        Map<String, Map<String, String>> ours = new java.util.HashMap<>();
+        piece.lines().filter(l -> !logins(l).isEmpty()).forEach(l -> ours.put(name(l), logins(l)));
+        return text.substring(0, at) + java.util.Arrays.stream(text.substring(at).split("\n", -1)).map(l -> {
+            Map<String, String> give = ours.get(name(l));
+            return give == null ? l : LOGIN.matcher(l).replaceAll(m -> java.util.regex.Matcher.quoteReplacement(
+                    m.group(1) + "=\"" + give.getOrDefault(m.group(1), m.group(2)) + "\""));
+        }).collect(java.util.stream.Collectors.joining("\n"));
+    }
+
     /**
-     * Whether a configuration runs with this piece: the part from its MARKER on holds every line of it (a line the
-     * administrator added after it does not count). Pure. False with other passwords: measured on 20/12/2026, an update's
+     * Whether a configuration runs with the passwords of this piece: the lines from its MARKER on that log somebody in
+     * give each of them (what else is in the piece may have been changed by hand, and a user added). Pure. False with other passwords: measured on 20/12/2026, an update's
      * way back put the panel's secrets of before back while Kafka kept the passwords given at the first start, and the
      * next start made new ones and wrote them only into the files of this folder; Kafka, Kafka Connect and the panel no
      * longer understood each other, and the start's Kafka work waited ten minutes for Connect.
      */
     static boolean runsWith(String text, String piece) {
-        int at = text.indexOf(MARKER);
-        if (at < 0) return false;
-        return new java.util.HashSet<>(text.substring(at).lines().toList()).containsAll(piece.lines().toList());
+        return text.contains(MARKER) && withPasswords(text, piece).equals(text);
     }
 
     /** kafka_connect_java_opts: the heap the administrator chose, plus the REST password's JAAS when it is on. Pure. */
@@ -171,15 +218,10 @@ public final class KafkaAuth {
         // (WorkPart.mirrorKafkaClient), logs in with a password exactly when the authentication is on.
         if (Shell.inWorkPart()) return workPartClientUsesPassword();
         try {
-            return Files.readString(etc.resolve("server.properties")).contains(MARKER);
+            return text(etc.resolve("server.properties")).contains(MARKER);
         } catch (IOException e) {
             return false;
         }
-    }
-
-    /** "--bootstrap-server 127.0.0.1:9092 --command-config ...": for kafka-topics, kafka-metadata-quorum. */
-    public static String cliArgs() {
-        return "--bootstrap-server " + BOOTSTRAP + " --command-config " + clientFile();
     }
 
     /** The same as separate arguments, for a command started without a shell (KafkaTopics, ROOT-REDUCTION.md stage 4). */
@@ -195,11 +237,6 @@ public final class KafkaAuth {
         } catch (IOException e) {
             return null;
         }
-    }
-
-    /** The same for kafka-console-consumer, which takes --consumer.config (Kafka 3.9 has no --command-config there). */
-    public static String consumerArgs() {
-        return "--bootstrap-server " + BOOTSTRAP + " --consumer.config " + clientFile();
     }
 
     /** The same as separate arguments, for the consumer started without a shell (ROOT-REDUCTION.md stage 4b). */
@@ -337,8 +374,7 @@ public final class KafkaAuth {
         // AtomicReplace: a new file 0600 of a name nobody can guess, its group set before the move, synced. Until
         // 18/12/2026 the fixed name f.tmp, and chown run as a command whose failure nobody read: the file then went
         // in place root:wheel 0640, which Kafka cannot read.
-        if (kafkaGroup) AtomicReplace.text(f, content, perms, group);
-        else AtomicReplace.text(f, content, perms);
+        AtomicReplace.textIfOther(f, content, perms, kafkaGroup ? group : null);
         AtomicReplace.removeOldCopy(f.resolveSibling(f.getFileName() + ".tmp"));
         // The panel's client file has a copy for the work part, in its configuration folder (ROOT-REDUCTION.md stage 4).
         if (f.getFileName().toString().equals("panel-client.properties")) WorkPart.mirrorKafkaClient(content);
@@ -387,7 +423,7 @@ public final class KafkaAuth {
                     return;
                 }
                 try {
-                    ensure();
+                    tend();
                 } catch (Throwable e) {
                     LOGGER.warning("[KafkaAuth] not checked at this start: " + e.getClass().getSimpleName());
                 }
@@ -414,7 +450,53 @@ public final class KafkaAuth {
      * Kafka with its authentication: the files when it is on; the switch when it is not on yet. True when Kafka has
      * its authentication at the end.
      */
-    public static synchronized boolean ensure() throws InterruptedException {
+    public static synchronized boolean ensure() throws InterruptedException { return ensured(false); }
+
+    /** Kafka asks for a password, in its two files: what somebody changed there, or took away, stays so. */
+    static HandEdits.Place place() {
+        Path conf = etc.resolve("server.properties"), connect = etc.resolve("connect-distributed.properties");
+        return HandEdits.Place.part("kafka-password", conf, () -> !Files.isRegularFile(conf) ? null : there(),
+                () -> org.daemoxcp.web.Main.dbManager != null && org.daemoxcp.web.Main.dbManager.isServiceInstalled("kafka") && Files.isRegularFile(conf) ? drawn() : null, () -> {
+            try {
+                ensured(true);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }).in(conf + ", " + connect, conf, connect).since(Redrawn.BEFORE);
+    }
+
+    /** The panel's part of the two files as it is, and as the panel writes it, without the passwords. */
+    private static String there() throws IOException {
+        Path connect = etc.resolve("connect-distributed.properties");
+        return lines(text(etc.resolve("server.properties")), serverPiece("", "", "")) + (Files.isRegularFile(connect) ? "\n" + lines(text(connect), connectPiece("")) : "");
+    }
+
+    private static String drawn() {
+        String server = serverPiece("x", "x", "x"), connect = connectPiece("x");
+        return lines(server, server) + (Files.isRegularFile(etc.resolve("connect-distributed.properties")) ? "\n" + lines(connect, connect) : "");
+    }
+
+    /** One of the two files, byte for byte, whatever a hand wrote in it: Java reads such files in ISO 8859-1. */
+    private static String text(Path file) throws IOException { return Files.readString(file, java.nio.charset.StandardCharsets.ISO_8859_1); }
+
+    private static void put(Path file, String text) throws IOException {
+        // Whole or not at all, root:kafka 0640 from the first byte: until 18/12/2026 written in place, then given
+        // their group, so a stop half way left a server.properties Kafka could not start with.
+        AtomicReplace.bytes(org.daemoxcp.web.util.LinkTarget.of(file), text.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1), "rw-r-----", group);
+    }
+
+    /** At the start: the panel's part as this version writes it, unless somebody changed it; then only its passwords, when they are not the panel's. */
+    static void tend() throws InterruptedException {
+        if (!HandEdits.tend(place()) && on()) ensured(false);
+    }
+
+    private static synchronized boolean ensured(boolean whole) throws InterruptedException {
+        boolean on = turnedOn(whole);
+        HandEdits.settle(java.util.List.of(place()));
+        return on;
+    }
+
+    private static boolean turnedOn(boolean whole) throws InterruptedException {
         if (org.daemoxcp.web.Main.dbManager == null || !org.daemoxcp.web.Main.dbManager.isServiceInstalled("kafka")) return false;
         if (!Files.isRegularFile(etc.resolve("server.properties"))) return false;
         // pf's rule for Kafka's ports, with Kafka's user, before any restart (PfPolicy.KAFKA_OWNER, F27, F40): an
@@ -423,18 +505,19 @@ public final class KafkaAuth {
         try {
             if (on()) {
                 writeFiles(true);      // the files from the secrets, in case one went missing
-                if (samePasswords()) return true;
+                boolean same = samePasswords();
+                if (same && (!whole || there().equals(drawn()))) return true;
                 // Kafka asks for passwords the panel no longer has (runsWith): they are given again, as at the switch.
-                LOGGER.info("[KafkaAuth] Kafka and Kafka Connect run with passwords that are not the panel's (its secrets were put back"
+                if (!same) LOGGER.info("[KafkaAuth] Kafka and Kafka Connect run with passwords that are not the panel's (its secrets were put back"
                         + " from a copy, as an update's way back does): they get the panel's again");
-                return turnOn();
+                return turnOn(whole);
             }
         } catch (IOException e) {
             LOGGER.warning("[KafkaAuth] the files not written: " + e.getClass().getSimpleName());
             return on();
         }
         LOGGER.info("[KafkaAuth] Kafka has no authentication yet: turning it on (only the panel and Kafka Connect)");
-        return turnOn();
+        return turnOn(true);
     }
 
     /**
@@ -445,9 +528,9 @@ public final class KafkaAuth {
         String panel = PanelSecrets.generated(PanelSecrets.KAFKA_PANEL_PASSWORD);
         String connect = PanelSecrets.generated(PanelSecrets.KAFKA_CONNECT_PASSWORD);
         String controller = PanelSecrets.generated(PanelSecrets.KAFKA_CONTROLLER_PASSWORD);
-        if (!runsWith(Files.readString(etc.resolve("server.properties")), serverPiece(panel, connect, controller))) return false;
+        if (!runsWith(text(etc.resolve("server.properties")), serverPiece(panel, connect, controller))) return false;
         Path c = etc.resolve("connect-distributed.properties");
-        return !Files.isRegularFile(c) || runsWith(Files.readString(c), connectPiece(connect));
+        return !Files.isRegularFile(c) || runsWith(text(c), connectPiece(connect));
     }
 
     /** True when the rc.d service runs. */
@@ -462,21 +545,21 @@ public final class KafkaAuth {
     }
 
     static void setConnectOpts(String opts) {
-        if (opts == null || opts.isBlank()) Shell.run(Duration.ofSeconds(10), "sh", "-c", "/usr/sbin/sysrc -x kafka_connect_java_opts 2>/dev/null");
+        if (opts == null || opts.isBlank()) Shell.run(Duration.ofSeconds(10), "sh", "-c", "sysrc -x kafka_connect_java_opts 2>/dev/null");
         else Shell.run(Duration.ofSeconds(10), "/usr/sbin/sysrc", "kafka_connect_java_opts=" + opts);
     }
 
     /**
      * The switch, step by step, with the way back. The same steps give Kafka the panel's passwords again when it runs with
-     * others (ensure): the piece of before goes (withoutPiece) and the panel's takes its place.
+     * others (ensure): {@code whole}, the panel's piece takes the place of the one of before; otherwise only its passwords change.
      */
-    static boolean turnOn() throws InterruptedException {
+    static boolean turnOn(boolean whole) throws InterruptedException {
         Path server = etc.resolve("server.properties"), connect = etc.resolve("connect-distributed.properties");
         String serverBefore, connectBefore;
         try {
             writeFiles(false);
-            serverBefore = Files.readString(server);
-            connectBefore = Files.isRegularFile(connect) ? Files.readString(connect) : null;
+            serverBefore = text(server);
+            connectBefore = Files.isRegularFile(connect) ? text(connect) : null;
         } catch (IOException e) {
             LOGGER.warning("[KafkaAuth] not turned on: " + e.getClass().getSimpleName());
             return false;
@@ -484,13 +567,9 @@ public final class KafkaAuth {
         String optsBefore = connectOptsNow();
         boolean kafkaWasRunning = running("kafka"), connectWasRunning = running("kafka_connect");
         try {
-            // Whole or not at all, root:kafka 0640 from the first byte: until 18/12/2026 written in place, then given
-            // their group, so a stop half way left a server.properties Kafka could not start with.
-            AtomicReplace.text(server, withoutPiece(serverBefore) + "\n" + Files.readString(dir.resolve("server-auth.properties")),
-                    "rw-r-----", group);
-            if (connectBefore != null)
-                AtomicReplace.text(connect, withoutPiece(connectBefore) + "\n" + Files.readString(dir.resolve("connect-auth.properties")),
-                        "rw-r-----", group);
+            String piece = Files.readString(dir.resolve("server-auth.properties")), connectPiece = Files.readString(dir.resolve("connect-auth.properties"));
+            put(server, whole ? withPiece(serverBefore, piece) : withPasswords(serverBefore, piece));
+            if (connectBefore != null) put(connect, whole || !connectBefore.contains(MARKER) ? withPiece(connectBefore, connectPiece) : withPasswords(connectBefore, connectPiece));
             write(dir.resolve("panel-client.properties"), panelClient(PanelSecrets.generated(PanelSecrets.KAFKA_PANEL_PASSWORD), true), "rw-------", false);
         } catch (IOException e) {
             putBack(server, serverBefore, connect, connectBefore, optsBefore, kafkaWasRunning, connectWasRunning,
@@ -615,8 +694,8 @@ public final class KafkaAuth {
         // its own; nobody without a password gets in meanwhile.
         boolean hadPasswords = serverBefore.contains(MARKER);
         try {
-            AtomicReplace.text(server, serverBefore, "rw-r-----", group);
-            if (connectBefore != null) AtomicReplace.text(connect, connectBefore, "rw-r-----", group);
+            put(server, serverBefore);
+            if (connectBefore != null) put(connect, connectBefore);
             write(dir.resolve("panel-client.properties"), hadPasswords ? panelClient(PanelSecrets.generated(PanelSecrets.KAFKA_PANEL_PASSWORD), true)
                     : panelClient("", false), "rw-------", false);
         } catch (IOException e) {

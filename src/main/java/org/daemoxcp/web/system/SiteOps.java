@@ -46,9 +46,9 @@ final class SiteOps {
             SiteConfig.Settings s = SiteConfig.settings(domain);
             JSONObject out = new JSONObject().put("exists", true);
             return switch (ctx.route) {
-                case CACHING -> out.put("cachingDays", s.cachingDays());
-                case HTTPS -> out.put("headers", s.headers().json());
-                default -> out.put("phpErrors", s.phpErrors());
+                case CACHING -> out.put("cachingDays", s.cachingDays()).put("own", new JSONArray(SiteConfig.own(domain, SiteConfig.Part.CACHING)));
+                case HTTPS -> out.put("headers", s.headers().json()).put("own", new JSONArray(SiteConfig.own(domain, SiteConfig.Part.HEADERS)));
+                default -> out.put("phpErrors", s.phpErrors()).put("own", new JSONArray(SiteConfig.own(domain, SiteConfig.Part.PHP_ERRORS)));
             };
         }));
         // The Sites list: each site's HSTS preload ({"sites": {name: true|false|null}}, null when its settings cannot be read).
@@ -100,7 +100,12 @@ final class SiteOps {
                     what = "name=regenerate";
                 }
             }
-            SiteConfig.Outcome o = SiteConfig.write(domain, after, true);
+            // "Draw it again" writes the whole file, over what was changed by hand too: the page says so before asking.
+            SiteConfig.Outcome o = switch (ctx.route) {
+                case CACHING, HTTPS -> SiteConfig.write(domain, after, true);
+                case PHP -> SiteConfig.writePhpErrors(domain, after, true);
+                default -> SiteConfig.drawWhole(domain, true);
+            };
             org.daemoxcp.web.security.AuthStore.audit(ctx.admin, "SITE_SETTING", "site=" + domain + " " + what + " success=" + o.ok(), ctx.clientIp);
             JSONObject out = new JSONObject().put("exists", true).put("ok", o.ok());
             return o.ok() ? out : out.put("why", o.why());
@@ -123,7 +128,7 @@ final class SiteOps {
             for (int i = 1; i + 1 < labels.length; i++) {
                 String parent = String.join(".", java.util.Arrays.copyOfRange(labels, i, labels.length));
                 // A site of the panel's: never the files a deleted site left behind.
-                if (!VirtualHost.exists(parent)) continue;
+                if (!VirtualHost.exists(parent) || SiteAcme.another(parent)) continue;
                 Path ssl = VirtualHost.sslFolder(parent), crt = ssl.resolve(parent + ".crt"), key = ssl.resolve(parent + ".key"),
                         ca = ssl.resolve(parent + ".ca-bundle.crt");
                 // Never followed, never a FIFO, never more than a certificate (SmallFiles, security review 01/12/2026, F68).
@@ -160,10 +165,8 @@ final class SiteOps {
                 throw new WorkOps.Refused("not the site the request asked for");
             if (!ctx.keyGiven.compareAndSet(false, true)) throw new WorkOps.Refused("a key already given for this request");
             if (!VirtualHost.exists(domain)) return new JSONObject().put("exists", false);
-            Path keyFile = VirtualHost.sslFolder(domain).resolve(domain + ".key");
-            // Never followed, never a FIFO, never more than a key (SmallFiles).
-            String key = org.daemoxcp.web.util.SmallFiles.present(keyFile) ? org.daemoxcp.web.util.SmallFiles.certificate(keyFile) : null;
-            boolean found = key != null && key.contains("PRIVATE KEY-----");
+            String key = SiteConfig.certificate(domain).keyText();
+            boolean found = key.contains("PRIVATE KEY-----");
             org.daemoxcp.web.security.AuthStore.audit(ctx.admin, "SITE_KEY_SHOWN", "site=" + domain + " success=" + found, ctx.clientIp);
             JSONObject out = new JSONObject().put("exists", true);
             return found ? out.put("key", key) : out;

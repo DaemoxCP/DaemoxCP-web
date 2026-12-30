@@ -9,7 +9,7 @@ import java.util.Map;
 
 /**
  * Rule r4 in the server's console (PAGES-SHAPE.md section 18): the configuration's form (ModifyData), the MySQL root
- * password (ConsoleCommands) and the time zone (Main) check a value as it was typed. A value with a space at its start
+ * password (ConsoleCommands) and the time zone (TerminalMenu) check a value as it was typed. A value with a space at its start
  * or its end is refused with its field's name, never trimmed: until 06/12/2026 every field of the form was trimmed
  * before it was checked (a MySQL root password ending with a space was saved without it), the console's MySQL root
  * password took any text, and the time zone was trimmed. Certificate, key and chain: a path follows the same rule; a
@@ -114,10 +114,8 @@ public class ConsoleFormsTest {
             int asked = console.indexOf("console.rootPw.ask"), checked = console.indexOf("ModifyData.mysqlPasswordProblem(newPassword)"),
                     altered = console.indexOf("ALTER USER 'root'@'localhost'");
             check("the console's MySQL root password checked before MySQL is asked", asked > 0 && checked > asked && altered > checked);
-            String main = Files.readString(src.resolve("Main.java"));
-            int zoneAt = main.indexOf("console.tz.ask"), zoneEnd = main.indexOf("executeScript(", Math.max(zoneAt, 0));
-            String list = Files.readString(src.resolve("gui/ZoneList.java"));
-            check("the time zone checked as typed", zoneAt > 0 && zoneEnd > zoneAt && !main.substring(zoneAt, zoneEnd).matches("(?s).*(trim|strip)\\(\\).*")
+            String pages = Files.readString(src.resolve("gui/TimePages.java")), list = Files.readString(src.resolve("gui/ZoneList.java"));
+            check("the time zone checked as typed", pages.contains("ZoneList.") && !pages.matches("(?s).*(trim|strip)\\(\\).*")
                     && list.contains("SystemTimeZone::problem") && !list.matches("(?s).*(trim|strip)\\(\\).*"));
         } else {
             check("the sources are here (run from the folder with src/)", false);

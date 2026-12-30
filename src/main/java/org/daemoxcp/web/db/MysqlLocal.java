@@ -150,6 +150,21 @@ public final class MysqlLocal {
         }
     }
 
+    /** The level to log a failure with: MySQL off, or not answering yet, is a state of the server and no fault of the panel's. */
+    public static java.util.logging.Level level(Throwable e) {
+        return e instanceof SQLException s && s.getSQLState() != null && s.getSQLState().startsWith("08") ? java.util.logging.Level.INFO : java.util.logging.Level.WARNING;
+    }
+
+    /**
+     * What was not done because of MySQL, in the log: an INFO when it is off or does not answer yet, a WARNING otherwise. A start's
+     * work says it here: the update program goes back at a WARNING, and at the name of an exception, so with MySQL turned off on
+     * purpose no update could end (30/12/2026).
+     */
+    public static void notDone(java.util.logging.Logger log, String what, Throwable e) {
+        java.util.logging.Level level = level(e);
+        log.log(level, what + ": " + (level == java.util.logging.Level.INFO ? "MySQL does not answer" : e instanceof Exception x ? said(x) : e.getClass().getSimpleName()));
+    }
+
     /**
      * What failed in MySQL, said for a page: its error number and SQLSTATE, never its text, which may hold a name, a
      * path or a value (rule r19: the log has it); another exception by its kind alone.

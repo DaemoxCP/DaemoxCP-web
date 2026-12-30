@@ -501,9 +501,6 @@ public class ShellValuesTest {
         check("ProductRename.sh: the value comes back as it was, nothing run", wanted.equals(call(
                 "org.daemoxcp.web.system.ProductRename", "sh", new Class<?>[]{String.class, String[].class},
                 printf, one)) && !Files.exists(touched));
-        check("PackageUpdates.outcome: the value comes back as it was, nothing run", wanted.equals(component(call(
-                "org.daemoxcp.web.handlers.system.PackageUpdates", "outcome", new Class<?>[]{String.class, String[].class},
-                printf, one), "output")) && !Files.exists(touched));
         check("KafkaAuth.run: the words go to timeout as words, nothing run", wanted.equals(((Shell.Result) call(
                 "org.daemoxcp.web.system.KafkaAuth", "run", new Class<?>[]{String[].class},
                 (Object) new String[]{"printf", "[%s]", tricky})).outputTrim()) && !Files.exists(touched));
@@ -525,8 +522,7 @@ public class ShellValuesTest {
         System.out.println("    the methods that take a script, read from the sources:");
         for (Taker t : known) System.out.println("      " + t);
         for (String m : List.of("SystemApi.run", "SystemApi.out", "RcService.sh", "RcService.ok",
-                "SystemPackages.runInLog", "PackagePlan.run", "SystemStatus.run", "ProductRename.sh",
-                "PackageUpdates.outcome"))
+                "SystemPackages.runInLog", "PackagePlan.run", "SystemStatus.run", "ProductRename.sh"))
             check("  " + m + " is one", known.stream().anyMatch(t -> (t.owner() + "." + t.name()).equals(m)));
         int calls = 0;
         Map<String, List<String>> found = new LinkedHashMap<>();

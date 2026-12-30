@@ -31,6 +31,32 @@ import java.util.regex.Pattern;
  */
 public class Fail2banTest {
 
+    /** The jail as versions up to 1.0.6 wrote it: the servers already started have this one. */
+    static final String JAIL_OF_1_0_6 = """
+            # Written by DaemoxCP Web the first time. The values can be changed freely:
+            # as long as the section exists, the panel does not touch it again.
+            [daemoxcp-web-auth]
+            enabled  = true
+            filter   = daemoxcp-web-auth
+            logpath  = /var/log/daemoxcp-web/auth.log
+            maxretry = 5
+            findtime = 600
+            bantime  = 3600
+            backend  = polling
+            # Never blocked, whatever it does: the machine itself.
+            ignoreip = 127.0.0.1/8 ::1
+            # actiontype=<allports>: ALL the ports are blocked, not only the panel's.
+            # Whoever was caught guessing the administration credentials has nothing
+            # to do on the other ports either. The price is that an hour of blocking
+            # takes SSH away too, from anyone: to limit it to the panel's port only,
+            # change this line to
+            #   action = pf[name=daemoxcp-web-auth, port="2096"]
+            # The second action hands the same addresses to the panel itself: when its name goes
+            # through Cloudflare's proxy, pf only sees Cloudflare's addresses (/var/db/daemoxcp-web/banned-addresses).
+            action   = pf[name=daemoxcp-web-auth, actiontype=<allports>]
+                       daemoxcp-web-panel
+            """;
+
     static int failed = 0;
     static final PrintStream OUT = System.out;
 
@@ -106,6 +132,9 @@ public class Fail2banTest {
         }
         check("the events found are all four" + (events == 4 ? "" : ": " + events), events == 4);
         check("the filter reads the file AuthLog really writes", text.contains(AuthLog.FILE));
+        check("the jail of the versions before: only the line about who changes it is written again", Fail2ban.withTrueComment(JAIL_OF_1_0_6)
+                .equals(JAIL_OF_1_0_6.replace(Fail2ban.SAID_UNTOUCHED, Fail2ban.WHO_CHANGES)) && JAIL_OF_1_0_6.contains(Fail2ban.SAID_UNTOUCHED)
+                && Fail2ban.withTrueComment(Fail2ban.jailText()).equals(Fail2ban.jailText()));
         check("the jail reads the same file", Fail2ban.jailText().contains("logpath  = " + AuthLog.FILE));
         check("the jail and the filter have the same name",
                 Fail2ban.jailText().contains("[" + Fail2ban.JAIL + "]")
@@ -126,7 +155,7 @@ public class Fail2banTest {
         OUT.println("\n== The anchor in pf.conf ==");
         check("anchor \"f2b/*\" is recognized", Fail2ban.hasAnchor("scrub in all\nanchor \"f2b/*\"\n"));
         check("also without quotes", Fail2ban.hasAnchor("anchor f2b/*\n"));
-        check("also with the word f2b alone", Fail2ban.hasAnchor("anchor \"f2b\"\n"));
+        check("the word f2b alone is not it: each jail has its own rules inside", !Fail2ban.hasAnchor("anchor \"f2b\"\n"));
         check("a COMMENT is not a rule", !Fail2ban.hasAnchor("# anchor \"f2b/*\" to be added\n"));
         check("someone else's anchor is not ours", !Fail2ban.hasAnchor("anchor \"sshguard/*\"\n"));
         check("an empty pf.conf does not have it", !Fail2ban.hasAnchor(""));
@@ -156,8 +185,10 @@ public class Fail2banTest {
      */
     static void notRead(Path dir) throws IOException {
         byte[] latin1 = "# Jails of the administrator: d\u00e9j\u00e0 vu\n[sshd]\nenabled = true\n".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
-        Path admin = Files.write(dir.resolve("jail.local"), latin1);
-        check("a file that is not UTF-8: not read (null), never \"\"", Fail2ban.read(admin) == null);
+        Path admin = Files.write(dir.resolve("jail.local"), latin1), folder = Files.createDirectories(dir.resolve("not-a-file"));
+        check("a file that cannot be read: null, never \"\"", Fail2ban.read(folder) == null);
+        check("  one with letters of ISO 8859-1: read, and the same bytes when it is written", Fail2ban.read(admin) != null
+                && java.util.Arrays.equals(org.daemoxcp.web.util.FileText.bytes(Fail2ban.read(admin)), latin1));
         check("  one that is not there: null too; one in UTF-8: its text", Fail2ban.read(dir.resolve("none")) == null
                 && "x\n".equals(Fail2ban.read(Files.writeString(dir.resolve("utf8"), "x\n"))));
         check("jail.local not read: left as it is (null), never written with the panel's jail alone", Fail2ban.withPanelJail(null) == null);
@@ -167,13 +198,11 @@ public class Fail2banTest {
         check("  with the panel's jail already: left as it is", Fail2ban.withPanelJail(withJail) == null);
 
         Path keepPf = Fail2ban.pfConf;
-        byte[] rules = "# r\u00e8gles de l'administrateur\npass in quick on lo0\nblock in all\n".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
         try {
-            Fail2ban.pfConf = Files.write(dir.resolve("pf.conf"), rules);
+            Fail2ban.pfConf = Files.createDirectories(dir.resolve("pf.conf"));
             org.json.JSONObject step = Fail2ban.pf();
-            check("pf.conf not read: the anchor not added, said (" + step.optString("detail") + "), the file as it was",
-                    !step.optBoolean("ok", true) && step.toString().contains(Fail2ban.NOT_READ)
-                            && java.util.Arrays.equals(Files.readAllBytes(Fail2ban.pfConf), rules));
+            check("pf.conf not read: the anchor not added, said (" + step.optString("detail") + "), and nothing written in its place",
+                    !step.optBoolean("ok", true) && Files.isDirectory(Fail2ban.pfConf));
         } finally {
             Fail2ban.pfConf = keepPf;
         }
@@ -187,8 +216,8 @@ public class Fail2banTest {
 
         Path keepFile = BannedAddresses.file;
         try {
-            BannedAddresses.file = Files.write(dir.resolve("banned"), new byte[] { '2', '0', '3', '.', (byte) 0xff, '\n' });
-            check("the panel's banned list not read: null for the web part (it keeps its own), never \"\"", BannedAddresses.fileText() == null);
+            BannedAddresses.file = Files.write(dir.resolve("banned"), new byte[] { '2', '0', '3', '.', '0', '.', '1', '1', '3', '.', '5', '\n', '#', (byte) 0xe9, '\n' });
+            check("the panel's banned list with a letter that is not UTF-8: its addresses all the same", BannedAddresses.fileText().startsWith("203.0.113.5\n"));
             BannedAddresses.file = dir.resolve("no-list");
             check("  no list at all: \"\" (nobody banned)", "".equals(BannedAddresses.fileText()));
         } finally {

@@ -1,9 +1,9 @@
 package org.daemoxcp.web.system;
 
+import org.daemoxcp.web.util.FileText;
 import org.daemoxcp.web.util.Shell;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -95,9 +95,9 @@ public final class MysqlSocket {
         // Only the folder next to my.cnf: another layout's folder is included by its own files, never touched here.
         if (cnf != null && d.equals(cnf.getParent().resolve("conf.d"))) {
             Path made = d;
-            String text = Files.readString(cnf, StandardCharsets.UTF_8), line = "!includedir " + made + "/";
+            String text = FileText.read(cnf), line = "!includedir " + made + "/";
             if (text.lines().noneMatch(l -> l.strip().equals(line) || l.strip().equals("!includedir " + made))) {
-                AtomicReplace.text(cnf, text.stripTrailing() + "\n\n# DaemoxCP Web: the panel's own settings, one file each.\n" + line + "\n", "rw-r--r--");
+                AtomicReplace.textKeepingRights(cnf, text.stripTrailing() + "\n\n# DaemoxCP Web: the panel's own settings, one file each.\n" + line + "\n", "rw-r--r--");
                 log.line(cnf + ": " + line);
             }
         }

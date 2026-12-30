@@ -149,7 +149,7 @@ let currentDatabase = '';
 
     function copySqlSuggestions() {
         const sql = document.getElementById('sql-suggestions').textContent;
-        navigator.clipboard.writeText(sql).then(() => panelSay('success', t('pk.copied')));
+        panelCopy(sql, () => panelSay('success', t('pk.copied')));
     }
 
     function exportReport() {

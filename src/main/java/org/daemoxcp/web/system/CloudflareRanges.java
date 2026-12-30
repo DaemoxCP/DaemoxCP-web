@@ -283,6 +283,14 @@ public final class CloudflareRanges {
         return said;
     }
 
+    /** Of what pf and nginx answered, who has not taken the list, for the page: "pf", "nginx" or both; the rest is the log's. */
+    static String behind(String said) {
+        java.util.Set<String> who = new java.util.LinkedHashSet<>();
+        for (String part : said.split("; (?=pf's |nginx)"))
+            if (part.contains(" NOT ") || part.contains("LEFT: nginx -t")) who.add(part.startsWith("nginx") ? "nginx" : "pf");
+        return String.join(", ", who);
+    }
+
     private static JSONObject result(JSONObject state, JSONObject last, JSONObject d) {
         JSONObject l = new JSONObject(last.toString());
         if (!l.optBoolean("ok", true)) l.put("errorWords", errorWords(l));
@@ -377,7 +385,7 @@ public final class CloudflareRanges {
             s.put("last", last);
         }
         if (state != null && state.has("pending")) s.put("pending", true);
-        if (state != null && state.has("behind")) s.put("behind", state.getString("behind"));
+        if (state != null && state.has("behind")) s.put("behind", behind(state.getString("behind")));
         return s;
     }
 
@@ -434,7 +442,7 @@ public final class CloudflareRanges {
             writeTable(r);
             return true;
         } catch (Exception e) {
-            LOGGER.warning("[CloudflareRanges] pf's table file not written: " + e.getMessage());
+            LOGGER.log(org.daemoxcp.web.util.LinkTarget.level(e), "[CloudflareRanges] pf's table file not written: " + e.getMessage());
             return false;
         }
     }

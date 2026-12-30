@@ -78,7 +78,7 @@ public class PfPolicyTest {
         check("the anchor comes before the block", next != null && next.indexOf(Fail2ban.PF_ANCHOR) < next.indexOf("block in all"));
         check("incoming, everything else is dropped", next != null && count(next, "block in all") == 1);
         check("outgoing, everything passes", next != null && count(next, "pass out all keep state") == 1);
-        check("SSH 22, without state", next != null && count(next, "pass in proto tcp to port { 22 } flags any no state") == 1);
+        check("SSH 22, from anywhere, an open session let go on", next != null && count(next, "pass in proto tcp to port { 22 } flags any keep state (max 1000, sloppy, tcp.opening 86400)") == 1);
         check("web and panel: 443, 2096; port 80 closed (nothing listens there unless it sends http:// to https://)",
                 next != null && count(next, "pass in proto tcp to port { 443, 2096 } keep state") == 1);
         check("  with the redirect to https:// on, 80 too",
@@ -109,7 +109,7 @@ public class PfPolicyTest {
         check("MySQL open to others: 3306 let in", mysql != null && count(mysql, "pass in proto tcp to port { 443, 2096, 3306 } keep state") == 1);
         check("and closed again", next.equals(PfPolicy.transform(mysql, p)));
         String ssh2 = PfPolicy.transform(next, ports(List.of(2222), List.of(2096)));
-        check("a second sshd port: 22 and 2222 without state", ssh2 != null && count(ssh2, "pass in proto tcp to port { 22, 2222 } flags any no state") == 1);
+        check("a second sshd port: 22 and 2222", ssh2 != null && count(ssh2, "pass in proto tcp to port { 22, 2222 } flags any keep state (max 1000, sloppy, tcp.opening 86400)") == 1);
         PfPolicy.Ports same = ports(List.of(2096), List.of(2096));
         check("a panel port equal to an sshd port stays in the SSH rule only", !same.services().contains(2096) && same.ssh().contains(2096));
 
@@ -167,7 +167,11 @@ public class PfPolicyTest {
         check("the panel's port in a rule of its own, from the table",
                 count(cf, "pass in proto tcp from <cloudflare> to port { 2096 } keep state") == 1);
         check("and out of the ports open to everyone: 443 only", count(cf, "pass in proto tcp to port { 443 } keep state") == 1);
-        check("SSH as it was", count(cf, "pass in proto tcp to port { 22 } flags any no state") == 1);
+        check("SSH as it was", count(cf, "pass in proto tcp to port { 22 } flags any keep state (max 1000, sloppy, tcp.opening 86400)") == 1);
+        String stateless = cf.replace("pass in proto tcp to port { 22 } flags any keep state (max 1000, sloppy, tcp.opening 86400)\n", "").replace("port { 22 } flags S/SA keep state", "port { 22 } flags any no state");
+        check("  its rule until 1.0.6, with which a ban that closes SSH too cut an open session, is rewritten at the next start",
+                !stateless.equals(cf) && cf.equals(PfPolicy.transform(stateless, p, 2096)));
+        check("  one that begins after pf has the last rule, with the usual times", cf.contains(" tcp.opening 86400)\npass in proto tcp to port { 22 } flags S/SA keep state\n"));
         check("the way back is written in the file", cf.contains("--panel-port everyone"));
         check("its own file is recognised: a second time nothing changes", cf.equals(PfPolicy.transform(cf, p, 2096)));
         check("and turned back to every address when the setting says so", next.equals(PfPolicy.transform(cf, p, -1)));
@@ -190,10 +194,13 @@ public class PfPolicyTest {
         check("  this machine's addresses followed as they change: (self), never the bare self read once", !sites.contains(" to self ")
                 && !sites.contains("! self"));
         check("  port 25 closed to them whatever the address (465 and 587 stay)", sites.contains("block return out quick proto tcp to port 25 user { 1002, 1005 }\n"));
-        check("  the rest of the loopback passes, quick, before the blocks of the rest", sites.contains("pass quick on lo0 all\n")
+        check("  the rest of the loopback passes, quick, before the blocks of the rest", sites.contains("pass quick on lo0 all no state\n")
                 && sites.indexOf("pass quick on lo0 all") < sites.indexOf("block in all") && !sites.contains("set skip on lo"));
         check("  the blocks for the sites come before the loopback's pass", sites.indexOf("to (self) port") > 0 && sites.indexOf("to (self) port") < sites.indexOf("pass quick on lo0 all")
                 && sites.indexOf("to port 25 user") < sites.indexOf("pass quick on lo0 all"));
+        String until106 = sites.replace("pass quick on lo0 all no state\n", "pass quick on lo0 all\n");
+        check("  its rule until 1.0.6, with which what was open on this machine stayed mute at the first site, is rewritten at the next start",
+                !until106.equals(sites) && sites.equals(PfPolicy.transform(until106, withSites, 2096)));
         check("the panel recognises its file with these rules (transform rewrites it, does not leave it)",
                 PfPolicy.transform(sites, withSites, 2096) != null && PfPolicy.transform(sites, withSites, 2096).equals(sites));
         check("  a site user more: the list follows", PfPolicy.transform(sites, new PfPolicy.Ports(new java.util.TreeSet<>(List.of(22)),
@@ -258,7 +265,8 @@ public class PfPolicyTest {
             String out = new String(pr.getInputStream().readAllBytes());
             int rc = pr.waitFor();
             check("pfctl -nf accepts the file", rc == 0);
-            check("the SSH rule has no state", out.contains("port = ssh no state") && out.contains("port = 2222 no state"));
+            check("the SSH rule takes a session opened before pf was turned on too", out.contains("port = ssh flags any keep state (") && out.contains("port = 2222 flags any keep state (")
+                    && out.contains("sloppy"));
             check("the services keep state", out.contains("port = 2096 flags S/SA keep state") && out.contains("port = mysql flags S/SA keep state"));
             check("and letsIn reads that output with this machine's /etc/services",
                     PfPolicy.letsIn(out, 22) && PfPolicy.letsIn(out, 2222) && PfPolicy.letsIn(out, 2096) && PfPolicy.letsIn(out, 3306)
@@ -333,6 +341,8 @@ public class PfPolicyTest {
                 .equals(", and the panel's port 2096 only from Cloudflare's addresses [22 ranges], the sites' FTP server 21 and 2100:2199 from its users' addresses")
                 && PfPolicy.withLimits(ports(List.of(22), List.of(2096)), 2096, -1).equals(", and the panel's port 2096 only from Cloudflare's addresses")
                 && PfPolicy.withLimits(ports(List.of(22), List.of(2096)), 0, -1).isEmpty());
+        check("the terminal menu's list: SSH, the sites, the panel, and what is open to some addresses only", PfPolicy.portsLetIn(ports(List.of(22), List.of(2096))).equals("22, 443, 2096")
+                && PfPolicy.portsLetIn(PfPolicy.portsFor(new TreeSet<>(List.of(22, 2222)), 2096, 3306, true, new TreeSet<>()).withFtp(ftpOn.ftp())).equals("21, 22, 80, 443, 2096, 2222, 3306, 2100-2199"));
         String nobody = PfPolicy.render(ports(List.of(22), List.of(2096)).withFtp(new PfPolicy.Ftp(new TreeSet<>())), 2096);
         check("  with nobody who may enter: the first port alone", nobody.contains(command) && !nobody.contains("2100") && ftp.equals(PfPolicy.transform(nobody, ftpOn, 2096)));
         PfPolicy.Ports twoSites = new PfPolicy.Ports(new TreeSet<>(List.of(22)), new TreeSet<>(List.of(2096)), new PfPolicy.SiteRules(new TreeSet<>(List.of(20001, 20002)), 2096), -1);
@@ -422,7 +432,7 @@ public class PfPolicyTest {
             sitePasswd.set(null, keepSitePasswd);
             Files.deleteIfExists(unreadable);
         }
-        int en = pfSource.indexOf("public static synchronized void ensure()");
+        int en = pfSource.indexOf("public static synchronized void ensure(boolean asked)");
         check("  ensure() stops before anything when the ports are not known", en > 0 && pfSource.indexOf("if (ports == null) {", en) > en
                 && pfSource.indexOf("if (ports == null) {", en) < pfSource.indexOf("if (!Files.isRegularFile(pfConf)) {", en));
         if ("yes".equals(System.getProperty("e2e.vm"))) {

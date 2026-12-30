@@ -10,7 +10,9 @@ panelActions({
     toggleRemote: function (event, element) { toggleRemote(element.dataset); },
     changeSite: function (event, element) { openSiteModal(element.dataset); },
     showConnect: function (event, element) { openConnectModal(listItems[Number(element.dataset.index)]); },
-    copyConnect: function (event, element) { copyConnect(element); }
+    copyConnect: function (event, element) { copyConnect(element); },
+    revealPassword: function (event, element) { revealPassword(element); },
+    copyRevealed: function () { copyRevealed(); }
 });
 
 // The list as last read: the "How it connects" button names its row by index.
@@ -59,6 +61,42 @@ function connectLines(item) {
         { kind: 'pdo83', title: t('dbList.connect.pdo83'), code: pdo('PDO::MYSQL_ATTR_') }
     ];
 }
+
+/*
+ * The password of one user, asked of the server when it is wanted: the confirmation (passkey or code) comes first, by
+ * itself (panel.js), and the audit log says who looked. It stays on the page only while its window is open.
+ */
+async function revealPassword(button) {
+    if (button.disabled) return;
+    button.disabled = true;
+    const d = await panelAnswer(panelPost('/mysql_user_password', { username: button.dataset.user, database: button.dataset.db }));
+    button.disabled = false;
+    if (d.success !== true) { panelSay('warning', panelError(d, t('common.unknown'))); return; }
+    document.getElementById('revealDatabase').textContent = button.dataset.db;
+    document.getElementById('revealUser').textContent = button.dataset.user;
+    document.getElementById('revealPassword').textContent = d.password;
+    const said = document.getElementById('revealSaid');
+    said.textContent = '';
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('revealModal')).show();
+}
+
+function copyRevealed() {
+    const code = document.getElementById('revealPassword'), said = document.getElementById('revealSaid');
+    const byHand = () => {
+        window.getSelection().selectAllChildren(code);
+        said.className = 'small text-risk';
+        said.textContent = t('newPassword.notCopied');
+    };
+    if (!navigator.clipboard || !window.isSecureContext) { byHand(); return; }
+    navigator.clipboard.writeText(code.textContent).then(() => {
+        said.className = 'small text-success';
+        said.textContent = t('newPassword.copied');
+    }, byHand);
+}
+
+document.getElementById('revealModal').addEventListener('hidden.bs.modal', () => {
+    document.getElementById('revealPassword').textContent = '';
+});
 
 function openConnectModal(item) {
     if (!item) return;
@@ -197,7 +235,7 @@ function fetchData() {
         data.forEach((item, index) => {
             const row = document.createElement('tr');
             const descDisplay = item.description ? escHtml(item.description) : '<span class="text-muted">-</span>';
-            row.innerHTML = '<td class="description-cell"><span class="description-text" title="' + escHtml(item.description || '') + '">' + descDisplay + '</span><button type="button" class="btn btn-link btn-sm edit-desc-btn" aria-label="' + escHtml(t('dbList.desc.title') + ': ' + item.database) + '" title="' + escHtml(t('dbList.desc.title')) + '" data-db="' + escHtml(item.database) + '" data-user="' + escHtml(item.user) + '" data-desc="' + escHtml(item.description || '') + '" data-action="editDescription"><i class="fas fa-pen" aria-hidden="true"></i></button></td><td class="text-long">' + escHtml(item.database) + '</td><td class="text-long">' + escHtml(item.user) + '</td><td>' + siteCell(item) + '</td><td>' + accessCell(item) + '</td><td>' + certCell(item, index) + '</td><td><a class="btn btn-sm btn-primary" href="' + escHtml('/change-mysql-password?user=' + encodeURIComponent(item.user) + '&db=' + encodeURIComponent(item.database)) + '" title="' + escHtml(t('dbList.changePassword')) + '" aria-label="' + escHtml(t('dbList.changePassword') + ': ' + item.user) + '"><i class="fas fa-key" aria-hidden="true"></i></a> <button type="button" class="btn btn-sm btn-danger" data-action="deleteDatabase" data-db="' + escHtml(item.database) + '" data-user="' + escHtml(item.user) + '" title="' + escHtml(t('common.delete')) + '" aria-label="' + escHtml(t('common.delete') + ': ' + item.database) + '"><i class="fas fa-trash" aria-hidden="true"></i></button></td>';
+            row.innerHTML = '<td class="description-cell"><span class="description-text" title="' + escHtml(item.description || '') + '">' + descDisplay + '</span><button type="button" class="btn btn-link btn-sm edit-desc-btn" aria-label="' + escHtml(t('dbList.desc.title') + ': ' + item.database) + '" title="' + escHtml(t('dbList.desc.title')) + '" data-db="' + escHtml(item.database) + '" data-user="' + escHtml(item.user) + '" data-desc="' + escHtml(item.description || '') + '" data-action="editDescription"><i class="fas fa-pen" aria-hidden="true"></i></button></td><td class="text-long">' + escHtml(item.database) + '</td><td class="text-long">' + escHtml(item.user) + '</td><td>' + siteCell(item) + '</td><td>' + accessCell(item) + '</td><td>' + certCell(item, index) + '</td><td><a class="btn btn-sm btn-primary" href="' + escHtml('/change-mysql-password?user=' + encodeURIComponent(item.user) + '&db=' + encodeURIComponent(item.database)) + '" title="' + escHtml(t('dbList.changePassword')) + '" aria-label="' + escHtml(t('dbList.changePassword') + ': ' + item.user) + '"><i class="fas fa-key" aria-hidden="true"></i></a> <button type="button" class="btn btn-sm btn-outline-primary" data-action="revealPassword" data-db="' + escHtml(item.database) + '" data-user="' + escHtml(item.user) + '" title="' + escHtml(t('dbList.reveal')) + '" aria-label="' + escHtml(t('dbList.reveal') + ': ' + item.user) + '"><i class="fas fa-eye" aria-hidden="true"></i></button> <button type="button" class="btn btn-sm btn-danger" data-action="deleteDatabase" data-db="' + escHtml(item.database) + '" data-user="' + escHtml(item.user) + '" title="' + escHtml(t('common.delete')) + '" aria-label="' + escHtml(t('common.delete') + ': ' + item.database) + '"><i class="fas fa-trash" aria-hidden="true"></i></button></td>';
             tb.appendChild(row);
         });
     });

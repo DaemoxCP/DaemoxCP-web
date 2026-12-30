@@ -1,5 +1,7 @@
 package org.daemoxcp.web.content;
 
+import org.daemoxcp.web.i18n.I18n;
+
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -67,6 +69,7 @@ public final class Layout {
         new Section("nav.section.system", List.of(
             new Item("updates", "/updates", "fas fa-arrow-up-right-dots", "nav.updates", null, "system.view", "system.manage"),
             new Item("server", "/server", "fas fa-server", "nav.server", null, "system.view", "system.manage"),
+            new Item("security", "/security", "fas fa-shield-halved", "nav.security", null, "system.view", "system.manage"),
             new Item("cron", "/cron", "fas fa-clock", "nav.cron", null, "system.view", "system.manage"),
             new Item("admins", "/admins", "fas fa-users-gear", "nav.admins", null, "admins.manage", "admins.manage"),
             new Item("settings", "/settings", "fas fa-gear", "nav.settings", null, "settings.manage", "settings.manage")))
@@ -85,7 +88,20 @@ public final class Layout {
     /** Pages without a frame (the login) put only the language buttons here. */
     public static final String LANGUAGE_SWITCH = "{{LANGUAGE_SWITCH}}";
 
+    /** The words beside the copyright sign, at the bottom of a page (see footerText). */
+    static final String FOOTER_TEXT = "{{FOOTER_TEXT}}";
+
     private Layout() {}
+
+    /**
+     * Whose the panel is and its name, with the version that runs for who has signed in (30/12/2026: it was said only
+     * in Home's card, once opened, and on the Updates page). The sign-in page says no version: anybody can open it.
+     */
+    static String footerText(String lang, Viewer viewer) {
+        String version = org.daemoxcp.web.system.PanelInfo.build().version();
+        return text(viewer == null || Viewer.NOBODY.equals(viewer) || version.isEmpty() ? I18n.t(lang, "footer.text")
+                : I18n.t(lang, "footer.textVersion", java.util.Map.of("version", version)));
+    }
 
     /** The placeholder a page puts in place of the frame. */
     public static String placeholder(String page) {
@@ -94,6 +110,7 @@ public final class Layout {
 
     /** The frame in place of the placeholder, for the installed services, the viewer and the language of this request. */
     public static String expand(String html, String lang, Set<String> installed, Viewer viewer) {
+        html = html.replace(FOOTER_TEXT, footerText(lang, viewer));
         html = onlyInstalled(html, installed);
         // Each field's rule from its profile (rule r4): the same the server checks (InputProfiles).
         html = org.daemoxcp.web.security.InputProfiles.expand(html);

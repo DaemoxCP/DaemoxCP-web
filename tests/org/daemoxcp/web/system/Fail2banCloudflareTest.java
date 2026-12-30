@@ -44,9 +44,10 @@ public class Fail2banCloudflareTest {
                         && a.contains("actionunban = grep -vxF '<ip>' " + f + " > " + f + ".tmp; mv " + f + ".tmp " + f + "; chmod 600 " + f)
                         && a.contains("actionstart = touch " + f + " && chmod 600 " + f));
         check("  when fail2ban stops, its blocks end here too (the list emptied)", a.contains("actionstop = : > " + f) && a.contains("actionflush = : > " + f));
+        LoginGuard.sshPorts = () -> new java.util.TreeSet<>(List.of(22));
         String jail = Fail2ban.jailText();
-        check("the jail: pf's action, and the panel's on the next line",
-                jail.contains("action   = pf[name=" + Fail2ban.JAIL + ", actiontype=<allports>]\n           " + Fail2ban.PANEL_ACTION + "\n"));
+        check("the jail: pf's action with SSH's port left out, and the panel's on the next line",
+                jail.contains("action   = pf[name=" + Fail2ban.JAIL + ", port=\"1:21,23:65535\"]\n           " + Fail2ban.PANEL_ACTION + "\n"));
         check("  and the jail already counts as having it", Fail2ban.withPanelAction(jail).equals(jail));
     }
 
@@ -76,13 +77,13 @@ public class Fail2banCloudflareTest {
 
     static void list() throws Exception {
         System.out.println("\n== 3. The list of banned addresses ==");
-        List<InetAddress> l = BannedAddresses.parse("198.51.100.66\n2001:db8:1:2::66\nnot-an-address\n; rm -rf /\n\n");
+        List<BannedAddresses.Entry> l = BannedAddresses.parse("198.51.100.66\n2001:db8:1:2::66\nnot-an-address\n; rm -rf /\n\n");
         check("literal addresses only: the two of them", l.size() == 2);
-        check("IPv4: the address itself, not its neighbour", BannedAddresses.covers(l, InetAddress.ofLiteral("198.51.100.66"))
-                && !BannedAddresses.covers(l, InetAddress.ofLiteral("198.51.100.67")));
-        check("  the same address mapped into IPv6 (a dual-stack socket)", BannedAddresses.covers(l, InetAddress.ofLiteral("::ffff:198.51.100.66")));
-        check("IPv6: its whole /64, not the next one", BannedAddresses.covers(l, InetAddress.ofLiteral("2001:db8:1:2:ffff::1"))
-                && !BannedAddresses.covers(l, InetAddress.ofLiteral("2001:db8:1:3::66")));
+        check("IPv4: the address itself, not its neighbour", null != BannedAddresses.covering(l, InetAddress.ofLiteral("198.51.100.66"))
+                && null == BannedAddresses.covering(l, InetAddress.ofLiteral("198.51.100.67")));
+        check("  the same address mapped into IPv6 (a dual-stack socket)", null != BannedAddresses.covering(l, InetAddress.ofLiteral("::ffff:198.51.100.66")));
+        check("IPv6: its whole /64, not the next one", null != BannedAddresses.covering(l, InetAddress.ofLiteral("2001:db8:1:2:ffff::1"))
+                && null == BannedAddresses.covering(l, InetAddress.ofLiteral("2001:db8:1:3::66")));
         Path tmp = Files.createTempFile("banned", ".list");
         Path saved = BannedAddresses.file;
         try {
@@ -121,10 +122,10 @@ public class Fail2banCloudflareTest {
             FakeExchange page = FakeExchange.run(handler, new FakeExchange("GET", "/", null));
             check("the sign-in page to a banned address: 403, the page's handler never called", page.status == 403 && calls[0] == 0);
             check("  it says why and how an administrator frees it", page.text().contains(FakeExchange.IP)
-                    && page.text().contains("unbanip") && page.text().startsWith("<!doctype html>"));
+                    && page.text().contains("fail2ban-client unban ") && page.text().startsWith("<!doctype html>"));
             FakeExchange api = FakeExchange.run(handler, new FakeExchange("POST", "/api/login/console/verify", "{}"));
             check("  a sign-in attempt: 403 in JSON", api.status == 403 && api.json().optBoolean("success", true) == false
-                    && api.json().getString("error").contains("unbanip"));
+                    && api.json().getString("error").contains("fail2ban-client unban "));
             FakeExchange other = new FakeExchange("GET", "/", null);
             other.ip = "198.51.100.200";
             FakeExchange.run(handler, other);

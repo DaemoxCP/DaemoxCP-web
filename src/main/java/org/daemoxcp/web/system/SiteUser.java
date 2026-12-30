@@ -3,9 +3,9 @@ package org.daemoxcp.web.system;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.daemoxcp.web.i18n.I18n;
+import org.daemoxcp.web.util.FileText;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -180,7 +180,7 @@ public final class SiteUser {
      */
     public static List<User> allUsers() {
         try {
-            return readPasswd(Files.readString(passwd, StandardCharsets.UTF_8));
+            return readPasswd(FileText.read(passwd));
         } catch (IOException e) {
             LOGGER.warning("Cannot read " + passwd + ": " + e.getMessage());
             return null;
@@ -203,7 +203,7 @@ public final class SiteUser {
 
     static List<User> users() {
         try {
-            return readPasswd(Files.readString(passwd, StandardCharsets.UTF_8));
+            return readPasswd(FileText.read(passwd));
         } catch (IOException e) {
             LOGGER.warning("Cannot read " + passwd + ": " + e.getMessage());
             return List.of();
@@ -267,7 +267,7 @@ public final class SiteUser {
     static String poolText(String user, String domain) {
         Path homeDir = sites.resolve(domain);
         return "; Written by the panel: the PHP of " + domain + " runs as " + user + ", and only as " + user + ".\n"
-             + "; Changes made here are kept until the site is isolated again from the panel.\n"
+             + "; What you change here stays: the site's page moves it with the site.\n"
              + "[" + user + "]\n"
              + "user = " + user + "\n"
              + "group = " + user + "\n"
@@ -360,7 +360,7 @@ public final class SiteUser {
         JSONObject r = new JSONObject().put("site", domain);
         String socket = null;
         try {
-            socket = socketInConf(Files.readString(vhosts.resolve(domain + ".conf"), StandardCharsets.UTF_8));
+            socket = socketInConf(FileText.read(vhosts.resolve(domain + ".conf")));
         } catch (IOException ignored) { /* no readable configuration: not isolated */ }
         Optional<User> u = siteUserOf(domain);
         // Where its PHP runs (PHP-JAILS.md): in a jail its pool and socket are the jail's. Looking only at the host's,
@@ -409,6 +409,7 @@ public final class SiteUser {
         } catch (Throwable e) {
             LOGGER.warning("[SiteUser] the sites not isolated at the start: " + e.getMessage());
         }
+        HandEdits.settle(pools());
     }
 
     /**
@@ -456,6 +457,81 @@ public final class SiteUser {
         return errors;
     }
 
+    // ===================== a pool somebody changed =====================
+
+    /** What a pool says, without its comments and whatever the order: the pools of before were completed at their end. Pure. */
+    static String said(String pool) {
+        return pool == null ? null : pool.lines().map(String::strip).filter(l -> !l.isEmpty() && !l.startsWith(";")).map(l -> l.replaceFirst("\\s*=\\s*", " = ")).sorted()
+                .collect(java.util.stream.Collectors.joining("\n"));
+    }
+
+    /** The site's pool where its PHP runs, on the server or in its jail; null when there is none. */
+    private static String pool(String domain, User u) throws IOException {
+        String at = SitePhp.placement(domain);
+        if (at == null || at.isEmpty()) return HandEdits.text(poolFile(domain, u));
+        Path root = PhpJails.path(at), f = poolFile(domain, u);
+        return JailFiles.isFile(root, f) ? JailFiles.read(root, f) : null;
+    }
+
+    /** Every site's pool, for the page. */
+    static List<HandEdits.Place> pools() {
+        return VirtualHost.inventory().stream().filter(d -> siteUserOf(d).isPresent()).map(SiteUser::poolPlace).toList();
+    }
+
+    /** For the page and before each writing of the pool: whether somebody changed it. */
+    static HandEdits.Place poolPlace(String domain) {
+        Optional<User> u = siteUserOf(domain);
+        String where = u.isEmpty() ? domain : poolFile(domain, u.get()).toString();
+        return HandEdits.Place.elsewhere("pool:" + domain, where, () -> u.isEmpty() ? null : said(pool(domain, u.get())),
+                () -> u.isEmpty() || pool(domain, u.get()) == null ? null : said(poolText(u.get().name(), domain)), () -> {
+            anew.set(domain);
+            try {
+                JSONObject done = isolate(domain);
+                if (!done.optBoolean("success")) LOGGER.warning("[SiteUser] " + domain + "'s pool not drawn again: " + done.optString("error"));
+            } finally {
+                anew.remove();
+            }
+        }).copied(() -> u.isEmpty() ? "" : java.util.Objects.requireNonNullElse(pool(domain, u.get()), "")).since(Redrawn.BEFORE);
+    }
+
+    /** The site whose pool the page's button asked to draw again whole. */
+    private static final ThreadLocal<String> anew = new ThreadLocal<>();
+
+    /**
+     * The pool to write for the site, here or in the jail its PHP moves to: the panel's, or the one there is when somebody changed it.
+     * That one may come from a jail, whose root could have written anything in it: where it moves to ({@code to}: a jail's version, "" the
+     * server) it runs only as the site's own user, on the site's own socket, and reads in no other file, or it is not taken, and a copy of
+     * it is put aside ({@link #poolAside}). Where it is already, it only has to answer where nginx asks.
+     */
+    static String poolFor(String domain, String user, String to, PhpJails.Log log) {
+        String drawn = poolText(user, domain);
+        if (domain.equals(anew.get())) return drawn;
+        try {
+            Optional<User> u = siteUserOf(domain);
+            String now = u.isEmpty() ? null : pool(domain, u.get());
+            if (now == null || !HandEdits.theirs(poolPlace(domain))) return drawn;
+            if (sameSite(now, drawn) || to.equals(SitePhp.placement(domain)) && lines(now, "listen = .*").equals(lines(drawn, "listen = .*"))) return now;
+            String copy = HandEdits.putAside(poolPlace(domain));
+            poolAside.set(copy);
+            log.line(domain + "'s pool was changed by hand, and names another user, another socket or another file: the panel's is written, a copy of the other is in " + copy);
+        } catch (IOException e) {
+            LOGGER.info("[SiteUser] " + domain + "'s pool of before not read: " + e.getMessage());
+        }
+        return drawn;
+    }
+
+    /** Where the last pool that was not taken went, for the page's answer; taken when it is asked. */
+    static final ThreadLocal<String> poolAside = new ThreadLocal<>();
+
+    private static List<String> lines(String pool, String like) { return said(pool).lines().filter(l -> l.matches(like)).toList(); }
+
+    /** One pool, the site's: the same user, group and socket as the panel's, and no other file read in. Pure. */
+    static boolean sameSite(String pool, String drawn) {
+        java.util.function.Function<String, List<String>> whose = text -> said(text).lines()
+                .filter(l -> l.startsWith("[") || l.matches("(user|group|listen(\\..+)?) = .*")).toList();
+        return whose.apply(pool).equals(whose.apply(drawn)) && said(pool).lines().noneMatch(l -> l.startsWith("include") || l.startsWith("chroot") || l.startsWith("prefix"));
+    }
+
     /** The limits a pool written by the panel lacks, appended to its only section; the same text if none. Pure. */
     static String withLimits(String text, Path homeDir) {
         StringBuilder add = new StringBuilder();
@@ -489,10 +565,14 @@ public final class SiteUser {
                 String user = p.getFileName().toString().replaceAll("\\.conf$", "");
                 String domain = owners.get(user);
                 if (domain == null || !VirtualHost.acceptableName(domain)) continue;
-                String text = Files.readString(p, StandardCharsets.UTF_8);
+                String text = FileText.read(p);
                 if (!text.startsWith(POOL_MARK)) continue;
                 String changed = withLimits(text, sites.resolve(domain));
                 if (changed.equals(text)) continue;
+                if (HandEdits.theirs(poolPlace(domain))) {
+                    HandEdits.tend(poolPlace(domain));   // said once
+                    continue;
+                }
                 before.put(p, text);
                 writeAtomically(p, changed);
             }
@@ -517,6 +597,10 @@ public final class SiteUser {
             JSONObject s = all.getJSONObject(i);
             if (s.optBoolean("isolated") || s.optBoolean("noPhp")) continue;
             String domain = s.getString("site");
+            if (SiteConfig.phpByHand(domain)) {
+                LOGGER.info("[SiteUser] " + domain + ": its nginx file was changed by hand and sends PHP elsewhere: left so, not isolated at the start");
+                continue;
+            }
             JSONObject r = isolate(domain);
             if (r.optBoolean("success")) LOGGER.info("[SiteUser] DONE: " + domain + " isolated at the start, its PHP runs as " + r.optString("user"));
             else LOGGER.warning("[SiteUser] LEFT: " + domain + " not isolated at the start: " + r.optString("error") + " " + r.optJSONArray("steps"));
@@ -540,7 +624,17 @@ public final class SiteUser {
      * server's PHP-FPM, "default" or a version a jail's; null as a site of before is isolated (the server's PHP while it
      * serves sites, the default version's jail once every site has moved).
      */
-    public static synchronized JSONObject isolate(String domain, String choice) {
+    public static JSONObject isolate(String domain, String choice) {
+        poolAside.remove();
+        JSONObject done = isolateNow(domain, choice);
+        String copy = poolAside.get();
+        poolAside.remove();
+        if (copy != null && done.optJSONArray("steps") != null) step(done.getJSONArray("steps"), "poolAside", true, I18n.tr("server.site.poolAside", Map.of("copy", copy)));
+        if (done.optBoolean("success")) HandEdits.settle(List.of(poolPlace(domain)));   // the pool as the panel wrote it: changed later, it is somebody's
+        return done;
+    }
+
+    private static synchronized JSONObject isolateNow(String domain, String choice) {
         JSONArray steps = new JSONArray();
         // The server's PHP only while it serves sites (the choices SitePhp.options offers).
         if (choice != null && (!SitePhp.validChoice(choice) || choice.equals("host") && (SitesToJails.moved() || PhpJails.hostVersion().isEmpty())))
@@ -625,11 +719,11 @@ public final class SiteUser {
         Path filePool = pool.resolve(name + ".conf");
         String poolBefore = null;
         try {
-            if (Files.exists(filePool)) poolBefore = Files.readString(filePool, StandardCharsets.UTF_8);
-            writeAtomically(filePool, poolText(name, domain));
+            if (Files.exists(filePool)) poolBefore = FileText.read(filePool);
+            writeAtomically(filePool, poolFor(domain, name, "", l -> LOGGER.info("[SiteUser] " + l)));
         } catch (IOException e) {
             // The kind of error on the page, its text (a path) in the log (rule r19).
-            LOGGER.warning("[SiteUser] " + domain + "'s pool " + filePool + " not written: " + e.getMessage());
+            LOGGER.log(org.daemoxcp.web.util.LinkTarget.level(e), "[SiteUser] " + domain + "'s pool " + filePool + " not written: " + e.getMessage());
             return failure(steps, I18n.tr("server.site.poolWrite", Map.of("site", domain, "error", e.getClass().getSimpleName())));
         }
         Outcome t = os.run("/usr/local/sbin/php-fpm", "-t");
@@ -661,7 +755,7 @@ public final class SiteUser {
                 // The pool goes back as it was too: without the nginx configuration it would be no use.
                 restorePool(filePool, poolBefore);
                 os.run("/usr/sbin/service", "php_fpm", "reload");
-                return failure(steps, I18n.tr("server.site.nginxInvalid", Map.of("output", o.why())));
+                return failure(steps, I18n.tr("server.site.nginxInvalid", Map.of("output", SiteConfig.said(o.why()))));
             }
             confChanged = true;
             step(steps, "nginx", true, I18n.tr("server.site.nginxPoints", Map.of("socket", socket)));
@@ -883,6 +977,21 @@ public final class SiteUser {
         return at != null && !at.isEmpty() ? PhpJails.path(at).resolve("usr/local/etc/php-fpm.d/" + u.name() + ".conf") : pool.resolve(u.name() + ".conf");
     }
 
+    /** A deleted site's pool in a PHP jail, copied beside its nginx file: what somebody wrote in it is not lost. What went wrong, or "". */
+    private static String keepJailPools(String domain, String user, Path archive) {
+        for (String version : PhpJails.present()) {
+            Path jail = PhpJails.path(version), file = jail.resolve("usr/local/etc/php-fpm.d/" + user + ".conf");
+            if (!JailFiles.isFile(jail, file)) continue;
+            try {
+                AtomicReplace.text(archive.resolve("php-fpm-" + user + "-php" + version + ".conf"), JailFiles.read(jail, file), "rw-------");
+            } catch (IOException e) {
+                LOGGER.warning("[SiteUser] " + domain + "'s pool in PHP " + version + "'s jail not copied into the archive: " + e.getMessage());
+                return I18n.tr("server.site.poolNotRemoved", Map.of("site", domain, "error", e.getClass().getSimpleName()));
+            }
+        }
+        return "";
+    }
+
     /**
      * When the virtual host is deleted: the site's pool leaves php-fpm.d (into the deletion
      * archive) and php-fpm reloads. The user stays: it owns the site's folder, which the
@@ -892,8 +1001,9 @@ public final class SiteUser {
     public static String removePool(String domain, Path archive) {
         Optional<User> u = siteUserOf(domain);
         if (u.isEmpty()) return "";
+        String jails = keepJailPools(domain, u.get().name(), archive);
         Path filePool = pool.resolve(u.get().name() + ".conf");
-        if (!Files.exists(filePool)) return "";
+        if (!Files.exists(filePool)) return jails;
         try {
             Files.move(filePool, archive.resolve("php-fpm-" + u.get().name() + ".conf"), StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException e) {
@@ -1012,9 +1122,7 @@ public final class SiteUser {
     }
 
     static void writeAtomically(Path file, String text) throws IOException {
-        Path tmp = file.resolveSibling("." + file.getFileName() + ".tmp");
-        Files.writeString(tmp, text, StandardCharsets.UTF_8);
-        Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        AtomicReplace.textKeepingRights(file, text, "rw-------");
     }
 
     private static void step(JSONArray steps, String who, boolean ok, String text) {

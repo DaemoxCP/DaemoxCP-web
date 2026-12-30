@@ -50,7 +50,7 @@ public class PfFamilyTest {
                         && count(v6, "block return in inet proto tcp to port { 80, 443, 2096, 3306 }") == 1);
         for (String f : List.of(v4, v6))
             check("  SSH without a family, never refused (" + (f == v4 ? "IPv4" : "IPv6") + ")",
-                    count(f, "pass in proto tcp to port { 22, 2222 } flags any no state") == 1 && !f.contains("block return in inet proto tcp to port { 22")
+                    count(f, "pass in proto tcp to port { 22, 2222 } flags any keep state (max 1000, sloppy, tcp.opening 86400)") == 1 && !f.contains("block return in inet proto tcp to port { 22")
                             && !f.contains("block return in inet6 proto tcp to port { 22"));
         check("  the refusal after the rule it limits (pf: the last rule that matches wins)",
                 v4.indexOf("block return in inet6 proto tcp") > v4.indexOf("pass in inet proto tcp to port"));
@@ -81,7 +81,7 @@ public class PfFamilyTest {
                     check("  it prints the refusal of " + c[2] + " on https and the panel, SSH still without a family",
                             out.contains("block return in " + c[2] + " proto tcp from any to any port = https")
                                     && out.contains("block return in " + c[2] + " proto tcp from any to any port = 2096")
-                                    && out.contains("pass in proto tcp from any to any port = ssh no state")
+                                    && out.contains("pass in proto tcp from any to any port = ssh flags any keep state (")
                                     && PfPolicy.letsIn(out, 2096) && PfPolicy.letsIn(out, 22));
                     if (rc != 0) System.out.println(out);
                 }

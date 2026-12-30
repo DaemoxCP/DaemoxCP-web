@@ -5,7 +5,6 @@ import org.daemoxcp.web.i18n.I18n;
 import org.daemoxcp.web.webserver.SSLWebServer;
 import org.json.JSONObject;
 
-import java.nio.file.Path;
 
 /**
  * A site's form saved (/modify_virtualhost): its aliases and its certificate, checked and installed by root. The page
@@ -34,9 +33,7 @@ public final class SiteUpdate {
         // carries it). Read here, never followed, and checked against the certificate as a pasted one is.
         boolean keyKept = certificateKey.isEmpty();
         if (keyKept) {
-            Path keyFile = VirtualHost.sslFolder(domain).resolve(domain + ".key");
-            String own = org.daemoxcp.web.util.SmallFiles.present(keyFile) ? org.daemoxcp.web.util.SmallFiles.certificate(keyFile) : null;
-            certificateKey = own == null ? "" : own;
+            certificateKey = SiteConfig.certificate(domain).keyText();
         }
         // Normalize PEM certificates to fix newline issues
         certificate = SSLWebServer.normalizePEM(certificate);
@@ -87,7 +84,10 @@ public final class SiteUpdate {
         // longer renews it from Let's Encrypt (SiteAcme); the form saved again with the certificate the site has (for its
         // aliases) pastes nothing, and the renewals go on.
         String aliasesBefore = SiteConfig.settings(domain).aliases();
-        SiteCertificateInstall.Outcome o = SiteCertificateInstall.install(
+        // A file that names a certificate of somebody's, and the form saved with that one: only the aliases change.
+        boolean theirs = keyKept && !SiteConfig.certificate(domain).panels() && SiteAcme.sameCertificate(before, certificate);
+        SiteConfig.Outcome names = theirs ? SiteConfig.write(domain, SiteConfig.settings(domain).withAliases(aliasNames), true) : null;
+        SiteCertificateInstall.Outcome o = theirs ? new SiteCertificateInstall.Outcome(null, names.why()) : SiteCertificateInstall.install(
                 domain, certificate, certificateKey, chainGiven, aliasNames);
         // Who changed what (SITES-OUT-OF-ROOT.md stage 6a): the aliases and the certificate before and after, the key
         // kept or new; never a key, never a certificate's text.
@@ -98,7 +98,7 @@ public final class SiteUpdate {
             if (!SiteAcme.sameCertificate(before, certificate)) SiteAcme.pasted(domain);
             return success(I18n.tr("server.vhost.updated"), domain);
         }
-        return error(500, I18n.tr("server.vhost.changeRefused", java.util.Map.of("back", SSLWebServer.withoutPaths(o.why()))), domain);
+        return error(500, I18n.tr("server.vhost.changeRefused", java.util.Map.of("back", SSLWebServer.withoutPaths(SiteConfig.said(o.why())))), domain);
     }
 
     private static VirtualHost.Reply success(String message, String domain) {

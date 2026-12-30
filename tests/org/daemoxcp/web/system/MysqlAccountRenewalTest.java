@@ -70,9 +70,25 @@ public class MysqlAccountRenewalTest {
             MysqlAccountRenewal.clock = () -> Instant.now().plus(Duration.ofDays(5));
             check("five days later the second one is due", MysqlAccountRenewal.due().equals(List.of("blog_example")));
 
+            AtomicBoolean known = new AtomicBoolean(false), says = new AtomicBoolean(false);
+            AtomicInteger asks = new AtomicInteger();
+            MysqlAccountRenewal.usersKnown = known::get;
+            MysqlAccountRenewal.learn = () -> { asks.incrementAndGet(); if (says.get()) { known.set(true); looked.set(true); } };
             looked.set(false);
-            check("before the start has looked at the accounts: not", !MysqlAccountRenewal.look() && times.get() == 0);
-            looked.set(true);
+            check("the connectors' accounts not known, nor when asked again: not", !MysqlAccountRenewal.look() && times.get() == 0 && asks.get() == 1);
+            busy.set(true);
+            check("  with a package job at work they are not asked for either", !MysqlAccountRenewal.look() && asks.get() == 1);
+            busy.set(false);
+            says.set(true);
+            works[0] = false;
+            check("  the day they are known, at a start or not: renewed", MysqlAccountRenewal.look() && times.get() == 1 && asks.get() == 2);
+            check("  and they are not asked for again", MysqlAccountRenewal.look() && asks.get() == 2);
+            known.set(false);
+            says.set(false);
+            check("Kafka Connect does not say them, but they are the ones that may be: the others renewed, and it is asked again", MysqlAccountRenewal.look() && asks.get() == 3 && times.get() == 3);
+            known.set(true);
+            works[0] = true;
+            times.set(0);
             busy.set(true);
             check("while a package job or a restart has its turn: not", !MysqlAccountRenewal.look() && times.get() == 0);
             busy.set(false);
@@ -93,7 +109,7 @@ public class MysqlAccountRenewalTest {
             check("in both ways of starting it, beside the connectors' look", start.split("MysqlAccountRenewal\\.start\\(\\);", -1).length - 1
                     == start.split("ConnectorRecovery\\.start\\(\\);", -1).length - 1 && start.contains("MysqlAccountRenewal.start();"));
             String boot = Files.readString(Path.of("src/main/java/org/daemoxcp/web/system/MysqlAccounts.java"));
-            check("the start says it has looked only once the connectors' users are known", boot.indexOf("if (used == null)") > 0
+            check("the accounts are gone through only once the connectors' users are known, or the ones that may be", boot.indexOf("if (used == null)") > 0
                     && boot.indexOf("lookedAtStart = true;") > boot.indexOf("connectorsUse = java.util.Set.copyOf(used);"));
         } finally {
             MysqlSslDir.dir = before;

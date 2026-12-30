@@ -814,8 +814,9 @@ public class SeparationTest {
 
     /**
      * The web part's banned addresses come from the root part (/op/banned). The first list is waited for; later, with
-     * the root part stuck, a request answers at once with the list as it was (27/11/2026: before, the request that
-     * refreshed it waited for the root part).
+     * the root part stuck, the requests answer at once with the list as it was (27/11/2026: before, the request that
+     * refreshed it waited for the root part). Since 28/12/2026 the one that finds the list old waits a moment
+     * (BannedAddresses.PATIENCE), and once an answer was late no request waits until one comes.
      */
     static void bannedWithRootStuck() throws Exception {
         System.out.println("\n== 9. The banned addresses, with the root part stuck ==");
@@ -838,10 +839,14 @@ public class SeparationTest {
             Thread.sleep(2100);
             long t0 = System.nanoTime();
             boolean still = BannedAddresses.isBanned("203.0.113.50");
-            Thread.sleep(50);
+            long moment = (System.nanoTime() - t0) / 1_000_000;
+            // Longer than the two seconds of the list and than the root part's deadline: the next one asks again.
+            Thread.sleep(2100);
+            t0 = System.nanoTime();
             boolean again = BannedAddresses.isBanned("203.0.113.50");
             long ms = (System.nanoTime() - t0) / 1_000_000;
-            check("  the root part stuck: answered at once with the list as it was (" + ms + " ms)", still && again && ms < 300);
+            check("  the root part stuck: the first request waits a moment (" + moment + " ms), the next one not (" + ms
+                    + " ms), with the list as it was", still && again && moment < 700 && ms < 150);
             // Stuck since before the first list (the measure of 27/11/2026: a web part just started, no request yet).
             BannedAddresses.forget();
             t0 = System.nanoTime();

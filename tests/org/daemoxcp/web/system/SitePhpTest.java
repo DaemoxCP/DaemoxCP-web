@@ -203,6 +203,8 @@ public class SitePhpTest {
         unpin(root);
         if (root != null && Files.exists(root)) try (Stream<Path> s = Files.walk(root)) { for (Path q : s.sorted(Comparator.reverseOrder()).toList()) Files.delete(q); }
         root = Files.createTempDirectory("sitephp");
+        HandEdits.in(root.resolve("notes"));
+        PhpIsolation.scanFolder = root.resolve("php-of-the-server");   // not there: MySQL's move writes nothing in the server's own
         asked.clear(); mounts.clear(); sockets.clear(); settings.clear(); sources.clear(); landElsewhere = null;
         failOn = null; jailFpm = false; hostFpm = true; stopped.clear(); fpmWhileHeld = false;
         sites = Files.createDirectories(root.resolve("home/panel"));
@@ -245,7 +247,7 @@ public class SitePhpTest {
             // run in a JVM started with 077, or a file left to the umask would pass here (the suite starts with 022).
             String java = System.getProperty("java.home") + "/bin/java";
             Shell.Result r = Shell.runPanelPart(Duration.ofMinutes(5), null, "/bin/sh", "-c", "umask 077 && exec \"$0\" \"$@\"", java,
-                    "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"), "-cp", System.getProperty("java.class.path"), SitePhpTest.class.getName(), "--inside");
+                    "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"), "-Ddaemoxcp.by.hand.dir=" + System.getProperty("java.io.tmpdir"), "-cp", System.getProperty("java.class.path"), SitePhpTest.class.getName(), "--inside");
             System.out.print(r.output());
             boolean ran = r.output().contains("== 8. In the sources ==");
             if (!ran) System.out.println("  FAILED the checks did not run in a JVM with umask 077 (exit " + r.exitCode() + ")");
@@ -815,7 +817,7 @@ public class SitePhpTest {
         System.out.println("\n== 8. In the sources ==");
         String iso = Files.readString(Path.of("src/main/java/org/daemoxcp/web/system/SiteUser.java"));
         check("isolating a site in a jail keeps it there: the jail looked at before the host's pool is written",
-                iso.indexOf("SitePhp.placement(domain)") > 0 && iso.indexOf("SitePhp.placement(domain)") < iso.indexOf("writeAtomically(filePool, poolText(name, domain))"));
+                iso.indexOf("SitePhp.placement(domain)") > 0 && iso.indexOf("SitePhp.placement(domain)") < iso.indexOf("writeAtomically(filePool, poolFor(domain, name,"));
         check("a deleted site leaves its jail", Files.readString(Path.of("src/main/java/org/daemoxcp/web/system/VirtualHost.java")).contains("SitePhp.forget(vhost);"));
         check("the root part takes a choice only with its shape", Files.readString(Path.of("src/main/java/org/daemoxcp/web/webserver/RootGate.java"))
                 .contains("Map.entry(\"phpChoice\", shape(\"host|default|[0-9]\\\\.[0-9]{1,2}\"))"));

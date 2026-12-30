@@ -84,7 +84,7 @@ public class JailUpdatesTest {
             }
             if (c.equals("/usr/sbin/pkg -j daemoxcp_php85 upgrade -y")) { outdated.clear(); return ok("upgraded"); }
             // pkg audit exits with 1 when it finds vulnerable packages, as SystemStatus reads it.
-            if (c.equals("/usr/sbin/pkg -j daemoxcp_php85 audit -F -q")) return no("php85-ctype-8.5.12\n");
+            if (c.equals("/usr/sbin/pkg -j daemoxcp_php85 audit -F -q") || c.equals("/usr/sbin/pkg -j daemoxcp_php85 audit -q")) return no("php85-ctype-8.5.12\n");
             if (c.startsWith("/usr/sbin/freebsd-update -j daemoxcp_php85 --not-running-from-cron fetch")) return ok("fetched");
             if (c.equals("/usr/sbin/freebsd-update -j daemoxcp_php85 install")) { jailPatch = hostPatch; return ok("Installing updates... done."); }
             if (c.startsWith("/sbin/zfs snapshot -o daemoxcp:pools=")) {
@@ -167,6 +167,7 @@ public class JailUpdatesTest {
                         && !conf.contains("MergeChanges") && !conf.contains("kernel") && !conf.contains("evil") && conf.contains("UpdateIfUnmodified /etc/"));
 
         Path root = Files.createTempDirectory("jailupdates");
+        PackageQueue.turnLock = root.resolve("package-turn.lock");
         String keepConf = PhpJails.confDir, keepRoot = PhpJails.jailsRoot, keepWork = PhpJails.workDir;
         Path keepServerConf = JailUpdates.serverConf;
         var keepUpgrade = JailUpdates.upgradeRunner;
@@ -208,6 +209,17 @@ public class JailUpdatesTest {
                     && Duration.ofSeconds(CatalogRefresh.LIMIT_SECONDS).equals(limits.get(jailUpdate)));
             check("  its simulation on that catalog (-U), never one that refreshes it again", asked.stream()
                     .filter(a -> a.contains(" upgrade -n")).allMatch(a -> a.endsWith(" upgrade -n -U")));
+            // The report's preview: nothing downloaded, but for the list a jail just made does not have yet.
+            asked.clear();
+            Map<String, Object> first = JailUpdates.status("8.5", false);
+            check("without the network, a jail just made: its first list of vulnerabilities is downloaded, no catalog", first.containsKey("vulnerable")
+                    && asked.contains("/usr/sbin/pkg -j daemoxcp_php85 audit -F -q") && !asked.contains(jailUpdate));
+            Files.createDirectories(jail.resolve("var/db/pkg"));
+            Files.writeString(jail.resolve("var/db/pkg/vuln.xml"), "<vuxml/>");
+            asked.clear();
+            first = JailUpdates.status("8.5", false);
+            check("  with one there: nothing downloaded", first.containsKey("vulnerable") && asked.stream().noneMatch(a -> a.contains(" -F")) && !asked.contains(jailUpdate));
+            Files.delete(jail.resolve("var/db/pkg/vuln.xml"));
             failOn = "/usr/sbin/pkg -j daemoxcp_php85 upgrade -n";
             Map<String, Object> unread = JailUpdates.status("8.5");
             failOn = "/usr/sbin/pkg -j daemoxcp_php85 audit";
@@ -274,9 +286,9 @@ public class JailUpdatesTest {
             r = JailUpdates.update("8.5", log::add);
             failOn = null;
             check("pkg failing after FreeBSD's patch: said (" + r + "), the jail back to its snapshot (FreeBSD p7 again, the package still to upgrade)",
-                    r != null && r.contains("put back") && jailPatch == 7 && !outdated.isEmpty() && index("/usr/sbin/service jail stop daemoxcp_php85") >= 0
-                            && index("/sbin/zfs rollback -r") > index("/usr/sbin/service jail stop daemoxcp_php85")
-                            && index("/usr/sbin/service jail start daemoxcp_php85") > index("/sbin/zfs rollback -r"));
+                    r != null && r.contains("put back") && jailPatch == 7 && !outdated.isEmpty() && index("/usr/sbin/service jail onestop daemoxcp_php85") >= 0
+                            && index("/sbin/zfs rollback -r") > index("/usr/sbin/service jail onestop daemoxcp_php85")
+                            && index("/usr/sbin/service jail onestart daemoxcp_php85") > index("/sbin/zfs rollback -r"));
             hostPatch = 7;
             jailPatch = 7;
             outdated.clear();
@@ -389,8 +401,8 @@ public class JailUpdatesTest {
             r = JailUpdates.releaseUpgrade("8.5", log::add);
             failOn = null;
             check("freebsd-update failing: the jail back to its snapshot (" + r + ")", r != null && r.contains("put back") && jailRelease.equals("15.0-RELEASE")
-                    && index("/usr/sbin/service jail stop daemoxcp_php85") >= 0 && index("/sbin/zfs rollback -r") > index("/usr/sbin/service jail stop daemoxcp_php85")
-                    && index("/usr/sbin/service jail start daemoxcp_php85") > index("/sbin/zfs rollback -r"));
+                    && index("/usr/sbin/service jail onestop daemoxcp_php85") >= 0 && index("/sbin/zfs rollback -r") > index("/usr/sbin/service jail onestop daemoxcp_php85")
+                    && index("/usr/sbin/service jail onestart daemoxcp_php85") > index("/sbin/zfs rollback -r"));
             jailRelease = "15.0-RELEASE"; jailPatch = 4; installs = 0;
             asked.clear();
             failOn = "/usr/sbin/jexec daemoxcp_php85 /usr/sbin/service php_fpm reload";

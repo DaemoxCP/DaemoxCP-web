@@ -41,7 +41,7 @@ public class VhostCachingApi implements HttpHandler {
         if (!SiteApi.exists(exchange, s)) return;
         int cachingDays = s.getInt("cachingDays");
         boolean enabled = cachingDays > 0;
-        SiteApi.send(exchange, 200, new JSONObject().put("success", true).put("enabled", enabled).put("days", enabled ? cachingDays : 30));
+        SiteApi.send(exchange, 200, new JSONObject().put("success", true).put("enabled", enabled).put("days", enabled ? cachingDays : 30).put("own", s.getJSONArray("own")));
     }
 
     private void change(HttpExchange exchange, String sessionId) throws IOException {
@@ -72,7 +72,7 @@ public class VhostCachingApi implements HttpHandler {
         if (!r.optBoolean("ok")) {
             String why = r.optString("why");
             LOGGER.warning("Caching of " + domain + " not changed: " + why);
-            SiteApi.failText(exchange, 500, I18n.tr("server.vhost.cacheNotSet", java.util.Map.of("why", SiteApi.withoutPaths(why))));
+            SiteApi.failText(exchange, 500, I18n.tr("server.vhost.cacheNotSet", java.util.Map.of("why", SiteApi.withoutPaths(org.daemoxcp.web.system.SiteConfig.said(why)))));
             return;
         }
         LOGGER.info("Caching " + (enabled ? "enabled (" + days + "d)" : "disabled") + " for " + domain);

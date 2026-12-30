@@ -148,6 +148,13 @@ public class SitesIsolationTest {
             check("the link and the second name removed, the file of root's untouched", !Files.exists(dir.resolve("error.log"), LinkOption.NOFOLLOW_LINKS)
                     && !Files.exists(dir.resolve("other.log"), LinkOption.NOFOLLOW_LINKS) && Files.readString(decoy).equals("root's"));
             check("the next start: nothing to do (" + done.size() + " changes the first time)", ServiceLogs.apply().isEmpty() && done.size() >= 4);
+            // Only root can make names there now: a log led elsewhere by whoever manages the server stays.
+            Files.createSymbolicLink(dir.resolve("error.log"), decoy);
+            Files.createLink(dir.resolve("other.log"), decoy);
+            check("in the folder that was root's already, root's own link and second name stay", ServiceLogs.apply().isEmpty()
+                    && Files.isSymbolicLink(dir.resolve("error.log")) && Files.exists(dir.resolve("other.log")) && Files.readString(decoy).equals("root's"));
+            run("/usr/sbin/chown", "-h", "www:www", dir.resolve("error.log").toString());
+            check("a link of somebody else's goes", ServiceLogs.apply().size() == 1 && !Files.exists(dir.resolve("error.log"), LinkOption.NOFOLLOW_LINKS));
         } finally {
             ServiceLogs.nginxLogs = savedDir;
             ServiceLogs.phpLogs = savedPhp;
@@ -174,12 +181,12 @@ public class SitesIsolationTest {
             check("  0644, and nothing to do the next time", !PhpIsolation.apply()
                     && PosixFilePermissions.toString(Files.getPosixFilePermissions(base.resolve(PhpIsolation.FILE))).equals("rw-r--r--"));
             Files.writeString(base.resolve(PhpIsolation.FILE), "opcache.restrict_api =\n");
-            check("changed by hand: written again", PhpIsolation.apply() && Files.readString(base.resolve(PhpIsolation.FILE)).equals(PhpIsolation.text()));
+            check("changed by hand: it stays", !PhpIsolation.apply() && Files.readString(base.resolve(PhpIsolation.FILE)).equals("opcache.restrict_api =\n"));
             Path other = Files.writeString(base.resolve("other"), "x\n");
             Files.delete(base.resolve(PhpIsolation.FILE));
             Files.createSymbolicLink(base.resolve(PhpIsolation.FILE), other);
-            check("a link in its place: replaced by the file, the link's target untouched", PhpIsolation.apply()
-                    && !Files.isSymbolicLink(base.resolve(PhpIsolation.FILE)) && Files.readString(other).equals("x\n"));
+            check("a link in its place: it stays, its target untouched", !PhpIsolation.apply()
+                    && Files.isSymbolicLink(base.resolve(PhpIsolation.FILE)) && Files.readString(other).equals("x\n"));
         } finally {
             PhpIsolation.scanFolder = saved;
             delete(base);
@@ -240,8 +247,8 @@ public class SitesIsolationTest {
             check(handler + " gives the rights through SiteKeys", Files.readString(SRC.resolve(handler)).contains("SiteKeys."));
         // Written with the umask (0644) and then made 0600: the rights must come AFTER the key is written.
         String create = Files.readString(SRC.resolve("system/SiteMaking.java"));
-        check("the site's creation gives the rights after it writes the key", create.indexOf("Files.writeString(keyPath")
-                < create.lastIndexOf("SiteKeys.secureQuietly(") && create.indexOf("Files.writeString(keyPath") > 0);
+        check("the site's creation gives the rights after it writes the key", create.indexOf("DiskCopy.write(keyPath")
+                < create.lastIndexOf("SiteKeys.secureQuietly(") && create.indexOf("DiskCopy.write(keyPath") > 0);
         String update = Files.readString(SRC.resolve("system/SiteCertificateInstall.java"));
         int keyWrite = update.indexOf("AtomicReplace.text(ssl.resolve(domain + \".key\"), key, SiteKeys.KEY_MODE)");
         check("a certificate's install (pasted or Let's Encrypt) gives the rights after it writes the key, the key 0600 from the start",

@@ -1,7 +1,8 @@
 package org.daemoxcp.web.system;
 
+import org.daemoxcp.web.util.FileText;
+
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -99,13 +100,43 @@ public final class PhpFpmGraceful {
     interface Runner { boolean run(String... cmd); }
     static volatile Runner runner = cmd -> org.daemoxcp.web.util.Shell.run(Duration.ofSeconds(60), cmd).success();
 
-    /** At every start (RootPartStart.bootRepairs), as root: the server's PHP-FPM, if it is installed. */
+    /** The file with the panel's time, in place of another somebody chose too. Pure. */
+    static String panels(String text) {
+        String t = withGrace(text);
+        return HandEdits.replaced(t == null ? text : t, "global", DIRECTIVE + "\\s*=.*", DIRECTIVE + "\\s*=\\s*10s?(\\s*;.*)?", LINES.get(1));
+    }
+
+    static HandEdits.Place place() {
+        return HandEdits.Place.change("php-grace", hostConf, t -> t == null ? null : panels(t), () -> write(PhpFpmGraceful::withGrace)).before(() -> write(PhpFpmGraceful::panels))
+                .service("php_fpm").since(Redrawn.BEFORE);
+    }
+
+    /** The same in a jail: the line of the directive. */
+    static HandEdits.Place place(String version) {
+        Path root = PhpJails.path(version), f = root.resolve(IN_JAIL);
+        return HandEdits.Place.elsewhere("php-grace:" + version, f.toString(), () -> JailFiles.isFile(root, f) ? said(JailFiles.read(root, f)) : null, () -> {
+            String text = JailFiles.isFile(root, f) ? JailFiles.read(root, f) : null;
+            return text == null ? null : said(panels(text));
+        }, () -> jailAtBoot(version, PhpFpmGraceful::withGrace)).before(() -> jailAtBoot(version, PhpFpmGraceful::panels)).since(Redrawn.BEFORE);
+    }
+
+    /** The lines that set the directive. */
+    private static String said(String text) {
+        return text.lines().filter(l -> SET.matcher(l).matches()).map(String::strip).collect(java.util.stream.Collectors.joining("\n"));
+    }
+
+    /** At every start (RootPartStart.bootRepairs), as root: the server's PHP-FPM, if it is installed and it is the sites'. */
     public static void ensureAtBoot() {
+        if (SitesToJails.theirPhp()) return;    // no site runs on it
+        HandEdits.tend(place());
+    }
+
+    private static void write(java.util.function.UnaryOperator<String> with) {
         try {
             Path f = hostConf;
             if (!Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)) return;
-            String after = withGrace(Files.readString(f, StandardCharsets.UTF_8));
-            if (after == null) return;
+            String before = FileText.read(f), after = with.apply(before);
+            if (after == null || after.equals(before)) return;
             AtomicBoolean both = new AtomicBoolean();
             // The new file shown to php-fpm -t first (-y: that file); refused while the old one passes, the old one
             // stays untouched.
@@ -137,12 +168,14 @@ public final class PhpFpmGraceful {
      * left in its folder is followed. True when written. When the jail runs, the new file is shown to php-fpm -t in it,
      * and put back if refused while the old one passes.
      */
-    static boolean inJail(String version, boolean jailRuns) throws IOException {
+    static boolean inJail(String version, boolean jailRuns) throws IOException { return inJail(version, jailRuns, PhpFpmGraceful::withGrace); }
+
+    private static boolean inJail(String version, boolean jailRuns, java.util.function.UnaryOperator<String> with) throws IOException {
         Path root = PhpJails.path(version), f = root.resolve(IN_JAIL);
         if (!JailFiles.isFile(root, f)) return false;
         String before = JailFiles.read(root, f);
-        String after = withGrace(before);
-        if (after == null) return false;
+        String after = with.apply(before);
+        if (after == null || after.equals(before)) return false;
         JailFiles.replace(root, f, after, "rw-r--r--");
         if (jailRuns && !testInJail(version)) {
             JailFiles.replace(root, f, before, "rw-r--r--");
@@ -160,22 +193,24 @@ public final class PhpFpmGraceful {
 
     /** At every start, in PhpJails' thread once the jails run: each jail's PHP-FPM, reloaded when it runs. */
     static void jailsAtBoot() {
-        for (String v : PhpJails.present()) {
-            try {
-                boolean runs = PhpJails.running(v);
-                if (!inJail(v, runs)) continue;
-                String jail = PhpJails.jailName(v);
-                boolean fpm = runs && PhpJails.run(Duration.ofSeconds(30), "/usr/sbin/jexec", jail, "/usr/sbin/service",
-                        "php_fpm", "status").success();
-                boolean reloaded = fpm && PhpJails.run(Duration.ofSeconds(60), "/usr/sbin/jexec", jail,
-                        "/usr/sbin/service", "php_fpm", "reload").success();
-                LOGGER.info("[PhpFpmGraceful] DONE: PHP " + v + "'s jail: a reload of PHP-FPM lets each request in"
-                        + " flight end, up to 10 s (" + DIRECTIVE + ")" + (reloaded ? ", PHP-FPM reloaded" : fpm
-                        ? "; PHP-FPM NOT reloaded now, it reads it at its next reload"
-                        : "; its PHP-FPM is not running, it reads it when it starts"));
-            } catch (IOException | RuntimeException e) {
-                LOGGER.warning("[PhpFpmGraceful] PHP " + v + "'s jail not changed: " + e.getMessage());
-            }
+        for (String v : PhpJails.present()) HandEdits.tend(place(v));
+    }
+
+    private static void jailAtBoot(String v, java.util.function.UnaryOperator<String> with) {
+        try {
+            boolean runs = PhpJails.running(v);
+            if (!inJail(v, runs, with)) return;
+            String jail = PhpJails.jailName(v);
+            boolean fpm = runs && PhpJails.run(Duration.ofSeconds(30), "/usr/sbin/jexec", jail, "/usr/sbin/service",
+                    "php_fpm", "status").success();
+            boolean reloaded = fpm && PhpJails.run(Duration.ofSeconds(60), "/usr/sbin/jexec", jail,
+                    "/usr/sbin/service", "php_fpm", "reload").success();
+            LOGGER.info("[PhpFpmGraceful] DONE: PHP " + v + "'s jail: a reload of PHP-FPM lets each request in"
+                    + " flight end, up to 10 s (" + DIRECTIVE + ")" + (reloaded ? ", PHP-FPM reloaded" : fpm
+                    ? "; PHP-FPM NOT reloaded now, it reads it at its next reload"
+                    : "; its PHP-FPM is not running, it reads it when it starts"));
+        } catch (IOException | RuntimeException e) {
+            LOGGER.warning("[PhpFpmGraceful] PHP " + v + "'s jail not changed: " + e.getMessage());
         }
     }
 }

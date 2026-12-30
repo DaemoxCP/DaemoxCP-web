@@ -1,9 +1,11 @@
 package org.daemoxcp.web.system;
 
+import org.daemoxcp.web.security.PfOrder;
+import org.daemoxcp.web.util.FileText;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.nio.charset.StandardCharsets;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -112,7 +114,7 @@ public final class Fail2ban {
     }
 
     /** What is said of a file that exists and could not be read. */
-    static final String NOT_READ = "could not be read (not UTF-8?): not touched";
+    static final String NOT_READ = "could not be read: not touched";
 
     private static String out(String command, int seconds) {
         return sh(command, seconds).output().trim();
@@ -127,6 +129,22 @@ public final class Fail2ban {
      */
     static boolean pfActive() {
         return out("pfctl -s info 2>/dev/null", 15).contains("Status: Enabled");
+    }
+
+    /** Does pf, right now, look at fail2ban's rules? A pf.conf that was not reloaded is a line in a file, not a rule. */
+    static boolean anchorLoaded() {
+        return PfOrder.looksAtBans(out("pfctl -P -sr 2>/dev/null", 15));
+    }
+
+    /**
+     * The rules that let anybody in to the panel before pf looks at the bans (PfOrder), in a pf.conf of somebody's own:
+     * with one of them fail2ban bans and nobody is kept out by pf.
+     */
+    static List<String> letInBeforeBans() {
+        return PfOrder.letInBeforeBans(out("pfctl -P -sr 2>/dev/null", 15), org.daemoxcp.web.security.PfPolicy.panelPort(), anchor -> {
+            org.daemoxcp.web.util.Shell.Result r = org.daemoxcp.web.util.Shell.run(java.time.Duration.ofSeconds(15), "/sbin/pfctl", "-a", anchor, "-P", "-sr");
+            return r.success() ? r.output() : null;
+        });
     }
 
     // ---------- status ----------
@@ -152,11 +170,12 @@ public final class Fail2ban {
             boolean hasAuthLog = Files.isRegularFile(Paths.get(AuthLog.FILE));
 
             boolean pfOn = pfActive();
-            String rules = Files.isRegularFile(pfConf) ? read(pfConf) : "";
+            String theirs = org.daemoxcp.web.security.PfPolicy.theirFile();
+            Path inUse = theirs == null ? pfConf : Path.of(theirs);
+            String rules = Files.isRegularFile(inUse) ? read(inUse) : "";
             boolean anchor = rules != null && hasAnchor(rules);
-            // The test that really counts: does pf, right now, have the anchor loaded? A correct
-            // pf.conf that was not reloaded is a line in a file, not a rule in memory.
-            boolean anchorLoaded = pfOn && out("pfctl -sr 2>/dev/null", 15).contains("f2b");
+            boolean anchorLoaded = pfOn && anchorLoaded();
+            List<String> before = anchorLoaded ? letInBeforeBans() : List.of();
 
             // Who is blocked at this moment, according to fail2ban.
             // Null when fail2ban's client did not give its list (the page says not read, its answer beside): until
@@ -171,8 +190,10 @@ public final class Fail2ban {
                 else for (String ip : now) banned.put(ip);
             }
 
-            boolean guarded = installed && on && running && hasFilter && hasJail
-                    && hasAuthLog && pfOn && anchorLoaded;
+            // Behind Cloudflare the panel refuses the banned addresses itself (BannedAddresses).
+            boolean panelAction = Files.isRegularFile(action) && jail != null && jail.contains(PANEL_ACTION);
+            boolean atWork = installed && on && running && hasFilter && hasJail && hasAuthLog;
+            boolean guarded = atWork && pfOn && anchorLoaded && before.isEmpty();
 
             return r.put("success", true)
                     .put("installed", installed).put("package", pkg)
@@ -181,14 +202,18 @@ public final class Fail2ban {
                     .put("filter", hasFilter).put("filterPath", FILTER)
                     .put("jail", hasJail).put("jailPath", JAIL_LOCAL).put("jailName", JAIL)
                     .put("log", hasAuthLog).put("logPath", AuthLog.FILE)
-                    .put("pfRunning", pfOn).put("pfConf", PF_CONF)
+                    .put("pfRunning", pfOn).put("pfConf", inUse.toString()).put("pfNoFile", !Files.isRegularFile(inUse))
                     .put("pfAnchorInFile", anchor).put("pfAnchorLoaded", anchorLoaded)
+                    .put("pfLetInBefore", new JSONArray(before))
                     .put("banned", banned == null ? JSONObject.NULL : banned).put("jailStatus", state)
-                    // Behind Cloudflare the panel refuses the banned addresses itself (BannedAddresses).
-                    .put("panelAction", Files.isRegularFile(action) && jail != null && jail.contains(PANEL_ACTION))
+                    .put("panelAction", panelAction)
+                    // The firewall is not the panel's to write: ipfw, or the file pf reads by rc.conf.
+                    .put("firewallTheirs", ipfwAlone() ? "ipfw" : theirs == null ? "" : theirs)
+                    // Without pf: the panel's own port is guarded, the others are not.
+                    .put("signInGuarded", atWork && panelAction)
                     .put("protected", guarded)
                     .put("missing", missing(installed, on, running, hasFilter, hasJail,
-                            hasAuthLog, pfOn, anchorLoaded));
+                            hasAuthLog, pfOn, anchorLoaded, before.isEmpty()));
         } catch (Exception e) {
             return new JSONObject().put("success", false).put("error", String.valueOf(e.getMessage()));
         }
@@ -197,7 +222,7 @@ public final class Fail2ban {
     /** Which of the conditions are missing, with their name: the page shows them one by one. */
     private static JSONArray missing(boolean installed, boolean on, boolean running,
                                       boolean hasFilter, boolean hasJail, boolean hasAuthLog,
-                                      boolean pfOn, boolean anchor) {
+                                      boolean pfOn, boolean anchor, boolean first) {
         JSONArray m = new JSONArray();
         if (!installed) m.put("package");
         if (!on) m.put("enabled");
@@ -207,16 +232,17 @@ public final class Fail2ban {
         if (!hasAuthLog) m.put("log");
         if (!pfOn) m.put("pfRunning");
         if (!anchor) m.put("pfAnchor");
+        if (!first) m.put("pfOrder");
         return m;
     }
 
-    /** The fail2ban anchor, in any one of the forms that pf accepts, outside comments. */
+    /** The fail2ban anchor, outside comments. Each jail has its own inside it: "f2b" alone would look at none of them. */
     public static boolean hasAnchor(String pfConfText) {
         if (pfConfText == null) return false;
         for (String line : pfConfText.split("\n")) {
             String s = line.trim();
             if (s.startsWith("#")) continue;
-            if (s.matches("^anchor\\s+\"?f2b(/\\*)?\"?.*")) return true;
+            if (s.matches("^anchor\\s+\"?f2b/\\*\"?.*")) return true;
         }
         return false;
     }
@@ -235,14 +261,16 @@ public final class Fail2ban {
     }
 
     /**
-     * A file's text, or null when it could not be read (one that is not UTF-8, say). Until 18/12/2026 it was "" then,
+     * A file's text, or null when it could not be read. Until 18/12/2026 it was "" then,
      * and a jail.local or a pf.conf that could not be read was written again with the panel's part alone: the
      * administrator's jails, or every rule of pf, gone (what is not read is never "nothing", DaemoxCP Mail's pull request
      * 354).
      */
     static String read(Path p) {
         try {
-            return Files.readString(p, StandardCharsets.UTF_8);
+            return FileText.read(p);
+        } catch (java.nio.file.NoSuchFileException e) {
+            return null;
         } catch (Exception e) {
             LOGGER.warning("" + p + " not read: " + e.getClass().getSimpleName());
             return null;
@@ -257,7 +285,13 @@ public final class Fail2ban {
      * <p>It can be run again as many times as you like: every step first looks at how things
      * stand and does not touch what is already there.
      */
-    public static JSONObject install(boolean run) {
+    public static JSONObject install(boolean run) { return install(run, true); }
+
+    /**
+     * {@code ownPfToo} false, from the terminal menu's installation: a pf.conf with somebody's own rules stays as it is, and
+     * what to add to it is said. From the Fail2ban page the line is added, because the page says so before it is asked to.
+     */
+    public static JSONObject install(boolean run, boolean ownPfToo) {
         JSONObject r = new JSONObject();
         JSONArray steps = new JSONArray();
         try {
@@ -271,10 +305,13 @@ public final class Fail2ban {
                 if (!before.optBoolean("filter")) steps.put("write " + FILTER);
                 if (!before.optBoolean("jail")) steps.put("append [" + JAIL + "] to " + JAIL_LOCAL);
                 if (!before.optBoolean("log")) steps.put("create " + AuthLog.FILE);
-                if (!before.optBoolean("pfAnchorInFile")) steps.put(Files.exists(pfConf) ? "add " + PF_ANCHOR + " to " + PF_CONF
-                        : "write " + PF_CONF + " (only what is needed gets in, fail2ban's anchor included) and turn pf on");
-                if (!before.optBoolean("pfRunning")) steps.put("sysrc pf_enable=YES; service pf start"
-                        + (Files.exists(pfConf) ? " (only if this panel wrote " + PF_CONF + ")" : ""));
+                boolean ipfw = ipfwAlone() || org.daemoxcp.web.security.PfPolicy.theirFile() != null;
+                if (!ipfw && !before.optBoolean("pfAnchorInFile")) steps.put(Files.exists(pfConf) ? "add " + PF_ANCHOR + " to " + PF_CONF
+                        : "write " + PF_CONF + " (only what is needed gets in, fail2ban's anchor included) and "
+                        + (before.optBoolean("pfRunning") ? "have pf use it in place of the rules it has now, which are in no " + PF_CONF : "turn pf on"));
+                if (!ipfw && !before.optBoolean("pfRunning")) steps.put("sysrc pf_enable=YES; service pf start"
+                        + (Files.exists(pfConf) ? " (only if this panel wrote " + PF_CONF + ")" : "")
+                        + "; the connections open now are closed, the SSH sessions towards this server go on: pf lets in only those it sees begin");
                 if (!before.optBoolean("enabled")) steps.put("sysrc fail2ban_enable=YES");
                 if (!before.optBoolean("running")) steps.put("service fail2ban start");
                 return r.put("success", true).put("done", false).put("steps", steps);
@@ -307,15 +344,17 @@ public final class Fail2ban {
             if (!Files.isRegularFile(filter)) {
                 Files.createDirectories(filter.getParent());
                 AtomicReplace.textKeepingRights(filter, filterText(), "rw-r--r--");
-                perms(filter, "rw-r--r--");
                 changed = true;
                 steps.put(step("filter", true, FILTER));
             } else steps.put(step("filter", true, FILTER + " (already there, untouched)"));
 
-            if (!Files.isRegularFile(action) || !actionText().equals(read(action))) {
+            boolean missing = !Files.isRegularFile(action);
+            if (missing) {
                 Files.createDirectories(action.getParent());
                 AtomicReplace.textKeepingRights(action, actionText(), "rw-r--r--");
-                perms(action, "rw-r--r--");
+            }
+            // One that is there and was changed by hand stays; an older one of the panel's is written again.
+            if (HandEdits.tend(actionPlace()) || missing) {
                 changed = true;
                 steps.put(step("action", true, ACTION));
             }
@@ -326,7 +365,6 @@ public final class Fail2ban {
             } else if (withJail != null) {
                 Files.createDirectories(jailLocal.getParent());
                 AtomicReplace.textKeepingRights(jailLocal, withJail, "rw-r--r--");
-                perms(jailLocal, "rw-r--r--");
                 changed = true;
                 steps.put(step("jail", true, JAIL_LOCAL));
             } else steps.put(step("jail", true, JAIL_LOCAL + " (already there, untouched)"));
@@ -348,7 +386,9 @@ public final class Fail2ban {
             }
 
             // 5. pf: the anchor, and turning it on only when one can vouch for what it blocks.
-            steps.put(pf());
+            if (ownPfToo || org.daemoxcp.web.security.PfPolicy.whose() != org.daemoxcp.web.security.PfPolicy.Whose.OTHERS) steps.put(pf());
+            else steps.put(step("pfAnchor", true, (ipfwAlone() ? "ipfw is this server's firewall" : InTheWay.rulesFile() + " has rules of its own") + ": left as it is. The panel refuses the banned addresses by itself;"
+                    + " for pf to refuse them on the other ports too, put this line above its first rule: " + PF_ANCHOR));
 
             // 6. The service.
             boolean on = ok("sysrc fail2ban_enable=YES", 30);
@@ -360,6 +400,9 @@ public final class Fail2ban {
             steps.put(step("running", start.succeeded(), tail(start.output())));
 
             JSONObject after = status();
+            if (!after.optBoolean("protected") && after.optBoolean("signInGuarded") && (ipfwAlone()
+                    || !ownPfToo && org.daemoxcp.web.security.PfPolicy.whose() == org.daemoxcp.web.security.PfPolicy.Whose.OTHERS))
+                return r.put("success", true).put("done", true).put("steps", steps).put("after", after).put("error", "");
             return r.put("success", after.optBoolean("protected")).put("done", true)
                     .put("steps", steps).put("after", after)
                     .put("error", after.optBoolean("protected") ? ""
@@ -370,6 +413,11 @@ public final class Fail2ban {
         }
     }
 
+    /** ipfw is this server's firewall, and pf is off: with both on, somebody turned pf on, and the bans go in it as anywhere else. */
+    private static boolean ipfwAlone() {
+        return InTheWay.ipfw() && !pfActive();
+    }
+
     /**
      * The anchor in pf.conf, and pf on when it is safe to do so.
      *
@@ -378,33 +426,40 @@ public final class Fail2ban {
      */
     static JSONObject pf() {
         try {
+            // Somebody's choice: pf is not turned on beside it, not even with a pf.conf of the panel's from before.
+            if (ipfwAlone()) return step("pfAnchor", true, "ipfw is this server's firewall: left as it is, and pf is not turned on beside it."
+                    + " The panel refuses the banned addresses by itself");
+            // Their rules are in a file of their own (pf_rules in rc.conf): as with somebody's ipfw.
+            String theirs = org.daemoxcp.web.security.PfPolicy.theirFile();
+            if (theirs != null) return step("pfAnchor", anchorLoaded(), "pf reads its rules from " + theirs + " (pf_rules in rc.conf): left as they are. The panel refuses the banned"
+                    + " addresses by itself; for pf to refuse them on the other ports too, put this line above its first rule: " + PF_ANCHOR);
             if (!Files.isRegularFile(pfConf)) {
                 // No pf.conf: the firewall is the panel's (PfPolicy), with this anchor in it. It writes the file,
                 // turns pf on and checks that SSH and the panel are let in. Until 24/11/2026 this wrote a file with
                 // the anchor only, and pf with no other rule let everything in.
-                org.daemoxcp.web.security.PfPolicy.ensure();
+                org.daemoxcp.web.security.PfPolicy.ensure(true);
                 boolean on = pfActive();
+                if (on) ok("sysrc pf_enable=YES", 30);
                 String written = Files.isRegularFile(pfConf) ? read(pfConf) : null;
                 boolean anchor = written != null && hasAnchor(written);
                 return step("pfAnchor", on && anchor, on && anchor
                         ? "pf on with the panel's rules (only what is needed gets in), fail2ban's anchor included"
                         : "pf was not set up: the reason is in panel.log ([PfPolicy])");
             }
-            boolean existed = Files.isRegularFile(pfConf);
-            String text = existed ? read(pfConf) : "";
+            // The panel's own file, with pf turned off by somebody: asked for, it is brought up to date and turned on.
+            if (!pfActive() && org.daemoxcp.web.security.PfPolicy.whose() == org.daemoxcp.web.security.PfPolicy.Whose.PANELS) {
+                org.daemoxcp.web.security.PfPolicy.ensure(true);
+                ok("sysrc pf_enable=YES", 30);
+                PackagePlan.Result start = sh("service pf start 2>&1", 30);
+                boolean on = pfActive();
+                return step("pfAnchor", on, on ? "pf turned on with the panel's rules, fail2ban's anchor included" : "pf did not start: " + tail(start.output()));
+            }
+            String text = read(pfConf);
             if (text == null) return step("pfAnchor", false, PF_CONF + " " + NOT_READ);
-            boolean ours = !existed;
 
             if (!hasAnchor(text)) {
-                String isNew = existed
-                        ? text + (text.endsWith("\n") || text.isEmpty() ? "" : "\n")
-                          + "\n# The fail2ban rules (jail " + JAIL + "): added by the panel.\n"
-                          + PF_ANCHOR + "\n"
-                        : org.daemoxcp.web.security.PfPolicy.FAIL2BAN_HEADER + "\n"
-                          + "# There is no blocking rule: pf without rules lets everything through,\n"
-                          + "# so this file locks nobody out. The only rules that count are the ones\n"
-                          + "# fail2ban puts in the anchor.\n"
-                          + PF_ANCHOR + "\n";
+                // Before the first rule: one with "quick" above it would let a banned address in.
+                String isNew = PfOrder.beforeRules(text, "# The fail2ban rules (jail " + JAIL + "): added by the panel.\n" + PF_ANCHOR);
 
                 // pfctl talks to the kernel through /dev/pf: without the module loaded not even
                 // the syntax test starts ("Failed to open netlink"). Loading it applies no
@@ -426,24 +481,16 @@ public final class Fail2ban {
                     return step("pfAnchor", true, "anchor in " + PF_CONF + ", pf reloaded");
             }
 
-            boolean running = pfActive();
-            if (running) {
+            if (pfActive()) {
                 PackagePlan.Result reload = sh("pfctl -f " + PF_CONF + " 2>&1", 20);
                 return step("pfAnchor", reload.succeeded(),
                         "anchor in " + PF_CONF + ", pf reloaded" + (reload.succeeded() ? "" : ": " + tail(reload.output())));
             }
-            if (!ours)
-                // pf.conf was written by someone else: turning pf on now would apply rules
-                // that nobody here has read, and on the other side someone is using SSH.
-                return step("pfAnchor", false, "anchor added to " + PF_CONF + ", but pf is off and this"
-                        + " panel did not write that file: turn it on yourself with"
-                        + " `sysrc pf_enable=YES && service pf start` once you have read the rules");
-
-            ok("sysrc pf_enable=YES", 30);
-            PackagePlan.Result start = sh("service pf start 2>&1", 30);
-            boolean su = pfActive();
-            return step("pfAnchor", su, su ? "pf started with the anchor only (nothing is blocked yet)"
-                    : "pf did not start: " + tail(start.output()));
+            // pf.conf was written by someone else: turning pf on now would apply rules
+            // that nobody here has read, and on the other side someone is using SSH.
+            return step("pfAnchor", false, "anchor added to " + PF_CONF + ", but pf is off and this"
+                    + " panel did not write that file: turn it on yourself with"
+                    + " `sysrc pf_enable=YES && service pf start` once you have read the rules");
         } catch (Exception e) {
             return step("pfAnchor", false, String.valueOf(e.getMessage()));
         }
@@ -501,13 +548,25 @@ public final class Fail2ban {
              + "datepattern = ^%%Y-%%m-%%dT%%H:%%M:%%S%%z\n";
     }
 
+    /** Until 28/12/2026 the second line of the jail said the panel never touched it again; the Fail2ban page changes it now. */
+    static final String SAID_UNTOUCHED = "# as long as the section exists, the panel does not touch it again.";
+    static final String WHO_CHANGES = "# the panel changes only the value it is asked to, from its Fail2ban page.";
+
+    static String withTrueComment(String jailLocal) {
+        return jailLocal.replace("\n" + SAID_UNTOUCHED + "\n", "\n" + WHO_CHANGES + "\n");
+    }
+
     /**
      * The jail. Five attempts in ten minutes, one hour of blocking: the same five attempts
      * that the panel allows a code, so there is only one limit and it is easy to understand.
+     *
+     * <p>Since 29/12/2026 a new jail leaves SSH out: whoever gets the panel's sign-in wrong is not locked out of the
+     * server. The Fail2ban page closes it too; a jail that is there keeps the choice it has.
      */
     public static String jailText() {
+        java.util.SortedSet<Integer> ssh = org.daemoxcp.web.security.BanPorts.leftOpenAtFirst(LoginGuard.sshPorts.get());
         return "# " + Product.WRITTEN + " the first time. The values can be changed freely:\n"
-             + "# as long as the section exists, the panel does not touch it again.\n"
+             + WHO_CHANGES + "\n"
              + "[" + JAIL + "]\n"
              + "enabled  = true\n"
              + "filter   = " + JAIL + "\n"
@@ -516,17 +575,10 @@ public final class Fail2ban {
              + "findtime = 600\n"
              + "bantime  = 3600\n"
              + "backend  = polling\n"
-             + "# Never blocked, whatever it does: the machine itself.\n"
+             + "# Never banned, whatever they do: the machine itself, and the addresses added here or on the Fail2ban page.\n"
              + "ignoreip = 127.0.0.1/8 ::1\n"
-             + "# actiontype=<allports>: ALL the ports are blocked, not only the panel's.\n"
-             + "# Whoever was caught guessing the administration credentials has nothing\n"
-             + "# to do on the other ports either. The price is that an hour of blocking\n"
-             + "# takes SSH away too, from anyone: to limit it to the panel's port only,\n"
-             + "# change this line to\n"
-             + "#   action = pf[name=" + JAIL + ", port=\"2096\"]\n"
-             + "# The second action hands the same addresses to the panel itself: when its name goes\n"
-             + "# through Cloudflare's proxy, pf only sees Cloudflare's addresses (" + BannedAddresses.FILE + ").\n"
-             + "action   = pf[name=" + JAIL + ", actiontype=<allports>]\n"
+             + String.join("\n", LoginGuard.actionComment(ssh)) + "\n"
+             + "action   = " + LoginGuard.pfLine(ssh) + "\n"
              + "           " + PANEL_ACTION + "\n";
     }
 
@@ -549,6 +601,11 @@ public final class Fail2ban {
              + "actionflush = : > " + f + "\n";
     }
 
+    private static java.util.Set<String> listed(Path file) throws IOException {
+        return !Files.isRegularFile(file) ? java.util.Set.of()
+                : FileText.lines(file).stream().map(String::strip).filter(l -> !l.isEmpty()).collect(java.util.stream.Collectors.toSet());
+    }
+
     /**
      * The list the panel refuses, from fail2ban's own: at every start of the panel. fail2ban hands the action only
      * the addresses it bans from then on (measured: a reload that adds the action leaves out the addresses already
@@ -558,22 +615,28 @@ public final class Fail2ban {
         try {
             String jail = Files.isRegularFile(jailLocal) ? read(jailLocal) : "";
             if (jail == null || !jail.contains(PANEL_ACTION)) return;
-            // fail2ban's own answer, or the list as it was: until 18/12/2026 a client that did not answer (right after the
-            // jail's restart, say) emptied the list, and behind Cloudflare the panel let in every address banned before.
-            List<String> now = bannedNow(sh(CLIENT + " status " + JAIL + " 2>&1", 30));
-            if (now == null) {
-                LOGGER.warning("fail2ban did not say which addresses it bans: the panel's list kept as it was");
-                return;
-            }
             Path f = BannedAddresses.file;
-            Files.createDirectories(f.getParent());
-            Path tmp = f.resolveSibling(f.getFileName() + ".tmp");
-            Files.deleteIfExists(tmp);
-            Files.createFile(tmp, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
-            Files.writeString(tmp, now.isEmpty() ? "" : String.join("\n", now) + "\n", StandardCharsets.UTF_8);
-            Files.move(tmp, f, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            List<String> written = null;
+            // Asked again after each writing: right after a start fail2ban is still putting its bans back, and one put back
+            // between the answer and the writing would be lost. The same twice, in the list too: none was.
+            for (int i = 0; i < 10; i++) {
+                // fail2ban's own answer, or the list as it was: until 18/12/2026 a client that did not answer (right after
+                // the jail's restart, say) emptied the list, and behind Cloudflare the panel let in every address banned
+                // before.
+                List<String> now = bannedNow(sh(CLIENT + " status " + JAIL + " 2>&1", 30));
+                if (now == null) {
+                    LOGGER.warning("fail2ban did not say which addresses it bans: the panel's list kept as it was");
+                    return;
+                }
+                java.util.Set<String> want = java.util.Set.copyOf(now);
+                if (written != null && want.equals(java.util.Set.copyOf(written)) && want.equals(listed(f))) return;
+                Files.createDirectories(f.getParent());
+                // A name of its own: fail2ban's action writes beside the list too.
+                AtomicReplace.text(f, now.isEmpty() ? "" : String.join("\n", now) + "\n", "rw-------");
+                written = now;
+            }
         } catch (Exception e) {
-            LOGGER.warning("the panel's list of banned addresses not written: " + e.getClass().getSimpleName());
+            LOGGER.log(org.daemoxcp.web.util.LinkTarget.level(e), "the panel's list of banned addresses not written: " + e.getMessage());
         }
     }
 
@@ -603,62 +666,70 @@ public final class Fail2ban {
         return String.join("\n", out);
     }
 
+    private static HandEdits.Place actionPlace() {
+        return HandEdits.Place.whole("ban-action", action, Fail2ban::actionText, () -> put(action, actionText())).service("fail2ban").since(Redrawn.BEFORE);
+    }
+
+    /** The program, not its folder: a package taken away leaves the folder, with the files of others in it. */
+    static boolean installed() { return Files.isExecutable(Paths.get(CLIENT)) && Files.isDirectory(Paths.get(ETC)); }
+
+    /** The panel's filter, its action, and its jail in jail.local: put there when they are not, never over what was changed in them. */
+    static List<HandEdits.Place> places() {
+        if (!installed()) return List.of();
+        return List.of(HandEdits.Place.whole("ban-filter", filter, Fail2ban::filterText, () -> put(filter, filterText())).service("fail2ban").since("1.0.0"),
+                actionPlace(),
+                HandEdits.Place.change("ban-jail", jailLocal, Fail2ban::withPanel, () -> {
+                    try {
+                        put(jailLocal, withPanel(HandEdits.text(jailLocal)));
+                    } catch (IOException e) {
+                        LOGGER.warning("fail2ban: " + JAIL_LOCAL + " " + NOT_READ);
+                    }
+                }).service("fail2ban").since(Redrawn.BEFORE));
+    }
+
+    /** jail.local with the panel's jail, and in one of before what it lacks: the panel's action, a true comment. */
+    private static String withPanel(String jail) {
+        String added = withPanelJail(jail == null ? "" : jail);
+        return added != null ? added : withPanelAction(withTrueComment(jail));
+    }
+
+    private static void put(Path file, String text) {
+        try {
+            if (text.equals(HandEdits.text(file))) return;
+            Files.createDirectories(file.getParent());
+            AtomicReplace.textKeepingRights(file, text, "rw-r--r--");
+        } catch (IOException e) {
+            LOGGER.log(org.daemoxcp.web.util.LinkTarget.level(e), "fail2ban: " + file + " not written: " + e.getMessage());
+        }
+    }
+
     /**
      * At panel startup: puts back what is missing, without installing anything and
      * without turning pf on.
      *
      * <p>It is needed because filter and jail are files on disk and files get lost: a package
      * update, a cleanup, a restore. If fail2ban is not there nothing happens and nothing is
-     * said: installing it is a choice, and it is done from the Server page.
+     * said: installing it is a choice, and it is done from the Fail2ban page.
      */
     public static void setup() {
         try {
             AuthLog.write("PANEL_START", "0.0.0.0", "");
-            if (!Files.isDirectory(Paths.get(ETC))) {
+            if (!installed()) {
                 // Saying it is the point: a panel open on a public port with nothing that
                 // stops whoever tries credentials must not look fine. INFO, not WARNING: the update program stops
-                // at every warning of a start, and this is a state of the machine (fail2ban is installed from the Server
-                // page), not something the upgrade did.
+                // at every warning of a start, and this is a state of the machine (fail2ban is installed from the
+                // Fail2ban page), not something the upgrade did.
                 LOGGER.info("Nothing guards the login page: fail2ban is not installed."
-                        + " Install it from the Server page, or with: pkg install -y " + ORIGIN);
+                        + " Install it from the Fail2ban page, or with: pkg install -y " + ORIGIN);
                 return;
             }
             boolean changed = false;
-            if (!Files.isRegularFile(filter)) {
-                Files.createDirectories(filter.getParent());
-                AtomicReplace.textKeepingRights(filter, filterText(), "rw-r--r--");
-                perms(filter, "rw-r--r--");
-                changed = true;
-                LOGGER.info("fail2ban: filter rewritten (" + FILTER + ")");
-            }
-            // The panel's action: its own file, always as this version writes it.
-            if (!Files.isRegularFile(action) || !actionText().equals(read(action))) {
-                Files.createDirectories(action.getParent());
-                AtomicReplace.textKeepingRights(action, actionText(), "rw-r--r--");
-                perms(action, "rw-r--r--");
-                changed = true;
-                LOGGER.info("fail2ban: the panel's action written (" + ACTION + ")");
-            }
-            String jail = Files.isRegularFile(jailLocal) ? read(jailLocal) : "";
-            String withJail = withPanelJail(jail);
-            if (jail == null) {
-                LOGGER.warning("fail2ban: " + JAIL_LOCAL + " " + NOT_READ);
-            } else if (withJail != null) {
-                AtomicReplace.textKeepingRights(jailLocal, withJail, "rw-r--r--");
-                perms(jailLocal, "rw-r--r--");
-                changed = true;
-                LOGGER.info("fail2ban: jail [" + JAIL + "] rewritten (" + JAIL_LOCAL + ")");
-            } else {
-                // A jail written before 26/11/2026: the panel's action added to the one it has.
-                String withAction = withPanelAction(jail);
-                if (!withAction.equals(jail)) {
-                    AtomicReplace.textKeepingRights(jailLocal, withAction, "rw-r--r--");
-                    perms(jailLocal, "rw-r--r--");
+            for (HandEdits.Place p : places())
+                if (HandEdits.tend(p)) {
                     changed = true;
-                    LOGGER.info("fail2ban: the panel's action added to the jail [" + JAIL + "]: behind Cloudflare the panel refuses the banned addresses itself");
+                    LOGGER.info("fail2ban: written: " + p.where() + " (" + p.id + ")");
                 }
-            }
-            boolean running = Files.isExecutable(Paths.get(CLIENT)) && ok("service fail2ban status", 20);
+            boolean running = ok("service fail2ban status", 20);
             if (changed && running) {
                 sh(CLIENT + " reload 2>&1", 60);
                 // A reload adds a new action and drops it again at once (measured with fail2ban 1.1: "Flush ticket(s)

@@ -1,5 +1,6 @@
 package org.daemoxcp.web.system;
 
+import org.daemoxcp.web.util.FileText;
 import org.daemoxcp.web.util.Shell;
 
 import java.io.IOException;
@@ -69,6 +70,12 @@ public final class MysqlCrl {
             "/etc/my.cnf.d/panel-ssl.cnf", "/usr/local/etc/mysql/my.cnf.d/panel-ssl.cnf");
 
     static Path ssl() { return MysqlSslDir.dir; }
+
+    /** The line that names the list, in the panel's file of MySQL's TLS. */
+    static HandEdits.Place place(Path conf) {
+        return HandEdits.Place.change("mysql-crl", conf, text -> text == null ? null : withCrl(text, ourCa() && regular(crlFile()) ? crlFile() : null), MysqlCrl::ensureAtBoot).since(Redrawn.BEFORE);
+    }
+
     public static Path crlFile() { return ssl().resolve(FILE); }
     static Path db() { return ssl().resolve(DB); }
 
@@ -130,7 +137,7 @@ public final class MysqlCrl {
     /** A root's file, rw-------, written whole. */
     static void write(Path p, String text) throws IOException {
         if (Files.isSymbolicLink(p)) Files.delete(p);
-        AtomicReplace.text(p, text, "rw-------");
+        AtomicReplace.textIfOther(p, text, "rw-------", null);
     }
 
     /** True if the CRL is there, signed by the CA, and valid for more than RENEW_BEFORE. */
@@ -219,7 +226,7 @@ public final class MysqlCrl {
         Path index = db().resolve("index.txt");
         if (!regular(index)) return out;
         try {
-            for (String l : Files.readAllLines(index)) {
+            for (String l : FileText.lines(index)) {
                 String[] f = l.split("\t");
                 if (f.length >= 4 && f[0].equals("R")) {
                     String s = normal(f[3]);
@@ -322,7 +329,7 @@ public final class MysqlCrl {
                 return false;
             }
         } catch (Exception e) {
-            LOGGER.warning("[MysqlCrl] MySQL could not be reached to load the CRL: " + e.getMessage());
+            org.daemoxcp.web.db.MysqlLocal.notDone(LOGGER, "[MysqlCrl] the list of the revoked certificates not given to MySQL now", e);
             return false;
         }
     }
@@ -334,14 +341,18 @@ public final class MysqlCrl {
     public static synchronized String sync() throws IOException {
         Path conf = conf();
         if (conf == null) return null;   // the panel has not configured MySQL's TLS
+        boolean theirs = HandEdits.theirs(place(conf));
         String before = regular(crlFile()) ? HexFormat.of().formatHex(Files.readAllBytes(crlFile())) : "";
         Path crl = prepare();
         // Without the panel's CA a CRL left from before is no one's: only the configuration's line counts then.
         String after = crl == null ? before : regular(crl) ? HexFormat.of().formatHex(Files.readAllBytes(crl)) : "";
-        String text = Files.readString(conf);
-        String want = withCrl(text, crl);
+        String text = FileText.read(conf);
+        // The line changed or taken away by hand stays so: the list is kept up to date all the same, and MySQL reads the one its file names.
+        String want = theirs ? text : withCrl(text, crl);
         if (want.equals(text) && before.equals(after)) return null;
+        if (theirs && crl != null && !text.contains("=" + crl)) return null;
         if (!want.equals(text)) replace(conf, want);
+        HandEdits.settle(List.of(place(conf)));
         if (apply(crl)) {
             return crl == null ? "MySQL without a CRL (the CA is not the panel's)" : !want.equals(text)
                     ? "MySQL checks client certificates against the panel's CRL (" + crl + ")" : "the CRL made again (" + crl + ")";
@@ -377,7 +388,7 @@ public final class MysqlCrl {
             if (r.startsWith("NOT")) LOGGER.warning("[MysqlCrl] " + r);
             else LOGGER.info("[MysqlCrl] DONE: " + r);
         } catch (Throwable t) {
-            LOGGER.warning("[MysqlCrl] not checked at this start: " + t.getMessage());
+            org.daemoxcp.web.db.MysqlLocal.notDone(LOGGER, "[MysqlCrl] not checked at this start", t);
         }
     }
 }

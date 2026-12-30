@@ -143,6 +143,7 @@ public class RestartLockTest {
                 && RestartLock.earliest(0, now + 5_000) == 0);
 
         Path dir = Files.createTempDirectory("restart-lock");
+        PackageQueue.turnLock = Files.createTempDirectory("restart-lock-turn").resolve("package-turn.lock");
         Path before = RestartLock.AT;
         try {
             RestartLock.AT = dir.resolve("db").resolve("reboot-at");
@@ -636,6 +637,18 @@ public class RestartLockTest {
                 bare.isEmpty() && lock.contains("PGREP = \"pgrep -U 0 -j none -x shutdown\"")
                         && lock.contains("PGREP_NEWEST = \"pgrep -n -U 0 -j none -x shutdown\"")
                         && reboot.split("RestartLock\\.PGREP", -1).length - 1 >= 5);
+        // Every reading of the processes in the code says whose they are, root's or the server's own: by its name alone, a
+        // program of any user or jail is taken for the system's (29/12/2026).
+        List<String> byName = new ArrayList<>();
+        java.util.regex.Pattern reading = java.util.regex.Pattern.compile("pgrep(?:\", \"| )-[^\n]{0,60}"), says = java.util.regex.Pattern.compile("U(?:\", \"| )0|j(?:\", \"| )none|-F");
+        try (java.util.stream.Stream<Path> all = Files.walk(Path.of("src/main/java"))) {
+            for (Path f : all.filter(x -> x.toString().endsWith(".java")).toList())
+                for (String l : Files.readString(f).split("\n")) {
+                    java.util.regex.Matcher m = reading.matcher(l);
+                    if (!l.strip().startsWith("*") && !l.strip().startsWith("//") && !l.strip().startsWith("/*") && m.find() && !says.matcher(m.group()).find()) byName.add(f.getFileName() + ": " + m.group());
+                }
+        }
+        check("no process is looked for by its name alone" + (byName.isEmpty() ? "" : ": " + byName), byName.isEmpty());
         String registry = files.getOrDefault(src.resolve("org/daemoxcp/web/handlers/kafka/KafkaJobRegistry.java"), "");
         check("  the Kafka jobs watched by KafkaJobRegistry, with its map", registry.contains("RunningWork.watch(() -> KafkaJob.firstRunning(kafkaJobs.values()))"));
 

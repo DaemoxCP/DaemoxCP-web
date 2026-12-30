@@ -39,7 +39,7 @@ public class JailCronTest {
     /** The crontabs: "host:user" or "8.4:user" -> text. */
     static final Map<String, String> tabs = new HashMap<>();
     static String failInstall = null, failRemove = null;
-    static boolean cronOn = false, cronRunning = false;
+    static boolean silent, cronOn = false, cronRunning = false;
 
     static String key(String v, String u) { return (v == null ? "host" : v) + ":" + u; }
 
@@ -60,6 +60,7 @@ public class JailCronTest {
     static Shell.Result answer(Duration t, String input, String... cmd) {
         String c = String.join(" ", cmd);
         asked.add(c);
+        if (c.endsWith("-n cron_enable") && silent) return new Shell.Result(0, "", false, List.of());
         if (c.endsWith("-n cron_enable")) return new Shell.Result(0, cronOn ? "YES" : "NO", false, List.of());
         if (c.endsWith("cron_enable=YES")) { cronOn = true; return new Shell.Result(0, "", false, List.of()); }
         if (c.endsWith("service cron status")) return new Shell.Result(cronRunning ? 0 : 1, "", false, List.of());
@@ -86,6 +87,10 @@ public class JailCronTest {
                 Files.writeString(root.resolve("jails/php" + v + "/etc/crontab"), "1\t3\t*\t*\t*\troot\tperiodic daily\n");
             }
             PhpJails.runner = (t, env, cmd) -> new Shell.Result(String.join(" ", cmd).startsWith("/usr/sbin/jls") ? 0 : 1, "1", false, List.of());
+            // A crontab is read one letter a byte: given to crontab(1) the same way, or an accented letter doubles at every change.
+            byte[] accent = "# perch\u00e9\n".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            check("a crontab's letters are given back as they were read", JailCron.runner.run(java.time.Duration.ofSeconds(10),
+                    new String(accent, java.nio.charset.StandardCharsets.ISO_8859_1), "/bin/cat").output().equals("# perch\u00e9\n"));
             JailCron.runner = JailCronTest::answer;
             JailCron.place = fakePlace;
             JailCron.jailOf = where::get;
@@ -144,11 +149,17 @@ public class JailCronTest {
                             && java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(j84.resolve("var/cron/allow"))).equals("rw-------"));
             asked.clear();
             check("the second time: nothing changed", JailCron.ensureJail("8.4").isEmpty() && asked.stream().noneMatch(a -> a.endsWith("=YES") || a.endsWith("start")));
+            silent = true;
+            asked.clear();
+            check("cron_enable not read (30/12/2026: an answer that came empty): not said turned off by hand, nothing written, nothing started",
+                    HandEdits.list(JailCron.places("8.4")).stream().noneMatch(e -> e.place().id.startsWith("jail-cron"))
+                    && JailCron.ensureJail("8.4").isEmpty() && asked.stream().noneMatch(a -> a.endsWith("=YES") || a.endsWith("start")));
+            silent = false;
             Files.delete(j84.resolve("etc/crontab"));
             Files.createSymbolicLink(j84.resolve("etc/crontab"), root.resolve("passwd"));
             JailCron.ensureJail("8.4");
-            check("its system crontab a link to a server file: replaced, the server's file untouched",
-                    !Files.isSymbolicLink(j84.resolve("etc/crontab")) && Files.readString(root.resolve("passwd")).startsWith("root:*:0:0"));
+            check("its system crontab made a link to a server file: left as it is, never followed",
+                    Files.isSymbolicLink(j84.resolve("etc/crontab")) && Files.readString(root.resolve("passwd")).startsWith("root:*:0:0"));
 
             Files.createSymbolicLink(j84.resolve("var/cron/tabs/evil"), root.resolve("passwd"));
             check("a crontab in the jail that is a link to a server file: not read, not listed",

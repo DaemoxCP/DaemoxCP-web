@@ -1,5 +1,7 @@
 package org.daemoxcp.web.system;
 
+import org.daemoxcp.web.util.FileText;
+
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
@@ -43,12 +45,12 @@ public final class AtomicReplace {
 
     /** The target replaced by these lines, with these permissions ("rw-r--r--"). If anything fails, it stays as it was. */
     public static void lines(Path target, List<String> lines, String permissions) throws IOException {
-        replace(target, permissions, null, false, tmp -> Files.write(tmp, lines), null);
+        replace(target, permissions, null, false, tmp -> Files.write(tmp, FileText.bytes(lines.isEmpty() ? "" : String.join("\n", lines) + "\n")), null);
     }
 
     /** The target replaced by this text (UTF-8), with these permissions. If anything fails, it stays as it was. */
     public static void text(Path target, String text, String permissions) throws IOException {
-        replace(target, permissions, null, false, tmp -> Files.writeString(tmp, text, java.nio.charset.StandardCharsets.UTF_8), null);
+        replace(target, permissions, null, false, tmp -> Files.write(tmp, FileText.bytes(text)), null);
     }
 
     /** The target replaced by these bytes, as they are, with these permissions. If anything fails, it stays as it was. */
@@ -62,16 +64,41 @@ public final class AtomicReplace {
      * there with the folder's group instead.
      */
     public static void text(Path target, String text, String permissions, String group) throws IOException {
-        replace(target, permissions, group, false, tmp -> Files.writeString(tmp, text, java.nio.charset.StandardCharsets.UTF_8), null);
+        replace(target, permissions, group, false, tmp -> Files.write(tmp, FileText.bytes(text)), null);
+    }
+
+    /**
+     * As {@link #text(Path, String, String, String)} (group null: the writer's), but a file that is already that one, with those
+     * rights, is not written again: a file the panel makes from its own secrets keeps its date from one start to the next.
+     */
+    public static void textIfOther(Path target, String text, String permissions, String group) throws IOException {
+        if (is(target, FileText.bytes(text), permissions, group)) return;
+        replace(target, permissions, group, false, tmp -> Files.write(tmp, FileText.bytes(text)), null);
+    }
+
+    private static boolean is(Path f, byte[] bytes, String permissions, String group) {
+        try {
+            PosixFileAttributes a = Files.readAttributes(f, PosixFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            return a.isRegularFile() && a.size() == bytes.length && a.owner().getName().equals(System.getProperty("user.name"))
+                    && a.permissions().equals(PosixFilePermissions.fromString(permissions)) && (group == null || a.group().getName().equals(group))
+                    && java.util.Arrays.equals(Files.readAllBytes(f), bytes);
+        } catch (IOException e) {
+            return false;   // not there, or not to be read: written
+        }
+    }
+
+    /** As {@link #text(Path, String, String, String)}, these bytes as they are. */
+    public static void bytes(Path target, byte[] bytes, String permissions, String group) throws IOException {
+        replace(target, permissions, group, false, tmp -> Files.write(tmp, bytes), null);
     }
 
     /**
      * The target replaced by this text (UTF-8), with the owner, the group and the permissions it has now: a file of the
      * system the panel changes (nginx.conf, jail.local), as a person may have set it. A target not there yet gets
-     * newPermissions; a target that is not a real file (a link, a folder) is refused, and stays as it is.
+     * newPermissions. A link stays, and what it leads to is written ({@link org.daemoxcp.web.util.LinkTarget}); a folder is refused.
      */
     public static void textKeepingRights(Path target, String text, String newPermissions) throws IOException {
-        replace(target, newPermissions, null, true, tmp -> Files.writeString(tmp, text, java.nio.charset.StandardCharsets.UTF_8), null);
+        replace(target, newPermissions, null, true, tmp -> Files.write(tmp, FileText.bytes(text)), null);
     }
 
     /** As {@link #textKeepingRights}, these bytes as they are. */
@@ -88,7 +115,7 @@ public final class AtomicReplace {
      * Null when the target was replaced.
      */
     public static String textKeepingRightsIf(Path target, String text, String newPermissions, Check check) throws IOException {
-        return replace(target, newPermissions, null, true, tmp -> Files.writeString(tmp, text, java.nio.charset.StandardCharsets.UTF_8), check);
+        return replace(target, newPermissions, null, true, tmp -> Files.write(tmp, FileText.bytes(text)), check);
     }
 
     /**
@@ -112,6 +139,9 @@ public final class AtomicReplace {
      */
     private static String replace(Path target, String permissions, String group, boolean keepRights, Writer writer, Check check) throws IOException {
         Path dir = target.toAbsolutePath().getParent();
+        if (keepRights) dir = (target = org.daemoxcp.web.util.LinkTarget.of(target)).toAbsolutePath().getParent();
+        // A link in the target's own place gives way; its folder, when that is one of somebody's, has to be root's alone all the same.
+        else org.daemoxcp.web.util.LinkTarget.of(dir.resolve("." + target.getFileName() + ".new"));
         PosixFileAttributes now = null;
         if (keepRights && Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
             now = Files.readAttributes(target, PosixFileAttributes.class, LinkOption.NOFOLLOW_LINKS);

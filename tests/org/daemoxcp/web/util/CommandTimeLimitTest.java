@@ -55,8 +55,8 @@ public class CommandTimeLimitTest {
      * test until it gets a limit or a line here.
      */
     static final String[][] ALLOWED = {
-        {"Main.java", "int exitCode = process.waitFor()", "an installation script run from the console: pkg can take"
-                + " long, its output is shown as it comes, a limit would cut it"},
+        {"ServerSetup.java", "exit = p.waitFor()", "a script of the installation started from the terminal menu: pkg can take"
+                + " long, its output goes to the log as it comes, a limit would cut it"},
         {"MysqlBackup.java", "int output = p.waitFor()", "a guard thread stops mysqldump at its limit"},
         {"SqlImportStart.java", "int exitCode = job.process.waitFor()", "an SQL import: hours for a big database,"
                 + " stopped from its page (SqlImportCancel)"},
@@ -70,7 +70,7 @@ public class CommandTimeLimitTest {
      * why. A new one fails the test until it goes through Shell or gets a line here.
      */
     static final String[][] HAND_BUILT = {
-        {"Main.java", "new ProcessBuilder(command)", "an installation script: minutes of output shown as it comes, no"
+        {"ServerSetup.java", "new ProcessBuilder(\"/bin/sh\", scripts.resolve(name)", "an installation script: minutes of output in the log as it comes, no"
                 + " limit on purpose, secrets in its environment"},
         {"ProcessStop.java", "new ProcessBuilder(\"/bin/kill\"", "kill(1), which ends by itself: Shell stops its own commands through here"},
         {"AcmeSh.java", "new ProcessBuilder(new ArrayList<>(cmd))", "acme.sh with RunAs's environment only, its output"

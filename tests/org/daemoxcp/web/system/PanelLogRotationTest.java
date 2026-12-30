@@ -250,7 +250,7 @@ public class PanelLogRotationTest {
         List<byte[]> pieces = new java.util.ArrayList<>();
         long began = System.nanoTime(), end = began + TimeUnit.SECONDS.toNanos(120), ended;
         try {
-            for (int i = 0; i < 50 && !Files.exists(pid); i++) Thread.sleep(100);
+            for (int i = 0; i < 100 && (!Files.exists(pid) || Files.readString(pid).isBlank()); i++) Thread.sleep(100);
             int supervisor = Integer.parseInt(Files.readString(pid).trim());
             while (System.nanoTime() < end && ProcessHandle.of(supervisor).map(ProcessHandle::isAlive).orElse(false)) {
                 if (PanelLogRotation.rotate(log, 64 * 1024)) pieces.add(Files.readAllBytes(PanelLogRotation.copyOf(log)));

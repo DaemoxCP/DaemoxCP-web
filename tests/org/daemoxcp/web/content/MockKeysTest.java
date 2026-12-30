@@ -78,6 +78,8 @@ public class MockKeysTest {
             // A date as the page writes it, computed by the test with Node's own Intl (database-certs-browser-test.js).
             Map.entry("day", "Intl.DateTimeFormat: toLocaleDateString"),
             Map.entry("year", "Intl.DateTimeFormat: toLocaleDateString"),
+            Map.entry("minute", "Intl.DateTimeFormat (home-panel-browser-test.js)"),
+            Map.entry("timeZone", "Intl.DateTimeFormat (home-panel-browser-test.js)"),
             Map.entry("dateStyle", "Intl.DateTimeFormat: toLocaleString (cloudflare-browser-test.js)"),
             Map.entry("timeStyle", "Intl.DateTimeFormat: toLocaleString (cloudflare-browser-test.js)"),
             Map.entry("method", "fetch, and the request log of the tests"),

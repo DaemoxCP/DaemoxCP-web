@@ -292,7 +292,7 @@ public class UnfinishedCopiesTest {
                     if (l.contains("mktemp") && !l.strip().startsWith("*") && !l.strip().startsWith("/") && !shells.contains(f.getFileName().toString())) shells.add(f.getFileName().toString());
         }
         check("mktemp in the shell lines only where the script removes its folder however it ends " + shells,
-                shells.equals(List.of("KafkaScript.java", "MysqlScript.java", "JavaUpdate.java"))
+                shells.equals(List.of("KafkaScript.java", "JavaUpdate.java"))
                 && JavaUpdate.FETCH.contains("trap 'rm -rf \"$t\"' EXIT; trap 'exit 1' HUP INT TERM; ") && JavaUpdate.FETCH.startsWith("find /var/tmp -maxdepth 1 -type d -user root "));
         check("PackagePlan removes the copies interrupted simulations left before it makes its own",
                 Files.readString(Path.of("src/main/java/org/daemoxcp/web/system/PackagePlan.java")).contains("AtomicReplace.removeLeftoverFolders(COPIES, COPY_NAMES, "));

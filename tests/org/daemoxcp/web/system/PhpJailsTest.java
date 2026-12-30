@@ -82,14 +82,20 @@ public class PhpJailsTest {
     }
 
     /** The fake system: what it was asked, and how it answers. */
-    static final List<String> asked = new ArrayList<>();
+    static final List<String> asked = new java.util.concurrent.CopyOnWriteArrayList<>();
+    /** A line sysrc -x does not find in rc.conf. */
+    static String outAlready;
     static String hostVersion = "15.1-RELEASE-p7", jailVersion = "15.1-RELEASE-p7";
     static byte[] base = "the base".getBytes(StandardCharsets.UTF_8);
     static String manifestHash;
+    static String jailList = "";
     static String failOn = null;          // a command that fails, by its start
     static List<String> mounted = new ArrayList<>();
     static boolean running = false, unmounted = false;
     static int stalls = 0;
+    /** What FreeBSD's signed package of the MANIFESTs holds, by the release's name; null: pkg downloads nothing. */
+    static Map<String, String> manifests;
+    static String manifest() { return "base-dbg.txz\t" + "0".repeat(64) + "\t1\tbase_dbg\n" + "base.txz\t" + manifestHash + "\t30000\tbase\t\"Base system (MANDATORY)\"\ton\n"; }
     static boolean hostPhp = true, php84Running = false;
     static final Map<String, String> settings = new java.util.HashMap<>();
     /** How many more looks a stopped jail stays dying. */
@@ -133,8 +139,7 @@ public class PhpJailsTest {
                 Path out = Path.of(cmd[cmd.length - 2]);
                 String url = cmd[cmd.length - 1];
                 boolean resume = List.of(cmd).contains("-r");
-                if (url.endsWith("MANIFEST")) Files.writeString(out, "base-dbg.txz\t" + "0".repeat(64) + "\t1\tbase_dbg\n"
-                        + "base.txz\t" + manifestHash + "\t30000\tbase\t\"Base system (MANDATORY)\"\ton\n");
+                if (url.endsWith("MANIFEST")) Files.writeString(out, manifest());
                 else {
                     // As measured on the VM: a stalled download leaves part of the file; -r takes it up where it stopped.
                     int from = resume && Files.exists(out) ? (int) Files.size(out) : 0;
@@ -149,6 +154,13 @@ public class PhpJailsTest {
                 }
                 return ok("");
             }
+            if (c.startsWith("/usr/sbin/pkg fetch -y -o ") && c.endsWith(" freebsd-release-manifests")) {
+                if (manifests != null) Files.writeString(Files.createDirectories(Path.of(cmd[4], "All", "Hashed")).resolve("freebsd-release-manifests-20261212~2$abc.pkg"), "a package");
+                return ok("");
+            }
+            if (c.startsWith("/usr/bin/tar -tf ") && cmd[2].contains("freebsd-release-manifests"))
+                return ok("+COMPACT_MANIFEST\n" + String.join("\n", manifests.keySet().stream().map(n -> PhpJails.MANIFESTS_FOLDER + n).toList()) + "\n");
+            if (c.startsWith("/usr/bin/tar -xOf ")) return ok("tar: Removing leading '/' from member names\n" + manifests.get(cmd[3].substring(PhpJails.MANIFESTS_FOLDER.length())));
             if (c.startsWith("/usr/bin/tar -xf")) {
                 Path p = Path.of(cmd[4]);
                 for (String d : List.of("etc", "bin", "usr/local/etc/php-fpm.d", "var/cron/tabs")) Files.createDirectories(p.resolve(d));
@@ -157,10 +169,13 @@ public class PhpJailsTest {
             }
             if (cmd[0].endsWith("/bin/freebsd-version") && cmd[0].startsWith(PhpJails.jailsRoot)) return ok(jailVersion);
             if (c.startsWith("/usr/sbin/freebsd-update")) return c.endsWith(" install") ? new Shell.Result(2, "No updates are available to install.", false, List.of()) : ok("");
+            if (c.equals("/usr/sbin/sysrc -n jail_list")) return ok(jailList);
+            if (c.equals(outAlready)) return new Shell.Result(1, "sysrc: unknown variable 'jail_enable'", false, List.of());
+            if (c.startsWith("/usr/sbin/sysrc -j") && c.endsWith(" cron_enable")) return ok(asked.stream().anyMatch(a -> a.endsWith(" cron_enable=YES")) ? "YES" : "NO");
             if (c.startsWith("/usr/sbin/sysrc")) return ok("");
-            if (c.startsWith("/usr/sbin/service jail start")) { running = true; return ok("Starting jails"); }
+            if (c.startsWith("/usr/sbin/service jail onestart")) { running = true; return ok("Starting jails"); }
             // As on the VM: stopping the jail unmounts the devfs it mounted.
-            if (c.startsWith("/usr/sbin/service jail stop") || c.startsWith("/usr/sbin/jail -r")) {
+            if (c.startsWith("/usr/sbin/service jail onestop") || c.startsWith("/usr/sbin/jail -r")) {
                 running = false;
                 mounted.removeIf(m -> m.endsWith("/dev"));
                 return ok("");
@@ -211,12 +226,15 @@ public class PhpJailsTest {
         settings.clear();
         hostVersion = jailVersion = "15.1-RELEASE-p7";
         manifestHash = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(base));
+        manifests = new java.util.TreeMap<>(Map.of("amd64-amd64-15.1-RELEASE", "base.txz\t" + "9".repeat(64) + "\t1\tbase\n", "arm64-aarch64-15.1-RELEASE", manifest()));
         for (String d : List.of("jails", "conf", "work")) {
             unpin(root.resolve(d));
             if (Files.exists(root.resolve(d))) try (Stream<Path> s = Files.walk(root.resolve(d))) { for (Path q : s.sorted(Comparator.reverseOrder()).toList()) Files.delete(q); }
         }
         Files.createDirectories(root.resolve("jails"));
     }
+
+    static List<String> sysrc() { return asked.stream().filter(a -> a.startsWith("/usr/sbin/sysrc ")).map(a -> a.substring(16)).toList(); }
 
     static boolean askedStart(String prefix) { return asked.stream().anyMatch(a -> a.startsWith(prefix)); }
     static int index(String prefix) { for (int i = 0; i < asked.size(); i++) if (asked.get(i).startsWith(prefix)) return i; return -1; }
@@ -231,7 +249,7 @@ public class PhpJailsTest {
             // run in a JVM started with 077, or a file left to the umask would pass here (the suite starts with 022).
             String java = System.getProperty("java.home") + "/bin/java";
             Shell.Result r = Shell.runPanelPart(Duration.ofMinutes(5), null, "/bin/sh", "-c", "umask 077 && exec \"$0\" \"$@\"", java,
-                    "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"), "-cp", System.getProperty("java.class.path"), PhpJailsTest.class.getName(), "--inside");
+                    "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"), "-Ddaemoxcp.by.hand.dir=" + System.getProperty("java.io.tmpdir"), "-cp", System.getProperty("java.class.path"), PhpJailsTest.class.getName(), "--inside");
             System.out.print(r.output());
             boolean ran = r.output().contains("== 10. In the sources ==");
             if (!ran) System.out.println("  FAILED the checks did not run in a JVM with umask 077 (exit " + r.exitCode() + ")");
@@ -284,6 +302,9 @@ public class PhpJailsTest {
         check("the host's extensions as suffixes", PhpJails.extensionSuffixes("php84\nphp84-mbstring\nphp84-pecl-rdkafka\nnginx\n").equals(List.of("mbstring", "pecl-rdkafka")));
         check("php -m's modules, without its headings", PhpJails.modules("[PHP Modules]\nCore\nmbstring\n\n[Zend Modules]\nZend OPcache\n").equals(new java.util.TreeSet<>(List.of("core", "mbstring", "zend opcache"))));
 
+        Path keepScript = PhpJailsService.script, keepJailConf = PhpJailsService.jailConf;
+        PhpJailsService.script = Files.createDirectories(root.resolve("rc.d")).resolve(PhpJailsService.NAME);
+        PhpJailsService.jailConf = root.resolve("jail.conf");
         PhpJails.Runner keep = PhpJails.runner;
         PhpJails.runner = PhpJailsTest::answer;
         var keepPause = PhpJails.pause;
@@ -307,10 +328,15 @@ public class PhpJailsTest {
             check("made: " + r, r == null);
             check("  base.txz extracted only after its hash was checked", index("/usr/bin/tar -xf") > index("/usr/bin/fetch -q -o " + root.resolve("work/base.txz"))
                     && log.stream().anyMatch(l -> l.contains("= the MANIFEST's")));
+            check("  the hash from FreeBSD's signed list of the releases, for this machine; the unsigned one beside the download not even asked for",
+                    log.stream().anyMatch(l -> l.contains("FreeBSD's signed package")) && asked.stream().noneMatch(a -> a.endsWith("/MANIFEST")));
+            try (Stream<Path> s = Files.list(root.resolve("work"))) { check("  nothing of it left in the work folder", s.noneMatch(f -> f.getFileName().toString().startsWith("manifests-"))); }
             check("  patched with freebsd-update -b ... --currently-running 15.1-RELEASE; \"no updates\" is not an error",
                     askedStart("/usr/sbin/freebsd-update -b " + root.resolve("jails/php85") + " --currently-running 15.1-RELEASE --not-running-from-cron fetch"));
-            check("  the configuration and its fstab written, rc's list, started", Files.isRegularFile(root.resolve("conf/daemoxcp_php85.conf"))
-                    && Files.isRegularFile(root.resolve("conf/daemoxcp_php85.fstab")) && asked.contains("/usr/sbin/sysrc jail_list+=daemoxcp_php85") && running);
+            check("  the configuration and its fstab written, its service at boot, started", Files.isRegularFile(root.resolve("conf/daemoxcp_php85.conf"))
+                    && Files.isRegularFile(root.resolve("conf/daemoxcp_php85.fstab")) && asked.contains("/usr/sbin/sysrc daemoxcp_php_jails_enable=YES")
+                    && Files.isExecutable(PhpJailsService.script) && running);
+            check("  jail_enable and jail_list not touched", !askedStart("/usr/sbin/sysrc jail_"));
             check("  the catalogue fetched before asking which extensions exist", index("/usr/sbin/pkg -j daemoxcp_php85 update") >= 0
                     && index("/usr/sbin/pkg -j daemoxcp_php85 update") < index("/usr/sbin/pkg -j daemoxcp_php85 rquery"));
             check("  PHP and the host's extensions the version has: " + asked.stream().filter(a -> a.contains(" install -y")).findFirst().orElse(""),
@@ -367,8 +393,8 @@ public class PhpJailsTest {
             hostPhp = true;
 
             System.out.println("\n== 6. Undone at any step ==");
-            for (String[] f : new String[][]{{"MANIFEST not downloaded", "/usr/bin/fetch -q -o " + root.resolve("work/MANIFEST")},
-                    {"freebsd-update fetch failing", "/usr/sbin/freebsd-update"}, {"the jail not starting", "/usr/sbin/service jail start"},
+            for (String[] f : new String[][]{{"FreeBSD's signed list not downloaded", "/usr/sbin/pkg fetch"},
+                    {"freebsd-update fetch failing", "/usr/sbin/freebsd-update"}, {"the jail not starting", "/usr/sbin/service jail onestart"},
                     {"PHP's packages failing", "/usr/sbin/pkg -j daemoxcp_php85 install"}}) {
                 reset();
                 failOn = f[1];
@@ -389,12 +415,30 @@ public class PhpJailsTest {
             stalls = 0;
             check("stalling every time: three tries, then undone (" + r + ")", r != null && r.contains("base.txz was not downloaded")
                     && asked.stream().filter(a -> a.startsWith("/usr/bin/fetch") && a.endsWith("base.txz")).count() == 3
-                    && asked.contains("/sbin/zfs destroy -r zroot/daemoxcp_php/php85") && !askedStart("/usr/bin/tar"));
+                    && asked.contains("/sbin/zfs destroy -r zroot/daemoxcp_php/php85") && !askedStart("/usr/bin/tar -xf"));
             reset();
             base = "a base someone changed".getBytes(StandardCharsets.UTF_8);
             r = PhpJails.make("8.5", log::add);
             base = "the base".getBytes(StandardCharsets.UTF_8);
-            check("base.txz not the MANIFEST's: never extracted, undone (" + r + ")", r != null && !askedStart("/usr/bin/tar") && asked.contains("/sbin/zfs destroy -r zroot/daemoxcp_php/php85"));
+            check("base.txz not the MANIFEST's: never extracted, undone (" + r + ")", r != null && !askedStart("/usr/bin/tar -xf") && asked.contains("/sbin/zfs destroy -r zroot/daemoxcp_php/php85"));
+            reset();
+            manifests.put("arm64-aarch64-15.1-RELEASE", "base.txz\t" + "8".repeat(64) + "\t1\tbase\n");
+            r = PhpJails.make("8.5", log::add);
+            check("base.txz and the MANIFEST beside it changed together, on the download server: the signed list tells (" + r + ")", r != null && !askedStart("/usr/bin/tar -xf")
+                    && !Files.exists(root.resolve("jails/php85")));
+            reset();
+            manifests.remove("arm64-aarch64-15.1-RELEASE");
+            r = PhpJails.make("8.5", log::add);
+            check("a release the list does not have yet: the server's MANIFEST, and the log says so (" + r + ")", r == null
+                    && log.stream().anyMatch(l -> l.contains("does not have this release yet")) && asked.stream().anyMatch(a -> a.endsWith("15.1-RELEASE/MANIFEST")));
+            reset();
+            manifests.clear();
+            r = PhpJails.make("8.5", log::add);
+            check("  a list with nothing in it is not that: refused (" + r + ")", r != null && !askedStart("/usr/bin/fetch"));
+            reset();
+            manifests = null;
+            r = PhpJails.make("8.5", log::add);
+            check("  nor one that pkg did not download (" + r + ")", r != null && !askedStart("/usr/bin/fetch"));
             reset();
             jailVersion = "15.1-RELEASE-p3";
             r = PhpJails.make("8.5", log::add);
@@ -483,7 +527,7 @@ public class PhpJailsTest {
             check("stopped before PHP was in it: not one a site may use", PhpJails.present().isEmpty());
             r = PhpJails.make("8.5", log::add);
             check("  made again from the start (" + r + "), the jail of before stopped first", r == null && PhpJails.present().equals(List.of("8.5"))
-                    && index("/usr/sbin/service jail stop daemoxcp_php85") >= 0 && index("/usr/sbin/service jail stop daemoxcp_php85") < index("/sbin/zfs destroy"));
+                    && index("/usr/sbin/service jail onestop daemoxcp_php85") >= 0 && index("/usr/sbin/service jail onestop daemoxcp_php85") < index("/sbin/zfs destroy"));
             // The same left by a panel of before the mark: its configuration and FreeBSD's base, no PHP.
             reset();
             datasets.add("zroot/daemoxcp_php");
@@ -583,8 +627,8 @@ public class PhpJailsTest {
             Files.writeString(root.resolve("log/jail_console_daemoxcp_php85.log"), "Starting jails\n");
             Files.writeString(root.resolve("log/jail_console_daemoxcp_php84.log"), "another jail's\n");
             r = PhpJails.remove("8.5", "8.4", log::add);
-            check("with only its devfs: stopped, removed from rc's list, destroyed (" + r + ")", r == null && !running
-                    && asked.contains("/usr/sbin/sysrc jail_list-=daemoxcp_php85") && asked.contains("/sbin/zfs destroy -r zroot/daemoxcp_php/php85")
+            check("with only its devfs: stopped, its service removed with the last jail, destroyed (" + r + ")", r == null && !running
+                    && asked.contains("/usr/sbin/sysrc -x daemoxcp_php_jails_enable") && !Files.exists(PhpJailsService.script) && !askedStart("/usr/sbin/sysrc jail_") && asked.contains("/sbin/zfs destroy -r zroot/daemoxcp_php/php85")
                     && !Files.exists(root.resolve("conf/daemoxcp_php85.conf")) && PhpJails.present().isEmpty());
             check("  its console's log gone with it, another jail's left", !Files.exists(root.resolve("log/jail_console_daemoxcp_php85.log"))
                     && Files.exists(root.resolve("log/jail_console_daemoxcp_php84.log")));
@@ -594,7 +638,7 @@ public class PhpJailsTest {
             dying = 3;
             asked.clear();
             r = PhpJails.remove("8.5", "8.4", log::add);
-            int destroyAt = asked.indexOf("/sbin/zfs destroy -r zroot/daemoxcp_php/php85"), listAt = asked.indexOf("/usr/sbin/sysrc jail_list-=daemoxcp_php85");
+            int destroyAt = asked.indexOf("/sbin/zfs destroy -r zroot/daemoxcp_php/php85"), listAt = asked.indexOf("/usr/sbin/sysrc -x daemoxcp_php_jails_enable");
             check("dying a few seconds after its stop: waited out, then destroyed, and only then forgotten (" + r + ")", r == null && dying == 0
                     && asked.stream().filter(a -> a.equals("/usr/sbin/jls -d name")).count() >= 4 && destroyAt > asked.lastIndexOf("/usr/sbin/jls -d name")
                     && listAt > destroyAt && !Files.exists(root.resolve("conf/daemoxcp_php85.conf")));
@@ -605,12 +649,12 @@ public class PhpJailsTest {
             r = PhpJails.remove("8.5", "8.4", log::add);
             dying = 0;
             check("still dying after two minutes: said (" + r + "), nothing destroyed nor forgotten", r != null && r.contains("dying")
-                    && !askedStart("/sbin/zfs destroy") && !askedStart("/usr/sbin/sysrc jail_list-=") && PhpJails.present().contains("8.5"));
+                    && !askedStart("/sbin/zfs destroy") && !askedStart("/usr/sbin/sysrc -x") && PhpJails.present().contains("8.5"));
             failOn = "/sbin/zfs destroy";
             r = PhpJails.remove("8.5", "8.4", log::add);
             failOn = null;
             check("its dataset not destroyed: the jail still the panel's, to be removed again (" + r + ")", r != null
-                    && PhpJails.present().contains("8.5") && !askedStart("/usr/sbin/sysrc jail_list-=") && datasets.contains("zroot/daemoxcp_php/php85"));
+                    && PhpJails.present().contains("8.5") && !askedStart("/usr/sbin/sysrc -x") && datasets.contains("zroot/daemoxcp_php/php85"));
             r = PhpJails.remove("8.5", "8.4", log::add);
             check("  removed again: gone (" + r + ")", r == null && PhpJails.present().isEmpty() && !datasets.contains("zroot/daemoxcp_php/php85"));
             check("a version with no jail: refused", PhpJails.remove("8.4", "8.5", log::add) != null);
@@ -654,9 +698,81 @@ public class PhpJailsTest {
             check("each folder the panel makes in a jail is one it opens to the sites' users: " + made,
                     made.contains("usr/local/etc/pkg/repos") && PhpJails.PASSABLE.containsAll(made));
 
+            System.out.println("\n== 8c. The service that starts them with the server ==");
+            reset();
+            Files.deleteIfExists(PhpJailsService.script);
+            PhpJailsService.migrate();
+            check("no PHP jail: no service, nothing asked", asked.isEmpty() && !Files.exists(PhpJailsService.script));
+            PhpJails.make("8.5", log::add);
+            Files.delete(PhpJailsService.script);
+            // A server of before 28/12/2026: the panel's jails in jail_list, alone.
+            jailList = "daemoxcp_php84 daemoxcp_php85";
+            asked.clear();
+            PhpJailsService.migrate();
+            check("a server of before, only the PHP jails in the list: the service, then jail_enable and jail_list out of rc.conf, the switch first: " + sysrc(),
+                    Files.isExecutable(PhpJailsService.script) && sysrc().equals(List.of("daemoxcp_php_jails_enable=YES", "-n jail_list", "-x jail_enable", "-x jail_list")));
+            Files.delete(PhpJailsService.script);
+            asked.clear();
+            outAlready = "/usr/sbin/sysrc -x jail_enable";
+            PhpJailsService.migrate();
+            outAlready = null;
+            check("cut between the two at an earlier start, or no such line: the list goes all the same: " + sysrc(), sysrc().contains("-x jail_list"));
+            jailList = "web daemoxcp_php84 daemoxcp_php85 db";
+            Files.delete(PhpJailsService.script);
+            asked.clear();
+            PhpJailsService.migrate();
+            check("with other jails in the list: only those stay, in their order, jail_enable as it is: " + sysrc(),
+                    sysrc().equals(List.of("daemoxcp_php_jails_enable=YES", "-n jail_list", "jail_list=web db")));
+            for (String theirs : List.of("", "web db", "daemoxcp_phpfoo")) {
+                jailList = theirs;
+                asked.clear();
+                PhpJailsService.migrate();
+                check("done already, jail_list \"" + theirs + "\": nothing changed, and a service turned off by hand stays off", sysrc().equals(List.of("-n jail_list")));
+            }
+            failOn = "/usr/sbin/sysrc daemoxcp_php_jails_enable";
+            jailList = "daemoxcp_php85";
+            Files.delete(PhpJailsService.script);
+            asked.clear();
+            PhpJailsService.migrate();
+            failOn = null;
+            check("rc.conf refusing the service: the list stays, so that the jails start as before", sysrc().equals(List.of("daemoxcp_php_jails_enable=YES")));
+            check("  and no service is there turned off, which would look like somebody's choice", !Files.exists(PhpJailsService.script));
+            // The program of 1.0.6 that runs the update takes a new service for a fault: it waits for the update's end.
+            var asIs = PhpJailsService.underWay;
+            var pace = PhpJailsService.every;
+            var update = new java.util.concurrent.atomic.AtomicBoolean(true);
+            PhpJailsService.underWay = update::get;
+            PhpJailsService.every = Duration.ofMillis(50);
+            asked.clear();
+            PhpJailsService.atStart();
+            Thread.sleep(400);
+            check("while an update runs: no service made, rc.conf not touched", asked.isEmpty() && !Files.exists(PhpJailsService.script));
+            update.set(false);
+            for (int i = 0; i < 100 && !sysrc().contains("-x jail_list"); i++) Thread.sleep(50);
+            check("  the update over: the service, then jail_enable and jail_list out of rc.conf: " + sysrc(), Files.isExecutable(PhpJailsService.script)
+                    && sysrc().equals(List.of("daemoxcp_php_jails_enable=YES", "-n jail_list", "-x jail_enable", "-x jail_list")));
+            update.set(true);
+            asked.clear();
+            PhpJailsService.atStart();
+            check("  a service that is there already is looked at at once, update or not", sysrc().contains("-n jail_list"));
+            Files.delete(PhpJailsService.script);
+            update.set(false);
+            asked.clear();
+            PhpJailsService.atStart();
+            check("  and with no update under way it is made at once", Files.isExecutable(PhpJailsService.script) && sysrc().contains("daemoxcp_php_jails_enable=YES"));
+            PhpJailsService.underWay = asIs;
+            PhpJailsService.every = pace;
+            jailList = "";
+            PhpJailsService.migrate();
+            Shell.Result sh = Shell.run(Duration.ofSeconds(10), "/bin/sh", "-n", PhpJailsService.script.toString());
+            check("the script: sh reads it (" + sh.outputTrim() + "), every jail by name through FreeBSD's own service", sh.success()
+                    && Files.readString(PhpJailsService.script).contains("/usr/sbin/service jail onestart \"$j\"") && !Files.readString(PhpJailsService.script).contains("@"));
+
             System.out.println("\n== 9. At start ==");
             reset();
             asked.clear();
+            var keepUp = PhpJails.sinceBoot;
+            PhpJails.sinceBoot = () -> Duration.ofHours(1);
             PhpJails.ensureAtBoot();
             check("no jail of the panel's: nothing asked, no thread", asked.isEmpty());
             // A jail made before 30/11's fix: a site's folder in its fstab, the folders on the way root's alone (made under
@@ -676,8 +792,16 @@ public class PhpJailsTest {
                     + java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(jailSide.getParent())) + ")",
                     before.equals("rwx------") && java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(jailSide.getParent())).equals("rwxr-xr-x")
                             && java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(jailSide.getParent().getParent())).equals("rwxr-xr-x"));
+            // Its thread ends with these paths: until 28/12/2026 it went on after the real ones were back, and left the
+            // service of this test's folder in the server's rc.d.
+            for (Thread t : Thread.getAllStackTraces().keySet()) if (t.getName().equals("php-jails-at-start")) t.join(30_000);
+            PhpJails.sinceBoot = keepUp;
+            check("  its thread is over, and the service is in the test's folder", Thread.getAllStackTraces().keySet().stream().noneMatch(t -> t.getName().equals("php-jails-at-start"))
+                    && Files.isExecutable(PhpJailsService.script));
             Files.walk(hostSide).sorted(Comparator.reverseOrder()).forEach(q -> q.toFile().delete());
         } finally {
+            PhpJailsService.script = keepScript;
+            PhpJailsService.jailConf = keepJailConf;
             PhpJails.runner = keep;
             OsPatchSteps.workDir = keepWork;
             PhpJails.pause = keepPause;

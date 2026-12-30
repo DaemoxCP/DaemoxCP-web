@@ -39,6 +39,9 @@ public class PackageWayBackTest {
         boolean createButNotListed;
         String inventory = "aaaa";
         final Map<String, String> environments = new java.util.LinkedHashMap<>();
+        /** Where each was born: the snapshot bectl makes, or one that was there. */
+        final Map<String, String> origins = new java.util.HashMap<>();
+        static final String BECTL = "zroot/ROOT/default@2026-12-29-10:20:30-0";
         final Set<String> snapshots = new LinkedHashSet<>();
         final List<String> ran = new ArrayList<>();
 
@@ -51,7 +54,8 @@ public class PackageWayBackTest {
                 if (createFails) return new Shell.Result(1, "bectl: secret detail /zroot/ROOT", false, List.of());
                 if (!createButNotListed) {
                     environments.put(values[0], "-");
-                    snapshots.add("zroot/ROOT/default@" + values[0]);
+                    snapshots.add(BECTL);
+                    origins.put(values[0], BECTL);
                 }
                 return ok("");
             }
@@ -63,7 +67,7 @@ public class PackageWayBackTest {
             }
             if (script.startsWith("zfs list -H -o name / ")) return ok("zroot/ROOT/default");
             if (script.startsWith("zfs list -H -o name \"$1\"")) return ok(values[0].equals("/var/db/mysql") ? "zroot/ROOT/default" : "zroot/other");
-            if (script.startsWith("zfs get -H -o value origin")) return ok("zroot/ROOT/default@" + values[1]);
+            if (script.startsWith("zfs get -H -o value origin")) return ok(origins.getOrDefault(values[1], "-"));
             if (script.startsWith("zfs get -H -o value clones")) return ok("");
             if (script.startsWith("bectl destroy")) {
                 environments.remove(values[0]);
@@ -158,6 +162,12 @@ public class PackageWayBackTest {
         check("nothing changed: removed", !m.environments.containsKey(p.name()));
         check("  with its origin snapshot, no other clone using it", m.snapshots.isEmpty());
         check("  and the log says so", log.contains(I18n.tr("server.wayBack.notNeeded", Map.of("name", p.name()))));
+        for (String own : new String[] { "zroot/ROOT/default@before-my-work", "zroot/ROOT/default@2026-12-29", "zroot/ROOT/default@auto-2026-12-29-10:20:30-0" }) {
+            m.environments.put("somebodys", "-");
+            m.origins.put("somebodys", own);
+            m.snapshots.add(own);
+            check("one born from a snapshot of the administrator's: it goes, " + own + " stays", PackageWayBack.remove("somebodys") == null && !m.environments.containsKey("somebodys") && m.snapshots.contains(own));
+        }
     }
 
     static void pruned() {

@@ -272,7 +272,8 @@ public class SiteJailBoundaryTest {
         check("  openssl only on what is a regular file there", diag.contains("if (org.daemoxcp.web.util.SmallFiles.regular(certPath) && org.daemoxcp.web.util.SmallFiles.regular(keyPath)) {")
                 && diag.contains("if (!org.daemoxcp.web.util.SmallFiles.regular(Paths.get(caPath)) || !org.daemoxcp.web.util.SmallFiles.regular(Paths.get(certPath))) {"));
         check("the vhost checker, the edit page, the parent's certificates: the same",
-                !checker.matches("(?s).*(?<![A-Za-z])Files\\.(readString|exists)\\((certPath|keyPath|caPath)[,)].*") && checker.contains("SmallFiles.certificate(caPath)")
+                !checker.replace("named.panels() ? org.daemoxcp.web.util.SmallFiles.present(certPath) : Files.exists(certPath)", "")   // one named by hand in the site's file: only whether it is there
+                        .replace("named.panels() ? org.daemoxcp.web.util.SmallFiles.present(keyPath) : Files.exists(keyPath)", "").matches("(?s).*(?<![A-Za-z])Files\\.(readString|exists)\\((certPath|keyPath|caPath)[,)].*") && checker.contains("SmallFiles.certificate(caPath)")
                         && !edit.contains("Files.readAllBytes(certFile") && !edit.contains("Files.readAllBytes(keyFile") && !edit.contains("Files.readAllBytes(caFile")
                         && !parent.contains("Files.readString(crt") && !parent.contains("Files.readString(ca") && parent.contains("SmallFiles.read(crt, ")
                         && parent.contains("SmallFiles.certificate(ca)") && parent.contains("SmallFiles.regular(key)"));

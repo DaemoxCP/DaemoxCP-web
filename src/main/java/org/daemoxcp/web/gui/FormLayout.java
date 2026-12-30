@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * The whole form of a menu option ("Everything on one page"), drawn to fit the terminal it is in, from 80 x 24 up. Until
+ * The whole form of the menu's second step ("Everything on one page"), drawn to fit the terminal it is in, from 80 x 24 up. Until
  * 26/12/2026 it wanted 110 x 36: in a terminal as they come the longer names of the fields were cut, in Italian more than
  * in English, and the explanations lost their last lines. Now the names are always whole: the boxes take the columns that
  * are left, and the boxes for a PEM the rows that are left. What a field wants is said below, for the field one is in. The
@@ -20,10 +20,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class FormLayout {
     /** A box is this wide where there is room. */
     private static final int WIDE = 40;
-    /** Left and right together: the window's edge, the double line, the group's edge, a column of margin for each grid. */
-    private static final int SIDES = 10;
-    /** The rows that are not fields nor text: the edges of the window, of the double line, of the two groups, the buttons. */
-    private static final int EDGES = 9;
+    /** Left and right together: the window's edge, the group's edge, a column of margin for each grid. */
+    private static final int SIDES = 8;
+    /** The rows that are not fields nor text: the edges of the window, of the two groups, the buttons. */
+    private static final int EDGES = 7;
     private static final int GAP = 3;
 
     private record Field(String name, Box box, String hint) { }
@@ -94,8 +94,8 @@ final class FormLayout {
         all.addComponent(row);
 
         Window window = new BasicWindow(title);
-        window.setComponent(all.withBorder(Borders.doubleLine()));
-        window.setHints(List.of(Window.Hint.CENTERED));
+        window.setComponent(all);
+        window.setHints(List.of(Window.Hint.CENTERED, Window.Hint.NO_POST_RENDERING));
         window.addWindowListener(new WindowListenerAdapter() {
             @Override
             public void onUnhandledInput(Window w, KeyStroke key, AtomicBoolean handled) {

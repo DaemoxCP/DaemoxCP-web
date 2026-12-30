@@ -336,11 +336,6 @@ public final class SmtpClient {
         return r;
     }
 
-    /** A header cannot contain non-ASCII characters: RFC 2047, kept for the callers that encode a whole value. */
-    static String header2047(String s) {
-        return unstructured(s);
-    }
-
     /**
      * An unstructured value (the subject): as it is if it is printable ASCII, otherwise RFC 2047 encoded words of at most
      * 75 characters, never cutting a character in two, separated by a space (folded by {@link #fold}).
@@ -525,10 +520,6 @@ public final class SmtpClient {
             for (int e : expected) if (replyCode == e) return before;
             throw new SmtpError(I18n.tr("server.smtp.err.unexpected", java.util.Map.of("code", String.valueOf(replyCode),
                     "exp", String.valueOf(expected[0]), "line", String.valueOf(before))), replyCode);
-        }
-
-        void closeQuietly() {
-            try { socket.close(); } catch (IOException ignored) { }
         }
     }
 

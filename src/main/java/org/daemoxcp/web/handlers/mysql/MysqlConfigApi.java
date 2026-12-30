@@ -4,12 +4,13 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import org.daemoxcp.web.i18n.I18n;
 import org.daemoxcp.web.system.MysqlConfigChange;
+import org.daemoxcp.web.util.DiskCopy;
+import org.daemoxcp.web.util.FileText;
 import org.daemoxcp.web.webserver.ExchangeHelpers;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -193,9 +194,6 @@ public class MysqlConfigApi implements HttpHandler {
                 case "save_mycnf":
                     saveMycnf(exchange, sessionId, request, response);
                     break;
-                case "set_remote_connections":
-                    setRemoteConnections(exchange, sessionId, request, response);
-                    break;
                 case "set_remote_access":
                     setRemoteAccess(exchange, sessionId, request, response);
                     break;
@@ -363,7 +361,7 @@ public class MysqlConfigApi implements HttpHandler {
             Path path = Paths.get(myCnfPath);
             if (Files.exists(path)) {
                 response.put("success", true);
-                response.put("content", Files.readString(path, StandardCharsets.UTF_8));
+                response.put("content", FileText.read(path));
             } else {
                 refuse(response, 404, I18n.tr("server.mysqlConf.noMycnf"));
             }
@@ -642,7 +640,7 @@ public class MysqlConfigApi implements HttpHandler {
         try {
             // Read current my.cnf
             Path mycnfPath = Paths.get(myCnfPath);
-            String content = Files.exists(mycnfPath) ? Files.readString(mycnfPath) : "[mysqld]\n";
+            String content = Files.exists(mycnfPath) ? FileText.read(mycnfPath) : "[mysqld]\n";
 
             // The text before, kept: its name goes into the audit line.
             String backup = createBackup();
@@ -773,7 +771,7 @@ public class MysqlConfigApi implements HttpHandler {
         try {
             boolean remote = !mode.equals("local"), everyone = mode.equals("everyone");
             Path mycnfPath = Paths.get(myCnfPath);
-            String content = Files.exists(mycnfPath) ? Files.readString(mycnfPath) : "[mysqld]\n";
+            String content = Files.exists(mycnfPath) ? FileText.read(mycnfPath) : "[mysqld]\n";
             boolean remoteBefore = org.daemoxcp.web.system.MysqlListen.listensOutside(content), everyoneBefore = everyoneNow.getAsBoolean();
             String before = !remoteBefore ? "local" : everyoneBefore ? "everyone" : "list";
             // Narrower first: everyone no more before MySQL listens otherwise.
@@ -813,36 +811,6 @@ public class MysqlConfigApi implements HttpHandler {
         }
     }
 
-    private void setRemoteConnections(HttpExchange exchange, String sessionId, JSONObject request, JSONObject response) {
-        // True or false, nothing else (r4): "yes" is refused (JSONException, 400), never read as one of them.
-        if (!(request.opt("enable") instanceof Boolean enable)) {
-            refuse(response, 400, I18n.tr("server.common.badRequest"));
-            return;
-        }
-        // Closed to other machines: "everyone" goes with it, so that opening again later means the list, not everyone.
-        if (!enable && everyoneNow.getAsBoolean()) everyoneSet.apply(false);
-        try {
-            // "*": IPv4 and IPv6; 0.0.0.0 was IPv4 only (MysqlListen.REMOTE_ADDRESS).
-            String bindAddress = org.daemoxcp.web.system.MysqlListen.bindFor(enable);
-
-            // Read and update my.cnf
-            Path mycnfPath = Paths.get(myCnfPath);
-            String content = Files.exists(mycnfPath) ? Files.readString(mycnfPath) : "[mysqld]\n";
-
-            String backup = createBackup();
-            // bind-address requires a restart
-            MysqlConfigChange.Outcome o = inUse(org.daemoxcp.web.system.MysqlListen.withCurrentComment(updateConfigParam(content, "bind-address", bindAddress)));
-            // pf follows: the MySQL port is let in only while MySQL is open to other machines (PfPolicy).
-            pfFollows.run();
-
-            said(response, o);
-            ExchangeHelpers.audit(exchange, sessionId, "MYSQL_REMOTE_SET", "enable=" + enable + " backup=" + backup + " " + o.audit());
-        } catch (Exception e) {
-            LOGGER.log(Level.SEVERE, "Error setting remote connections", e);
-            failed(response, e);
-        }
-    }
-
     private void fixKafkaParams(HttpExchange exchange, String sessionId, JSONObject request, JSONObject response) {
         JSONArray paramsToFix = request.getJSONArray("params");
         // Only the parameters Kafka needs, each by its name: another is refused, never skipped in silence (r4).
@@ -863,7 +831,7 @@ public class MysqlConfigApi implements HttpHandler {
 
             // Read and update my.cnf
             Path mycnfPath = Paths.get(myCnfPath);
-            String content = Files.exists(mycnfPath) ? Files.readString(mycnfPath) : "[mysqld]\n";
+            String content = Files.exists(mycnfPath) ? FileText.read(mycnfPath) : "[mysqld]\n";
 
             String backup = createBackup();
 
@@ -1049,7 +1017,7 @@ public class MysqlConfigApi implements HttpHandler {
             Path backupPath = backupDir.resolve("my.cnf." + timestamp + "Z" + (n == 1 ? "" : "-" + n) + ".bak");
             try {
                 // Never over a file: a name taken is refused here, and the next one is tried.
-                Files.copy(mycnfPath, backupPath);
+                DiskCopy.copy(mycnfPath, backupPath);
                 return backupPath.getFileName().toString();
             } catch (java.nio.file.FileAlreadyExistsException taken) {
                 if (n >= 100) throw taken;

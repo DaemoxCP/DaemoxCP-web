@@ -340,7 +340,7 @@ public class ConnectorOwnUsersTest {
                 own = start.indexOf("ConnectorOwnUsers.moveAll();"), siteUsers = start.indexOf("SiteUserGrants.startAtBoot(");
         check("the start gives KafkaAuth the keystore's move, then the schema history's password, then the move to their own users",
                 kafka > 0 && keystore > kafka && history > keystore && own > history);
-        String turnOn = auth.substring(auth.indexOf("static boolean turnOn()"), auth.indexOf("static boolean kafkaAnswers("));
+        String turnOn = auth.substring(auth.indexOf("static boolean turnOn(boolean whole)"), auth.indexOf("static boolean kafkaAnswers("));
         check("  the schema history's password no longer given when Kafka's password is turned on (Connect cannot open the keystore of before yet)",
                 !turnOn.contains("moveConnectors()") && auth.indexOf("moveConnectors()") == auth.lastIndexOf("moveConnectors()"));
         String moveHistory = auth.substring(auth.indexOf("public static void moveConnectors()"), auth.indexOf("static String refusal("));
@@ -355,11 +355,11 @@ public class ConnectorOwnUsersTest {
         check("  the keystore's move nowhere else in the start", start.indexOf("DebeziumTls.migrateTls") == start.lastIndexOf("DebeziumTls.migrateTls")
                 && !start.contains("migrateTlsAtBoot"));
         String boot = auth.substring(auth.indexOf("public static void startAtBoot(Runnable connectorsOfBefore)"), auth.indexOf("public static boolean awaitStart("));
-        check("KafkaAuth's start work: the connectors of before after ensure(), with the turn, the turn released and the end counted down after",
-                boot.indexOf("ensure();") > 0 && boot.indexOf("connectorsOfBefore.run();") > boot.indexOf("ensure();")
+        check("KafkaAuth's start work: the connectors of before after its own files, with the turn, the turn released and the end counted down after",
+                boot.indexOf(" tend();") > 0 && boot.indexOf("connectorsOfBefore.run();") > boot.indexOf(" tend();")
                 && boot.indexOf("KafkaOperation.release(turn)") > boot.indexOf("connectorsOfBefore.run();")
                 && boot.indexOf("startOver.countDown();") > boot.indexOf("finally"));
-        check("  a failed ensure() does not keep the connectors of before from being looked at",
+        check("  a failure there does not keep the connectors of before from being looked at",
                 boot.substring(0, boot.indexOf("connectorsOfBefore.run();")).contains("} catch (Throwable e) {"));
         int awaits = grants.indexOf("KafkaAuth.awaitStart("), reads = grants.indexOf("names = KafkaConnect.connectors();");
         check("SiteUserGrants reads the connectors' users after KafkaAuth's start work", awaits > 0 && reads > awaits);

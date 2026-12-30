@@ -187,6 +187,7 @@ public final class WorkOps {
             java.util.Map.entry("/mysql_user_site", Set.of("MYSQL_USER_SITE")),
             java.util.Map.entry("/insert_mysql_user_db", Set.of("MYSQL_DB_CREATED")),
             java.util.Map.entry("/change_mysql_user", Set.of("MYSQL_PASSWORD_CHANGED")),
+            java.util.Map.entry("/mysql_user_password", Set.of("MYSQL_PASSWORD_REVEALED")),
             java.util.Map.entry("/update_mysql_description", Set.of("MYSQL_DESCRIPTION_CHANGED")),
             java.util.Map.entry("/api/truncate_database", Set.of("MYSQL_DB_EMPTIED")),
             java.util.Map.entry("/delete_mysql_user", Set.of("MYSQL_DB_DELETION_STARTED")),
@@ -196,8 +197,7 @@ public final class WorkOps {
             java.util.Map.entry("/api/sql/import/start", Set.of("SQL_IMPORT_STARTED")),
             java.util.Map.entry("/api/sql/import/cancel", Set.of("SQL_IMPORT_CANCELLED")),
             java.util.Map.entry("/mysql_config_api", Set.of("MYSQL_PROCESSES_KILLED")),
-            java.util.Map.entry("/kafka_api", Set.of("KAFKA_TOPIC_CREATED", "KAFKA_TOPIC_DELETED", "KAFKA_CONNECTOR_PAUSED",
-                    "KAFKA_CONNECTOR_RESUMED", "KAFKA_CONNECTOR_RESTARTED", "KAFKA_CONNECTOR_COPIED_AGAIN", "KAFKA_CONNECTOR_DELETED", "KAFKA_CONNECTOR_DELETION_STARTED",
+            java.util.Map.entry("/kafka_api", Set.of("KAFKA_TOPIC_CREATED", "KAFKA_TOPIC_DELETED", "KAFKA_CONNECTOR_RESUMED", "KAFKA_CONNECTOR_RESTARTED", "KAFKA_CONNECTOR_COPIED_AGAIN", "KAFKA_CONNECTOR_DELETED", "KAFKA_CONNECTOR_DELETION_STARTED",
                     "KAFKA_FAILED_CLEANUP_STARTED", "KAFKA_CONNECTOR_DESCRIPTION_CHANGED",
                     "KAFKA_PRESET_SAVED", "KAFKA_PRESET_CHANGED", "KAFKA_PRESET_DELETED", "KAFKA_PRESETS_IMPORTED")),
             java.util.Map.entry("/kafka_sse", Set.of("KAFKA_CONNECTOR_CREATED")),
@@ -223,8 +223,7 @@ public final class WorkOps {
                 throw new Refused("not an audit line");
             if (!AUDIT_LINES.getOrDefault(ctx.route, Set.of()).contains(action) || (!ctx.changing && !AUDIT_READ_LINES.contains(action)))
                 throw new Refused("not a line of " + ctx.route);
-            org.daemoxcp.web.security.AuthStore.audit(ctx.admin, action, detail, ctx.clientIp);
-            return new JSONObject().put("written", true);
+            return new JSONObject().put("written", org.daemoxcp.web.security.AuthStore.audit(ctx.admin, action, detail, ctx.clientIp));
         }));
         // MySQL's "require client certificate" switch: a setting of root's, read for the pages that create or open a user.
         define(new Op("mysql_require_client", Set.of("/insert_mysql_user_db", "/mysql_user_remote", "/kafka_sse"), false, false, (ctx, a) ->

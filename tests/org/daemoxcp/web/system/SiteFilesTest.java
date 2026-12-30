@@ -555,31 +555,31 @@ public class SiteFilesTest {
         byte[] first = new byte[SiteFilesWorker.MAX_CHUNK], second = "the end".getBytes();
         java.util.Arrays.fill(first, (byte) 7);
         long total = first.length + second.length;
-        JSONObject one = piece(j, c, "video.bin", id, 0, total, false, first);
+        JSONObject one = piece(j, c, "clip.bin", id, 0, total, false, first);
         check("the first piece: how far it is, and nothing in the site yet (" + one + ")", one.getLong("received") == first.length && !one.has("done")
                 && listNames(j).isEmpty() && listNames(c).equals(List.of(".upload-" + id)) && mode(c.resolve(".upload-" + id)).equals("rw-r-----"));
-        check("  a piece from another place, or the first one again: refused", "stale".equals(outcome(() -> piece(j, c, "video.bin", id, 5, total, false, second)))
-                && "usage".equals(outcome(() -> piece(j, c, "video.bin", id, 0, total, false, first))));
-        check("the last piece: the whole file in its place, 0640, nothing left behind", piece(j, c, "video.bin", id, first.length, total, false, second).getBoolean("done")
-                && Files.size(j.resolve("video.bin")) == total && mode(j.resolve("video.bin")).equals("rw-r-----") && listNames(c).isEmpty());
+        check("  a piece from another place, or the first one again: refused", "stale".equals(outcome(() -> piece(j, c, "clip.bin", id, 5, total, false, second)))
+                && "usage".equals(outcome(() -> piece(j, c, "clip.bin", id, 0, total, false, first))));
+        check("the last piece: the whole file in its place, 0640, nothing left behind", piece(j, c, "clip.bin", id, first.length, total, false, second).getBoolean("done")
+                && Files.size(j.resolve("clip.bin")) == total && mode(j.resolve("clip.bin")).equals("rw-r-----") && listNames(c).isEmpty());
 
         ByteArrayInputStream none = new ByteArrayInputStream(new byte[0]);
-        JSONObject out = SiteFilesWorker.chunk(j, "video.bin", 0, "");
-        JSONObject rest = SiteFilesWorker.chunk(j, "video.bin", first.length, out.getString("version"));
+        JSONObject out = SiteFilesWorker.chunk(j, "clip.bin", 0, "");
+        JSONObject rest = SiteFilesWorker.chunk(j, "clip.bin", first.length, out.getString("version"));
         check("taken away in the same pieces, the size said with the first", out.getLong("size") == total && java.util.Base64.getDecoder().decode(out.getString("data")).length == first.length
                 && new String(java.util.Base64.getDecoder().decode(rest.getString("data"))).equals("the end"));
-        Files.writeString(j.resolve("video.bin"), "changed");
-        check("  changed between two pieces: refused, never half of one and half of the other", "stale".equals(outcome(() -> SiteFilesWorker.chunk(j, "video.bin", 3, out.getString("version")))));
+        Files.writeString(j.resolve("clip.bin"), "changed");
+        check("  changed between two pieces: refused, never half of one and half of the other", "stale".equals(outcome(() -> SiteFilesWorker.chunk(j, "clip.bin", 3, out.getString("version")))));
 
-        chmod(j.resolve("video.bin"), "rw-------");
-        check("a name already there: refused unless it is to be replaced", "nameTaken".equals(outcome(() -> piece(j, c, "video.bin", id, 0, 3, false, "new".getBytes()))) && listNames(c).isEmpty());
-        JSONObject replaced = piece(j, c, "video.bin", id, 0, 3, true, "new".getBytes());
-        check("  replaced: the previous version kept, the permissions it had kept too (" + mode(j.resolve("video.bin")) + ")", replaced.has("copy")
-                && Files.readString(Path.of(replaced.getString("copy"))).equals("changed") && Files.readString(j.resolve("video.bin")).equals("new") && mode(j.resolve("video.bin")).equals("rw-------"));
+        chmod(j.resolve("clip.bin"), "rw-------");
+        check("a name already there: refused unless it is to be replaced", "nameTaken".equals(outcome(() -> piece(j, c, "clip.bin", id, 0, 3, false, "new".getBytes()))) && listNames(c).isEmpty());
+        JSONObject replaced = piece(j, c, "clip.bin", id, 0, 3, true, "new".getBytes());
+        check("  replaced: the previous version kept, the permissions it had kept too (" + mode(j.resolve("clip.bin")) + ")", replaced.has("copy")
+                && Files.readString(Path.of(replaced.getString("copy"))).equals("changed") && Files.readString(j.resolve("clip.bin")).equals("new") && mode(j.resolve("clip.bin")).equals("rw-------"));
         if (!isRoot()) {
-            chmod(j.resolve("video.bin"), "r--------");
-            check("  a read-only one: refused", "readOnly".equals(outcome(() -> piece(j, c, "video.bin", id, 0, 3, true, "xxx".getBytes()))));
-            chmod(j.resolve("video.bin"), "rw-------");
+            chmod(j.resolve("clip.bin"), "r--------");
+            check("  a read-only one: refused", "readOnly".equals(outcome(() -> piece(j, c, "clip.bin", id, 0, 3, true, "xxx".getBytes()))));
+            chmod(j.resolve("clip.bin"), "rw-------");
         }
         Path target = write(root.resolve("target.txt"), "target");
         Files.createSymbolicLink(j.resolve("link.txt"), target);

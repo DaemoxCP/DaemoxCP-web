@@ -14,6 +14,7 @@ import java.util.function.Consumer;
  * enough (2026-11-19). It is chosen in this order:
  * <ol>
  *   <li>--lang xx, if the panel has that language;</li>
+ *   <li>the one chosen in the menu, the first time it is opened or with L at any time (28/12/2026, system.MenuChoices);</li>
  *   <li>the terminal's language (LC_ALL, then LC_MESSAGES, then LANG, as in POSIX: it_IT.UTF-8 is Italian; C, POSIX
  *       and C.UTF-8 are not a language): everyone sets it once in their own profile;</li>
  *   <li>for a command that concerns an administrator (--access-code followed by a name), the language that

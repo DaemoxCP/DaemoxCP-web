@@ -75,134 +75,20 @@ final class PackageUpdates {
         return resp;
     }
 
-    /** What a command wrote and how it ended. */
-    record CommandResult(String output, int exitCode, boolean succeeded) { }
-
     /**
-     * Like {@link SystemApi#out(String, String...)}, but also says <em>whether</em> the command answered.
-     *
-     * <p>{@code out()} returns an empty string both when there is nothing to say and
-     * when the command failed, and the two become indistinguishable: an empty list
-     * for a fault ends up being read as "all good". Where that difference
-     * changes the verdict shown, this is used.
-     */
-    static CommandResult outcome(String script, String... values) {
-        // At most 60 seconds, the command stopped then (F58: the output was read to its end first, and only then was the
-        // time limit looked at, so a command that never ended was waited for ever).
-        // The script is fixed text, the values its positional parameters (Shell.runShellWith, MAIL-PARITY.md stage 5).
-        org.daemoxcp.web.util.Shell.Result r = org.daemoxcp.web.util.Shell.runShellWith(java.time.Duration.ofSeconds(60), script, values);
-        return new CommandResult(r.outputTrim(), r.exitCode(), r.success());
-    }
-
-
-    /**
-     * Update status, all read-only: no package is touched.
-     * `pkg upgrade -n` is a simulation, it does not change anything.
+     * The plan of the packages nobody protects, with its fingerprint: "Update everything" lists its changes in its
+     * confirmation and sends the fingerprint, and the step runs that plan only. All read-only. The installed packages, the
+     * protected ones and the vulnerabilities are packages_overview's: asked here too until 29/12/2026, for nobody.
      */
     private static JSONObject updatesStatus() {
-        JSONObject r = new JSONObject();
         // The catalog by CatalogRefresh: pkg itself under its half-hour limit, holding the package turn; the page waits
         // for it at most 45 s and says when what follows comes from the previous catalog.
-        r.put("catalog", CatalogRefresh.refresh(CatalogRefresh.PAGE_WAIT_SECONDS).word());
-        // The simulation must be read IN FULL: the "is locked" messages of the protected
-        // packages take up almost a hundred lines on their own, and an early cut would fall
-        // in the middle of the list of updates, making packages that do have one show as
-        // "no update". The cut is made only on what is shown on screen.
-        // -U: the catalog is CatalogRefresh's, refreshed above or still downloading; without it the simulation would
-        // start a catalog update of its own and wait for pkg's lock.
-        String dryFull = SystemApi.out("pkg upgrade -n -U 2>&1");
-        String[] dryLines = dryFull.split("\n");
-        StringBuilder shown = new StringBuilder();
-        int skipped = 0;
-        for (String l : dryLines) {
-            if (l.contains("is locked and may not be modified") || l.startsWith("Checking for upgrades")) { skipped++; continue; }
-            shown.append(l).append("\n");
-        }
-        String dry = dryFull;   // the analysis uses the full text
-        r.put("dryRun", shown.toString().trim()
-                + (skipped > 0 ? I18n.tr("server.w.updatesStatus.1", java.util.Map.of("skipped", String.valueOf(skipped))) : ""));
-        r.put("upToDate", dry.contains("Your packages are up to date"));
-        // The plan of the packages nobody protects, with its fingerprint (UPDATES-LIKE-MAIL.md, stage 4): "Update
-        // everything" lists its changes in its confirmation and sends the fingerprint, and the step runs that plan only.
+        JSONObject r = new JSONObject().put("catalog", CatalogRefresh.refresh(CatalogRefresh.PAGE_WAIT_SECONDS).word());
         JSONObject plain = plainPlan();
-        JSONObject plainShown = new JSONObject(plain.toString());
-        String plainOutput = plainShown.optString("output", "");
-        if (plainOutput.length() > 6000) plainShown.put("output", "...\n" + plainOutput.substring(plainOutput.length() - 6000));
-        r.put("plan", plainShown).put("signature", plain.optString("signature", ""));
-
-        // Which panel packages would be touched, and which are protected by the lock.
-        JSONArray affected = new JSONArray();
-        JSONArray st = SystemApi.packagesStatus().getJSONArray("packages");
-        for (int i = 0; i < st.length(); i++) {
-            JSONObject p = st.getJSONObject(i);
-            if (!p.getBoolean("installed")) continue;
-            if (dry.contains(p.getString("name") + ":")) {
-                affected.put(new JSONObject().put("name", p.getString("name"))
-                        .put("locked", p.getBoolean("locked")));
-            }
-        }
-        r.put("affectedPanelPackages", affected);
-        // The protected ones do not appear in pkg upgrade -n: their versions must be
-        // read separately.
-        LockedUpdates locked = lockedUpdates();
-        r.put("lockedUpdates", locked.list());
-        // If the read did not answer, the empty list must NOT become a green tick.
-        r.put("lockedUpdatesError", locked.error());
-        r.put("mycnfIssues", SystemApi.mycnfRemovedIn84());
-
-        // Base system: kernel and userland compared. If they differ, a restart is missing.
-        String k = SystemApi.out("freebsd-version -k"), ru = SystemApi.out("freebsd-version -r"), u = SystemApi.out("freebsd-version -u");
-        r.put("kernel", k).put("running", ru).put("userland", u);
-        r.put("rebootPending", !k.isEmpty() && !ru.isEmpty() && !k.equals(ru));
-
-        String audit = SystemApi.out("pkg audit -F 2>&1");
-        r.put("audit", audit.length() > 4000 ? audit.substring(audit.length() - 4000) : audit);
-
-        // Cross-check vulnerabilities <-> lock: a locked package does NOT receive the security
-        // patches. Knowing this is the point: the lock protects from unexpected changes, it is
-        // not a state to stay in forever.
-        JSONArray vuln = new JSONArray();
-        String lockedList = SystemApi.out("pkg lock -l 2>/dev/null");
-        java.util.regex.Matcher m = java.util.regex.Pattern
-                .compile("(?m)^(\\S+?)-[0-9][^\\s]* is vulnerable:").matcher(audit);
-        java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<>();
-        while (m.find()) seen.add(m.group(1));
-
-        // Which packages have a newer version in the catalog, PROTECTED ONES INCLUDED.
-        // The simulation skips the protected ones, so from there you cannot tell; pkg
-        // version can.
-        //
-        // Before, a vulnerable and protected package always became "PROTECTED: the patch
-        // will NOT be applied", even when the catalog had nothing newer: with
-        // nginx 1.30.4,3 the same page said both "the lock blocks the patch" and "no
-        // update in your branch", and it was not clear whether the patch existed.
-        java.util.Set<String> upgradableCount = new java.util.HashSet<>();
-        for (String line : SystemApi.out("pkg version -U -vRL= 2>/dev/null").split("\n")) {
-            String[] fields = line.trim().split("\\s+");
-            if (fields.length < 2 || !"<".equals(fields[1])) continue;
-            int t = fields[0].lastIndexOf('-');
-            if (t > 0) upgradableCount.add(fields[0].substring(0, t));
-        }
-        // "Is the patch there?" is told by the VuXML ranges next to the catalog.
-        JSONObject fixes = seen.isEmpty() ? null : org.daemoxcp.web.system.PackagePlan.fixes();
-        for (String name : seen) {
-            boolean lk = SystemApi.isLockedIn(lockedList, name);
-            boolean c = upgradableCount.contains(name);
-            boolean panel = false;
-            for (String[] pp : SystemApi.PANEL_PACKAGES) if (pp[0].equals(name)) panel = true;
-            JSONObject v = new JSONObject().put("name", name).put("locked", lk)
-                    .put("panelPackage", panel)
-                    .put("updateAvailable", c)
-                    .put("fixedByUpgrade", !lk && (c || dry.contains("\t" + name + ": ")));
-            if (fixes != null && fixes.optBoolean("success") && fixes.getJSONObject("packages").has(name))
-                v.put("fix", fixes.getJSONObject("packages").getJSONObject(name));
-            vuln.put(v);
-        }
-        if (fixes != null && !fixes.optBoolean("success")) r.put("fixesError", fixes.optString("error"));
-        r.put("vulnerable", vuln);
-
-        r.put("success", true);
-        return r;
+        JSONObject shown = new JSONObject(plain.toString());
+        String output = shown.optString("output", "");
+        if (output.length() > 6000) shown.put("output", "...\n" + output.substring(output.length() - 6000));
+        return r.put("plan", shown).put("signature", plain.optString("signature", "")).put("success", true);
     }
 
     /** true if between the two versions the digits that matter for that package change. */
@@ -257,14 +143,6 @@ final class PackageUpdates {
     }
 
     /**
-     * The protected packages' updates and why their read did not answer (an empty string if it went well). The list
-     * alone is not enough to decide what to show: empty can mean "there is nothing to update" or "I could not ask",
-     * and the two things are not alike at all. Returned together: until 28/11/2026 the reason was left in a field of
-     * the handler, which has one instance for every request (Routes), where two requests could read each other's.
-     */
-    record LockedUpdates(JSONArray list, String error) { }
-
-    /**
      * What the step of the packages nobody protects says when pkg did not do what the plan said, true to what
      * happened (UPDATES-LIKE-MAIL.md stage 6, 21/12/2026): until then a pkg that stopped with an error before
      * installing anything was reported as "Upgrade done, but the result does not match the approved plan".
@@ -279,45 +157,6 @@ final class PackageUpdates {
         if (code != 0 && unchanged) problems.add(I18n.tr("server.packageJobs.nothingChanged"));
         else if (notFollowed) problems.add(I18n.tr(code == 0 ? "server.w.runGuidedUpgrade.13" : "server.packageJobs.planNotFollowed"));
         return problems;
-    }
-
-    /**
-     * Available versions for the LOCKED packages, for the updates' status: what would change on the PROTECTED
-     * packages if we unlocked them. A different command from `pkg upgrade -n` is needed: that one skips the locked
-     * ones and does not say which version they would go to. `pkg version -vRL=` instead compares installed and index
-     * also for the locked ones.
-     */
-    static LockedUpdates lockedUpdates() {
-        // With `2>/dev/null` and out() a fault became an empty string, that is an empty
-        // list, that is the green tick "no update available for the protected ones".
-        CommandResult ev = outcome("pkg version -vRL=");
-        CommandResult el = outcome("pkg lock -l");
-        if (!ev.succeeded() || !el.succeeded()) {
-            CommandResult broken = !ev.succeeded() ? ev : el;
-            String command = !ev.succeeded() ? "pkg version -vRL=" : "pkg lock -l";
-            String error = (broken.exitCode() < 0
-                    ? I18n.tr("server.w.cmdError", java.util.Map.of("cmd", String.valueOf(command)))
-                    : I18n.tr("server.w.cmdCode", java.util.Map.of("cmd", String.valueOf(command), "c", String.valueOf(broken.exitCode()))))
-                    + (broken.output().isEmpty() ? "" : ": " + broken.output());
-            return new LockedUpdates(new JSONArray(), error);
-        }
-        String v = ev.output();
-        String locked = el.output();
-        JSONArray arr = new JSONArray();
-        for (String line : v.split("\n")) {
-            java.util.regex.Matcher m = java.util.regex.Pattern
-                    .compile("^(\\S+)-([^\\s-]+)\\s+<\\s+.*\\(.*has ([^)]+)\\)").matcher(line.trim());
-            if (!m.find()) continue;
-            String name = m.group(1), cur = m.group(2), avail = m.group(3);
-            if (!SystemApi.isLockedIn(locked, name)) continue;
-            boolean isMajor = significantJump(name, cur, avail);
-            JSONObject row = new JSONObject().put("name", name).put("current", cur)
-                    .put("available", avail).put("majorJump", isMajor);
-            JSONObject ad = advisoryFor(name, isMajor);
-            if (ad != null) row.put("advisory", ad);
-            arr.put(row);
-        }
-        return new LockedUpdates(arr, "");
     }
 
     /** Nothing nobody protects is left to update: read from the plan, false when it cannot be read. */

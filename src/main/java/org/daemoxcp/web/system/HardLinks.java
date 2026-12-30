@@ -39,7 +39,9 @@ public final class HardLinks {
     static Predicate<String> write = assignment -> Shell.run(Duration.ofSeconds(10), "/sbin/sysctl", assignment).success();
 
     /** At every start (RootPartStart.bootRepairs), as root. */
-    public static void ensureAtBoot() {
+    public static void ensureAtBoot() { HandEdits.tend(place()); }
+
+    private static void write() {
         try {
             List<String> done = apply();
             if (!done.isEmpty()) LOGGER.info("[HardLinks] DONE: " + String.join("; ", done));
@@ -49,6 +51,8 @@ public final class HardLinks {
     }
 
     static final SysctlConf.Setting SETTING = new SysctlConf.Setting(NAME, "1", MARK);
+
+    static HandEdits.Place place() { return SysctlConf.place("hard-links", sysctlConf, List.of(SETTING), HardLinks::write); }
 
     /** The running value and the file; what changed. */
     static List<String> apply() throws IOException {

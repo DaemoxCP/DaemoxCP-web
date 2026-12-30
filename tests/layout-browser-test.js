@@ -35,7 +35,7 @@ const changes = [];
 // English (language-menu.xx.html), and /home3 the one of three languages.
 const SWITCH = /<div class="dropdown lang-switch">[\s\S]*?<\/ul><\/div>/g;
 let menuSwaps = 0;
-const PAGE_FILES = { '/index': 'index', '/home': 'home', '/home3': 'home', '/updates': 'updates', '/server': 'server', '/cron': 'cron', '/mysql_ssl': 'mysqlssl', '/account': 'account' };
+const PAGE_FILES = { '/index': 'index', '/home': 'home', '/home3': 'home', '/updates': 'updates', '/server': 'server', '/security': 'security', '/cron': 'cron', '/mysql_ssl': 'mysqlssl', '/account': 'account' };
 
 async function serveRoute(route) {
     const req = route.request();
@@ -86,7 +86,7 @@ async function textValue(page, sel) { return (await page.textContent(sel)).repla
     const sections = await page.$$eval('.sidebar-section-title', e => e.map(x => x.textContent.trim()));
     isTrue('four sections: ' + sections.join(', '), JSON.stringify(sections) === JSON.stringify([IT['nav.section.sites'], IT['nav.section.databases'], IT['nav.section.services'], IT['nav.section.system']]));
     const entries = await page.$$eval('.sidebar-link', e => e.map(x => x.textContent.trim()));
-    isTrue(entries.length + ' entries, from Home to Settings', entries.length === 20 && entries[0] === IT['nav.home'] && entries[entries.length - 1] === IT['nav.settings']);
+    isTrue(entries.length + ' entries, from Home to Settings', entries.length === 21 && entries[0] === IT['nav.home'] && entries[entries.length - 1] === IT['nav.settings']);
     const serviceLinks = await page.$$eval('.sidebar-section', (s, title) => {
         const section = s.find(x => x.querySelector('.sidebar-section-title').textContent.trim() === title);
         return section ? [...section.querySelectorAll('.sidebar-link')].map(a => a.getAttribute('href')) : [];
@@ -141,7 +141,7 @@ async function textValue(page, sel) { return (await page.textContent(sel)).repla
         && JSON.stringify(await page.$$eval('.sidebar-section-title', e => e.map(x => x.textContent.trim()))) === JSON.stringify([EN['nav.section.sites'], EN['nav.section.databases'], EN['nav.section.services'], EN['nav.section.system']])
         && await textValue(page, '.topbar-title') === EN['nav.section.system'] + ' › ' + EN['nav.cron'] && await textValue(page, '#logoutButton') === EN['nav.logout']);
     isTrue('English ticked, and the footer in English', await ticked() === 'en'
-        && (await textValue(page, 'footer')).includes(EN['footer.text']));
+        && (await textValue(page, 'footer')).replace(/( DaemoxCP \w+) \d+\.\d+\.\d+,/, '$1 {version},').includes(EN['footer.textVersion']));
     isTrue('the scripts\' dictionary is the English one', await page.evaluate(updates => window.I18N_LANG === 'en' && t('nav.updates') === updates, EN['nav.updates']));
     if (shotsDir) await page.screenshot({ path: path.join(shotsDir, 'frame-english.png') });
     await choose('en');

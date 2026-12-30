@@ -1,9 +1,10 @@
 package org.daemoxcp.web.system;
 
+import org.daemoxcp.web.util.DiskCopy;
+import org.daemoxcp.web.util.FileText;
 import org.daemoxcp.web.util.Shell;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -115,6 +116,7 @@ public final class HostPhp {
     /** Why the server's PHP cannot be removed now, or null. */
     static String notRemovable(List<String> pkgs) {
         if (pkgs.isEmpty()) return "the server has no PHP";
+        if (SitesToJails.fresh()) return "the server's PHP is not the panel's: somebody installed it for something of their own";
         if (!SitesToJails.moved()) return "the sites do not run in the jails yet: move them first";
         List<String> onHost = SitesToJails.onHost();
         // Until 18/12/2026 a sites' folder that could not be read was "no site on the server's PHP", and it could go.
@@ -275,13 +277,13 @@ public final class HostPhp {
         for (String c : CONFIG) {
             Path from = Path.of(etc, c);
             if (Files.isRegularFile(from, LinkOption.NOFOLLOW_LINKS)) {
-                Files.copy(from, b.resolve(c), StandardCopyOption.COPY_ATTRIBUTES, LinkOption.NOFOLLOW_LINKS);
+                DiskCopy.copy(from, b.resolve(c), StandardCopyOption.COPY_ATTRIBUTES, LinkOption.NOFOLLOW_LINKS);
                 n++;
             } else if (Files.isDirectory(from, LinkOption.NOFOLLOW_LINKS)) {
                 Files.createDirectory(b.resolve(c));
                 try (Stream<Path> s = Files.list(from)) {
                     for (Path f : s.filter(x -> Files.isRegularFile(x, LinkOption.NOFOLLOW_LINKS)).toList()) {
-                        Files.copy(f, b.resolve(c).resolve(f.getFileName().toString()), StandardCopyOption.COPY_ATTRIBUTES, LinkOption.NOFOLLOW_LINKS);
+                        DiskCopy.copy(f, b.resolve(c).resolve(f.getFileName().toString()), StandardCopyOption.COPY_ATTRIBUTES, LinkOption.NOFOLLOW_LINKS);
                         n++;
                     }
                 }
@@ -324,7 +326,7 @@ public final class HostPhp {
             Path at = Path.of(etc, c), kept = b.resolve(c);
             if (Files.isRegularFile(kept, LinkOption.NOFOLLOW_LINKS)) {
                 if (!Files.exists(at, LinkOption.NOFOLLOW_LINKS) || c.equals("php.ini")) {
-                    AtomicReplace.text(at, Files.readString(kept, StandardCharsets.UTF_8), "rw-r--r--");
+                    AtomicReplace.text(at, FileText.read(kept), "rw-r--r--");
                     n++;
                 }
             } else if (Files.isDirectory(kept, LinkOption.NOFOLLOW_LINKS)) {
@@ -334,7 +336,7 @@ public final class HostPhp {
                     for (Path f : s.toList()) {
                         Path to = at.resolve(f.getFileName().toString());
                         if (!Files.exists(to, LinkOption.NOFOLLOW_LINKS)) {
-                            AtomicReplace.text(to, Files.readString(f, StandardCharsets.UTF_8), "rw-r--r--");
+                            AtomicReplace.text(to, FileText.read(f), "rw-r--r--");
                             n++;
                         }
                     }

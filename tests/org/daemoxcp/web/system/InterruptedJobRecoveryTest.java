@@ -410,6 +410,30 @@ public class InterruptedJobRecoveryTest {
                 done.contains("all verified") && !Files.exists(PackageQueue.running()) && PackageQueue.holder() == null
                         && f.restarted.equals(List.of("nginx")));
 
+        System.out.println("== 4a. Put in order by the installation, where no panel is on (PackageJobWatch.putInOrder)");
+        clean();
+        f = upgradedNginx();
+        check("nothing left halfway: nothing done", !PackageJobWatch.leftHalfway() && PackageJobWatch.putInOrder(() -> "RELOCKED ", f, 1).isEmpty());
+        writeTrace(trace("guid-14a", before(), servicesBefore()));
+        Files.writeString(PackageQueue.list, "nginx-probe\n");
+        check("a list and a trace of a dead job: both are said", PackageJobWatch.leftHalfway());
+        int[] times = {0};
+        String ordered = PackageJobWatch.putInOrder(() -> {
+            // The first time pkg does not lock one of them: the list stays, and it is tried again.
+            if (++times[0] < 2) return "not yet ";
+            try { Files.delete(PackageQueue.list); } catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
+            return "RELOCKED ";
+        }, f, 1);
+        check("  the packages protected again, then the job completed (" + ordered + ")", times[0] == 2 && ordered.startsWith("not yet RELOCKED ")
+                && ordered.contains("all verified") && !Files.exists(PackageQueue.running()) && f.restarted.equals(List.of("nginx")));
+        check("  and a new job takes the turn", PackageQueue.take("guid-14b", "fail2ban") == null);
+        PackageQueue.release("guid-14b");
+        Files.writeString(PackageQueue.list, "nginx-probe\n");
+        times[0] = 0;
+        PackageJobWatch.putInOrder(() -> { times[0]++; return ""; }, upgradedNginx(), 1);
+        check("one that never succeeds does not go on for ever", times[0] == 24 && Files.exists(PackageQueue.list));
+        Files.delete(PackageQueue.list);
+
         System.out.println("== 4b. No real job over the trace of a dead one");
         clean();
         writeTrace(trace("guid-15", before(), servicesBefore()));

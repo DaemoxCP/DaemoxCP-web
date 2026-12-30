@@ -99,7 +99,8 @@ planted, the suite, the VM, the browser; the old panel's state rehearsed before 
 
 0. **Measured** (section 3). Done.
 1. **The jails.** A version's jail made and removed from the panel, as root: its dataset (`zroot/daemoxcp-php/<ver>`),
-   `base.txz` checked against the release's `MANIFEST`, patched to the host's level, its packages (the version's PHP
+   `base.txz` checked against the release's `MANIFEST` (since 28/12/2026 the one in FreeBSD's signed package
+   `freebsd-release-manifests`; the unsigned one beside it only for a release the package does not have yet, and the log says so), patched to the host's level, its packages (the version's PHP
    and the extensions the host has), its `/etc/jail.conf.d/<name>.conf` (`ip4=inherit`, `devfs_ruleset=4`,
    `enforce_statfs=2`, no `allow.*`), started at boot, MySQL's socket folder mounted read-only (choice 1). PHP-FPM's
    example pool removed before it starts.
@@ -137,7 +138,7 @@ stages 2 and 3, which touch the same code.
   ready jail, 554 MB. The steps: the dataset `<pool>/daemoxcp_php/phpXY` at `/usr/local/daemoxcp_php/phpXY`; the
   release's `MANIFEST`, then `base.txz`, extracted only if its SHA-256 is the MANIFEST's, then deleted; `freebsd-update -b
   <jail> --currently-running <release>` to the host's patch, checked; `/etc/jail.conf.d/daemoxcp_phpXY.conf` and its
-  fstab, `jail_enable` and `jail_list`, started; the host's package repositories copied in and the catalogue fetched;
+  fstab, their own service (`daemoxcp_php_jails`: `jail_enable` and `jail_list` stay the administrator's), started; the host's package repositories copied in and the catalogue fetched;
   PHP with the host's extensions the version has (on 8.5: all of them; OPcache is in PHP 8.5's core, its package does
   not exist), its modules compared with the host's; PHP-FPM's example pool removed, PHP-FPM off; `php.ini` the host's
   (see section 7) and the panel's isolation file.

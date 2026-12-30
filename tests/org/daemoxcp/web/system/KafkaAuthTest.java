@@ -68,6 +68,19 @@ public class KafkaAuthTest {
                 connect.contains("config.providers.file.param.allowed.paths=" + KafkaAuth.DIR + "\n")
                         && connect.contains("rest.extension.classes=org.apache.kafka.connect.rest.basic.auth.extension.BasicAuthSecurityRestExtension"));
         String base = "process.roles=broker,controller\nlisteners=PLAINTEXT://127.0.0.1:9092,CONTROLLER://127.0.0.1:9093\n";
+        String own = base + "\n" + server.replace("listeners=SASL_PLAINTEXT://127.0.0.1:9092,", "listeners=SASL_PLAINTEXT://192.0.2.5:9092,")
+                .replace("user_connect=\"C0nnect\"", "user_connect=\"C0nnect\" user_ann=\"An9\"") + "log.retention.hours=24\n# mine\n";
+        String other = KafkaAuth.serverPiece("N3w", "N3wC", "N3wT"), given = KafkaAuth.withPasswords(own, other);
+        check("changed by hand: with the same passwords it runs with the panel's", KafkaAuth.runsWith(own, server) && !KafkaAuth.runsWith(own, other));
+        check("  other passwords given: only those, every other word stays", given.equals(own.replace("P4nel", "N3w").replace("C0nnect", "N3wC").replace("C0ntroller", "N3wT"))
+                && given.contains("192.0.2.5:9092") && given.contains("user_ann=\"An9\"") && given.endsWith("log.retention.hours=24\n# mine\n") && KafkaAuth.runsWith(given, other));
+        check("  the page has the lines that differ, and no password", !KafkaAuth.lines(own, server).equals(KafkaAuth.lines(base + "\n" + server, server))
+                && KafkaAuth.lines(own, server).contains("listeners=SASL_PLAINTEXT://192.0.2.5:9092,") && KafkaAuth.lines(own, server).contains("user_ann=\"\u2026\"")
+                && !KafkaAuth.lines(own, server).contains("P4nel") && !KafkaAuth.lines(own, server).contains("An9") && !KafkaAuth.lines(own, server).contains("log.retention"));
+        check("  other passwords are no difference", KafkaAuth.lines(base + "\n" + other, server).equals(KafkaAuth.lines(base + "\n" + server, server)));
+        check("  the panel's asked for: its piece, and what was added after it", KafkaAuth.withPiece(own, server).equals(base + "\n" + server + "log.retention.hours=24\n# mine\n")
+                && KafkaAuth.withPiece(base, server).equals(base + "\n" + server) && KafkaAuth.withPiece(base + "\n" + other, server).equals(base + "\n" + server));
+        check("  a line that says again one of the panel's goes with it", KafkaAuth.withPiece(base + "\n" + server + "listeners=PLAINTEXT://:9092\n", server).equals(base + "\n" + server));
         check("the piece taken away gives back the configuration of before", KafkaAuth.withoutPiece(base + "\n" + server).equals(base)
                 && KafkaAuth.withoutPiece(base).equals(base));
         check("a configuration runs with the piece it holds, a line of the administrator's after it or not",
@@ -265,10 +278,10 @@ public class KafkaAuthTest {
                 web.contains("class KafkaApi") && web.contains("class KafkaEventStream") && bare == 0);
         check("KafkaAuth never puts a password on a command line (no kafka-configs --add-config, no --add-scram)",
                 !auth.contains("--add-config") && !auth.contains("--add-scram"));
-        int on = auth.indexOf("            if (on()) {\n                writeFiles(true);"), same = auth.indexOf("if (samePasswords()) return true;", on);
+        int on = auth.indexOf("            if (on()) {\n                writeFiles(true);"), same = auth.indexOf("boolean same = samePasswords();", on);
         check("at every start, Kafka on with passwords that are not the panel's: given the panel's again, as at the switch",
-                on > 0 && same > on && auth.indexOf("return turnOn();", same) > same
-                        && auth.indexOf("return turnOn();", same) < auth.indexOf("LOGGER.info(\"[KafkaAuth] Kafka has no authentication yet"));
+                on > 0 && same > on && auth.indexOf("return turnOn(whole);", same) > same
+                        && auth.indexOf("return turnOn(whole);", same) < auth.indexOf("LOGGER.info(\"[KafkaAuth] Kafka has no authentication yet"));
         // Since 06/12/2026 the services script names only the Home's services (PAGES-SHAPE.md section 9): no Kafka command
         // left in it to authenticate (until then kafka-topics with the panel's file and curl with the REST password, -K).
         String script = new org.daemoxcp.web.scripts.Services().getScriptContent();

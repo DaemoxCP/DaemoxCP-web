@@ -140,14 +140,13 @@ public final class SiteAcme {
     /** What the page says of the site's certificate in use: its end, the days left, its issuer, its names. */
     public record InUse(Instant notAfter, long daysLeft, String issuer, List<String> names) {}
 
-    /** The site's certificate in use as its PEM text (read from ssl/, without a link), "" when there is none readable. */
+    /** The site's certificate in use, the one its nginx file names, as its PEM text; "" when there is none readable. */
     public static String certificateInUse(String site) {
-        try {
-            return SmallFiles.certificate(VirtualHost.sslFolder(site).resolve(site + ".crt"));
-        } catch (Exception e) {
-            return "";
-        }
+        return SiteConfig.certificate(site).text();
     }
+
+    /** Whether the site's file names a certificate somebody wrote there: Let's Encrypt's would not be used, and none is asked. */
+    static boolean another(String site) { return !SiteConfig.certificate(site).panels(); }
 
     /**
      * True when the two texts' first certificates are one and the same (their DER bytes): the site's form saved again
@@ -162,10 +161,10 @@ public final class SiteAcme {
         }
     }
 
-    /** The site's certificate in use (read from ssl/, without a link), or null when there is none readable. */
+    /** The site's certificate in use, or null when there is none readable. */
     public static InUse inUse(String site) {
         try {
-            String pem = SmallFiles.certificate(VirtualHost.sslFolder(site).resolve(site + ".crt"));
+            String pem = certificateInUse(site);
             if (pem.isEmpty()) return null;
             X509Certificate c = PemTls.certificates(pem).get(0);
             Instant end = c.getNotAfter().toInstant();
@@ -278,6 +277,8 @@ public final class SiteAcme {
 
     private static Translated order(String site, List<String> aliases, AcmeDns.Log log) throws IOException {
         if (!VirtualHost.acceptableName(site) || !VirtualHost.exists(site)) return Translated.of("server.acme.why.notSite", Map.of("site", site));
+        SiteConfig.Certificate named = SiteConfig.certificate(site);
+        if (!named.panels()) return Translated.of("server.acme.why.another", Map.of("path", String.valueOf(named.file())));
         List<String> names = names(site);
         if (aliases != null) {
             names = new ArrayList<>(List.of(site.toLowerCase(Locale.ROOT)));
@@ -445,6 +446,7 @@ public final class SiteAcme {
      */
     static Translated install(String site, Obtained got, String aliases, AcmeDns.Log log) throws IOException {
         SiteCertificateInstall.Outcome o = SiteCertificateInstall.install(site, got.leaf(), got.keyPem(), got.issuers(), aliases);
+        if (!o.ok() && SiteConfig.noPlace(o.why()) != null) return SiteConfig.noPlace(o.why());
         if (!o.ok()) return Translated.of("server.acme.why.installRefused", Map.of("why", org.daemoxcp.web.webserver.SSLWebServer.withoutPaths(o.why())));
         Files.deleteIfExists(keys.resolve(site + ".key"));
         Files.deleteIfExists(requests.resolve(site + ".csr"));
@@ -651,7 +653,7 @@ public final class SiteAcme {
             }
             AcmeLog.ensureQuietly();   // acme.sh removed or put back by hand: its log's rotation follows within a day
             List<String> sites = new ArrayList<>();
-            for (String site : VirtualHost.inventory()) if (on(site) && due(site) && !failedRecently(site)) sites.add(site);
+            for (String site : VirtualHost.inventory()) if (on(site) && !another(site) && due(site) && !failedRecently(site)) sites.add(site);
             String id = "renewals-" + System.currentTimeMillis();
             Path file = null;
             AcmeDns.Log log = null;
@@ -697,15 +699,15 @@ public final class SiteAcme {
             for (String site : VirtualHost.inventory()) {
                 InUse c = inUse(site);
                 State s = state(site);
-                boolean failed = s.on() && !s.ok();
+                boolean renewed = s.on() && !another(site), failed = renewed && !s.ok();
                 if (c != null && c.daysLeft() >= withinDays && !failed) continue;
-                JSONObject o = new JSONObject().put("site", site).put("letsEncrypt", s.on()).put("lastOk", !failed).put("why", s.why() == null ? "" : s.why().here());
+                JSONObject o = new JSONObject().put("site", site).put("letsEncrypt", renewed).put("lastOk", !failed).put("why", s.why() == null ? "" : s.why().here());
                 String text;
                 if (c == null) text = org.daemoxcp.web.i18n.I18n.tr("server.report.site.unreadable");
                 else {
                     o.put("days", c.daysLeft()).put("expired", c.notAfter().isBefore(clock.get()));
                     text = org.daemoxcp.web.i18n.I18n.tr("server.report.site.line", Map.of("date", c.notAfter().toString(), "n", String.valueOf(c.daysLeft()),
-                            "source", org.daemoxcp.web.i18n.I18n.tr(s.on() ? "server.report.site.le" : "server.report.site.notRenewed")));
+                            "source", org.daemoxcp.web.i18n.I18n.tr(renewed ? "server.report.site.le" : "server.report.site.notRenewed")));
                 }
                 if (failed) text += " " + org.daemoxcp.web.i18n.I18n.tr("server.report.site.lastFailed", Map.of("why", ReportData.shorten(s.why() == null ? "" : s.why().here(), 200)));
                 out.put(o.put("text", text));

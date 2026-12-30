@@ -3,6 +3,7 @@ package org.daemoxcp.web.handlers.system;
 import java.sql.ResultSet;
 import org.daemoxcp.web.Main;
 import org.daemoxcp.web.i18n.I18n;
+import org.daemoxcp.web.util.FileText;
 import org.json.JSONArray;
 
 /**
@@ -120,7 +121,7 @@ final class SystemMysql84 {
     /** my.cnf's text, "" if there is none. */
     static String mycnf() {
         try {
-            return java.nio.file.Files.readString(java.nio.file.Path.of(SystemApi.MYCNF));
+            return FileText.read(java.nio.file.Path.of(SystemApi.MYCNF));
         } catch (java.io.IOException | RuntimeException e) {
             return "";
         }

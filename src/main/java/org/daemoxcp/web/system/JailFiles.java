@@ -1,10 +1,10 @@
 package org.daemoxcp.web.system;
 
-import java.io.ByteArrayOutputStream;
+import org.daemoxcp.web.util.FileText;
+import org.daemoxcp.web.util.OthersFile;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -133,24 +133,15 @@ public final class JailFiles {
             if (a == null) throw new NoSuchFileException(file.toString());
             if (!a.isRegularFile()) throw new IOException(file + " is not a regular file");
             if (a.size() > max) throw new TooLarge(file, max);
-            try (SeekableByteChannel c = d.newByteChannel(name, Set.of(StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS))) {
-                ByteArrayOutputStream out = new ByteArrayOutputStream((int) Math.min(a.size(), max));
-                ByteBuffer b = ByteBuffer.allocate(64 * 1024);
-                long total = 0;
-                while (c.read(b) > 0) {
-                    total += b.position();
-                    if (total > max) throw new TooLarge(file, max);
-                    out.write(b.array(), 0, b.position());
-                    b.clear();
-                }
-                return out.toByteArray();
-            }
+            byte[] b = OthersFile.read(d, name, (int) Math.min(max, Integer.MAX_VALUE - 16) + 1);
+            if (b.length > max) throw new TooLarge(file, max);
+            return b;
         }
     }
 
-    /** The file's text (UTF-8). */
+    /** The file's text ({@link FileText}). */
     public static String read(Path root, Path file) throws IOException {
-        return new String(readBytes(root, file), StandardCharsets.UTF_8);
+        return FileText.of(readBytes(root, file));
     }
 
     /**
@@ -168,6 +159,10 @@ public final class JailFiles {
      * it is moved over the old one, so that no moment shows the text with another group; -1 keeps root's.
      */
     public static void replace(Path root, Path file, String text, String permissions, int gid) throws IOException {
+        replace(root, file, FileText.bytes(text), permissions, gid);
+    }
+
+    static void replace(Path root, Path file, byte[] bytes, String permissions, int gid) throws IOException {
         try (SecureDirectoryStream<Path> d = open(root, file.getParent())) {
             Path name = file.getFileName();
             removeLeftovers(d, name.toString(), Instant.now());
@@ -185,7 +180,7 @@ public final class JailFiles {
             try {
                 Set<OpenOption> create = Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
                 try (SeekableByteChannel c = d.newByteChannel(tmp, create)) {
-                    ByteBuffer b = ByteBuffer.wrap(text.getBytes(StandardCharsets.UTF_8));
+                    ByteBuffer b = ByteBuffer.wrap(bytes);
                     while (b.hasRemaining()) c.write(b);
                 }
                 PosixFileAttributeView view = d.getFileAttributeView(tmp, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
@@ -208,8 +203,9 @@ public final class JailFiles {
             if (attributes(d, name) != null) return false;
             Set<OpenOption> create = Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
             try (SeekableByteChannel c = d.newByteChannel(name, create)) {
-                ByteBuffer b = ByteBuffer.wrap(text.getBytes(StandardCharsets.UTF_8));
+                ByteBuffer b = ByteBuffer.wrap(FileText.bytes(text));
                 while (b.hasRemaining()) c.write(b);
+                if (c instanceof java.nio.channels.FileChannel f) f.force(true);   // a copy kept before a change: on the disk before it
             }
             d.getFileAttributeView(name, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS)
                     .setPermissions(PosixFilePermissions.fromString(permissions == null ? "rw-r--r--" : permissions));

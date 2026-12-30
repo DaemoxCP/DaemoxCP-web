@@ -89,7 +89,7 @@ public final class KafkaOperation {
     /** A turn as it is shown: what holds it and since when. */
     private static String described(Turn t) {
         long min = (System.currentTimeMillis() - t.start()) / 60000;
-        return t.description() + ", " + (min < 1 ? I18n.tr("server.turn.justStarted")
+        return I18n.forReader(t.description()) + ", " + (min < 1 ? I18n.tr("server.turn.justStarted")
                 : min == 1 ? I18n.tr("server.turn.running.one")
                 : I18n.tr("server.turn.running.other", java.util.Map.of("n", String.valueOf(min))));
     }

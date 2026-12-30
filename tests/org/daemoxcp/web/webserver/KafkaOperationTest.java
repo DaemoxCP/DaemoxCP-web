@@ -38,7 +38,8 @@ public class KafkaOperationTest {
         check("free at first", KafkaOperation.holder() == null);
         check("taken by a first operation", KafkaOperation.take("a", "a full reset of Kafka") == null);
         String refused = KafkaOperation.take("b", "the creation of a connector");
-        check("a second one refused, told who holds it (" + refused + ")", refused != null && refused.contains("a full reset of Kafka"));
+        check("a second one refused, told who holds it, in its reader's language (" + refused + ")", refused != null
+                && refused.contains(org.daemoxcp.web.i18n.I18n.forReader("a full reset of Kafka")));
         KafkaOperation.release("b");
         check("  released only by its owner: the second one cannot free it", KafkaOperation.holder() != null);
         KafkaOperation.release("a");
@@ -67,7 +68,7 @@ public class KafkaOperationTest {
         // Starting, stopping and repairing the services since 06/12/2026 (until then a start could run in the middle of a
         // migration or of a change of the settings, which restart them), and the backup before the move (until then two
         // could be made in the same second, in the same folder).
-        List<String> changing = List.of("create_topic", "delete_topic", "orphan_topics_delete", "pause_connector", "resume_connector",
+        List<String> changing = List.of("create_topic", "delete_topic", "orphan_topics_delete", "resume_connector",
                 "restart_connector", "copy_connector_again", "delete_connector", "cleanup_failed_connectors", "update_broker_config",
                 "update_memory_config", "migration_set_compression", "migration_restore_connectors", "kafka_upgrade_4x", "migration_start",
                 "start_all", "stop_all", "repair", "migration_backup");
@@ -86,9 +87,10 @@ public class KafkaOperationTest {
         expectedTaking.add("kafka_uninstall");
         // 56 since 19/12/2026 (MYSQL-ACCOUNT-CERTS.md): the SSL page's Let's Encrypt (four), import, download and fix of the
         // shared client certificate's rights gone, the binding of accounts made by hand (three) come.
-        // 57 since 22/12/2026: a connector MySQL has left behind started again with a new copy.
+        // 57 since 22/12/2026: a connector MySQL has left behind started again with a new copy. 56 since 29/12/2026: the pause,
+        // which no page asked for, is gone.
         check("the table's " + actions.size() + " actions: those that take the turn are exactly the ones that change Kafka " + taking,
-                actions.size() == 57 && taking.equals(expectedTaking));
+                actions.size() == 56 && taking.equals(expectedTaking));
         java.util.Set<String> permitted = new java.util.TreeSet<>(Routes.KAFKA_ACTIONS.keySet());
         permitted.removeAll(actions);
         check("  the route's read permissions name only actions of the table" + (permitted.isEmpty() ? "" : ", not " + permitted), permitted.isEmpty());

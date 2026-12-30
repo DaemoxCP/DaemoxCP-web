@@ -180,7 +180,7 @@ public final class FtpUsers {
             JSONObject o = a.optJSONObject(i);
             User u = o == null ? null : user(o);
             if (u == null || out.stream().anyMatch(x -> x.name().equals(u.name()))) {
-                LOGGER.warning("[FtpUsers] entry " + (i + 1) + " of " + state + " is not one the panel writes: left out");
+                LOGGER.info("[FtpUsers] entry " + (i + 1) + " of " + state + " is not one the panel writes: left out");
                 continue;
             }
             out.add(u);
@@ -302,7 +302,7 @@ public final class FtpUsers {
             }
             if (!Files.isRegularFile(tableFile, LinkOption.NOFOLLOW_LINKS) || !Files.readString(tableFile).equals(want)) AtomicReplace.text(tableFile, want, "rw-r--r--");
         } catch (IOException e) {
-            LOGGER.warning("[FtpUsers] pf's file not written: " + e.getMessage());
+            LOGGER.log(org.daemoxcp.web.util.LinkTarget.level(e), "[FtpUsers] pf's file not written: " + e.getMessage());
         }
     }
 

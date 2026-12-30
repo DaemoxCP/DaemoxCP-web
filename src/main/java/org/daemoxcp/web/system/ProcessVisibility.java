@@ -38,7 +38,9 @@ public final class ProcessVisibility {
     static Predicate<String> write = assignment -> Shell.run(Duration.ofSeconds(10), "/sbin/sysctl", assignment).success();
 
     /** At every start (RootPartStart.bootRepairs), as root. */
-    public static void ensureAtBoot() {
+    public static void ensureAtBoot() { HandEdits.tend(place()); }
+
+    private static void write() {
         try {
             List<String> done = apply();
             if (!done.isEmpty()) LOGGER.info("[ProcessVisibility] DONE: " + String.join("; ", done));
@@ -46,6 +48,8 @@ public final class ProcessVisibility {
             LOGGER.warning("[ProcessVisibility] not applied: " + t.getMessage());
         }
     }
+
+    static HandEdits.Place place() { return SysctlConf.place("other-users", sysctlConf, SETTINGS, ProcessVisibility::write); }
 
     static List<String> apply() throws IOException {
         return SysctlConf.apply("ProcessVisibility", sysctlConf, read, write, SETTINGS);

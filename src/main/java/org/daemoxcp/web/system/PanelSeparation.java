@@ -523,7 +523,7 @@ public final class PanelSeparation {
     }
 
     /** The user of the process listening on the port, from sockstat. */
-    static String listener(int port) {
+    public static String listener(int port) {
         for (String l : Shell.run(Duration.ofSeconds(15), "sockstat", "-46l", "-p", String.valueOf(port)).outputTrim().split("\n")) {
             String[] f = l.trim().split("\\s+");
             if (f.length >= 6 && !"USER".equals(f[0]) && f[5].endsWith(":" + port)) return f[0];
@@ -535,7 +535,7 @@ public final class PanelSeparation {
      * True if a TLS server answers on the port: a handshake that completes, whatever certificate it shows (it is the web
      * part's own, maybe self-signed). In Java, not curl: FreeBSD's base has no curl.
      */
-    static boolean answers(int port) {
+    public static boolean answers(int port) {
         try {
             javax.net.ssl.SSLContext ctx = javax.net.ssl.SSLContext.getInstance("TLS");
             ctx.init(null, new javax.net.ssl.TrustManager[]{new javax.net.ssl.X509TrustManager() {

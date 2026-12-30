@@ -75,9 +75,9 @@ public class StoredNamesTest {
             Files.createSymbolicLink(dir.resolve("link.example.net.conf"), good);
             VirtualHost.vhosts = dir;
             List<String> names = VirtualHost.inventory();
-            check("only the names the panel gives, never a link nor a backup (" + names + ")", names.equals(List.of("site.example.net")));
-            check("  exists() agrees: a link and a name with a quote are not virtual hosts", VirtualHost.exists("site.example.net")
-                    && !VirtualHost.exists("link.example.net") && !VirtualHost.exists("a'b"));
+            check("only the names the panel gives, a link to somebody's own file too, never a backup (" + names + ")", names.equals(List.of("link.example.net", "site.example.net")));
+            check("  exists() agrees: a name with a quote is not a virtual host", VirtualHost.exists("site.example.net")
+                    && VirtualHost.exists("link.example.net") && !VirtualHost.exists("a'b"));
         } finally {
             VirtualHost.vhosts = saved;
             deleteTree(dir);

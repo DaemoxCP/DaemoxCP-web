@@ -1,0 +1,8 @@
+/* The Fail2ban page. A fieldset's legend that reads as the label of the fields beside it. */
+.guard-legend { float: none; font-size: 1rem; margin-bottom: .5rem; padding: 0; width: auto; }
+.guard-field { flex: 1 1 14rem; max-width: 24rem; }
+.guard-about ul { padding-left: 1.25rem; }
+.guard-about li { margin-bottom: .35rem; }
+.guard-commands dt { font-weight: 400; margin-top: .5rem; }
+.guard-commands dd { margin: 0; }
+.guard-commands code { overflow-wrap: anywhere; }

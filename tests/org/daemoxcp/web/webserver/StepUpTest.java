@@ -119,7 +119,6 @@ public class StepUpTest {
         check("PHP: reading (GET) does not", !route("/php_config_api").needsConfirmation("GET", null));
         check("PHP: checking a text (validate, validate_security) does not",
                 !route("/php_config_api").needsConfirmation("POST", "validate") && !route("/php_config_api").needsConfirmation("POST", "validate_security"));
-        check("MySQL: turning remote connections on needs it", route("/mysql_config_api").needsConfirmation("POST", "set_remote_connections"));
         check("MySQL: choosing who reaches it from outside needs it", route("/mysql_config_api").needsConfirmation("POST", "set_remote_access"));
         check("MySQL: validate_mycnf does not", !route("/mysql_config_api").needsConfirmation("POST", "validate_mycnf"));
         check("system: \"Update everything\" needs it", route("/system_api").needsConfirmation("POST", "update_everything"));

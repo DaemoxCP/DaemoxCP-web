@@ -88,7 +88,7 @@ public class MysqlTlsConfTest {
             String java = System.getProperty("java.home") + "/bin/java";
             String secrets = secrets();
             Shell.Result r = Shell.runPanelPart(Duration.ofMinutes(10), Map.of(), "/bin/sh", "-c", "umask 077 && exec \"$0\" \"$@\"", java,
-                    "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"), "-Dpanel.secrets=" + (secrets == null ? "" : secrets),
+                    "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"), "-Ddaemoxcp.by.hand.dir=" + System.getProperty("java.io.tmpdir"), "-Dpanel.secrets=" + (secrets == null ? "" : secrets),
                     "-cp", System.getProperty("java.class.path"), MysqlTlsConfTest.class.getName(), "--inside");
             System.out.print(r.output());
             boolean ran = r.output().contains("== 4. In the sources ==");
@@ -103,6 +103,7 @@ public class MysqlTlsConfTest {
             written(work);
             repair(work);
             settings();
+            changed();
             sources();
             moved(work);
             realMysql();
@@ -222,18 +223,50 @@ public class MysqlTlsConfTest {
                 && !MysqlTlsConf.on("OFF") && !MysqlTlsConf.on("0") && !MysqlTlsConf.on(null));
     }
 
+    /** What an administrator added to the panel's file stays there after a "Save" of the page. */
+    static void changed() throws Exception {
+        System.out.println("\n== 3b. The page's settings in a file that is there ==");
+        Map<String, String> s = new java.util.LinkedHashMap<>();
+        s.put("ssl-ca", "/a/ca.pem");
+        s.put("ssl-crl", null);
+        s.put("require_secure_transport", "ON");
+        String mine = "# mine\n[client]\nssl-ca = /client.pem\n\n[mysqld]\n# the old one\nssl_ca = /old.pem\nrequire-secure-transport=OFF\nssl-crl=/gone.pem\ntls_version = TLSv1.3\n\n[mysqldump]\nquick\n";
+        String now = MysqlTlsConf.with(mine, s);
+        check("each in the place of the one it has, the rest as it was", now.equals(mine.replace("ssl_ca = /old.pem", "ssl-ca=/a/ca.pem")
+                .replace("require-secure-transport=OFF", "require_secure_transport=ON").replace("ssl-crl=/gone.pem\n", "")));
+        check("  the second time nothing changes", MysqlTlsConf.with(now, s).equals(now));
+        check("one it did not have: after the others of [mysqld]", MysqlTlsConf.with("[mysqld]\nport=3306\n\n[client]\n", s).equals("[mysqld]\nport=3306\nssl-ca=/a/ca.pem\nrequire_secure_transport=ON\n\n[client]\n"));
+        check("no [mysqld], or nothing at all", MysqlTlsConf.with("", s).equals("[mysqld]\nssl-ca=/a/ca.pem\nrequire_secure_transport=ON\n")
+                && MysqlTlsConf.with("[client]\nuser=x\n", s).equals("[client]\nuser=x\n[mysqld]\nssl-ca=/a/ca.pem\nrequire_secure_transport=ON\n"));
+        Path dir = Files.createTempDirectory("tls-set"), f = dir.resolve("panel-ssl.cnf"), list = Files.writeString(dir.resolve("ca-crl.pem"), "x");
+        try {
+            Files.writeString(f, "# mine\n[mysqld]\nssl-crl=" + list + "\n");
+            Files.setPosixFilePermissions(f, java.nio.file.attribute.PosixFilePermissions.fromString("rw-rw-r--"));
+            MysqlTlsConf.set(f, s);
+            check("the list of revoked certificates that is there stays, and so do the file's permissions", Files.readString(f).equals("# mine\n[mysqld]\nssl-crl=" + list + "\nssl-ca=/a/ca.pem\nrequire_secure_transport=ON\n")
+                    && java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(f)).equals("rw-rw-r--"));
+            Files.delete(list);
+            MysqlTlsConf.set(f, s);
+            check("  without its file it goes: MySQL would have no TLS", !Files.readString(f).contains("ssl-crl"));
+        } finally {
+            Files.deleteIfExists(f);
+            Files.deleteIfExists(list);
+            Files.deleteIfExists(dir);
+        }
+    }
+
     static void sources() throws Exception {
         System.out.println("\n== 4. In the sources ==");
         String tls = Files.readString(Path.of("src/main/java/org/daemoxcp/web/handlers/mysql/MysqlTlsActions.java"));
         int at = tls.indexOf("static Applied configureMysqlSsl(");
         String configure = tls.substring(at, tls.indexOf("\n    }\n", at));
-        check("the TLS page writes panel-ssl.cnf only through MysqlTlsConf.write",
-                configure.contains("MysqlTlsConf.write(confPath, confContent)") && !configure.contains("writeString(java.nio.file.Path.of(confPath)")
+        check("the TLS page writes panel-ssl.cnf only through MysqlTlsConf.set, which changes only its own settings",
+                configure.contains("MysqlTlsConf.set(confPath, settings)") && !configure.contains("MysqlTlsConf.write(") && !configure.contains("writeString(java.nio.file.Path.of(confPath)")
                 && !configure.contains("mkdirs()"));
         String settings = Files.readString(Path.of("src/main/java/org/daemoxcp/web/handlers/mysql/MysqlConfigApi.java"));
         long direct = settings.lines().filter(l -> l.contains("Files.writeString(") || l.contains("Files.write(")).count();
         check("the MySQL settings page writes my.cnf only through writeMyCnf, and that in one move (" + direct + " Files.write)",
-                direct == 0 && Files.readString(Path.of("src/main/java/org/daemoxcp/web/system/MysqlConfigChange.java")).contains("AtomicReplace.bytesKeepingRights(real, content,")
+                direct == 0 && Files.readString(Path.of("src/main/java/org/daemoxcp/web/system/MysqlConfigChange.java")).contains("AtomicReplace.bytesKeepingRights(file, content,")
                 && settings.contains("MysqlConfigChange.write(file, content)") && settings.contains("public static void writeMyCnf(Path file, String content)"));
         int restore = settings.indexOf("private void restoreBackup(");
         String restoreBody = settings.substring(restore, settings.indexOf("\n    }\n", restore));
@@ -317,11 +350,11 @@ public class MysqlTlsConfTest {
             MysqlSocket.myCnfs = cnfs;
             MysqlSslDir.dir = realSsl;
         }
-        String main = Files.readString(Path.of("src/main/java/org/daemoxcp/web/Main.java"));
-        int run = main.indexOf("install_mysql.sh"), after = main.indexOf("MysqlTlsConf.afterInstallation(() -> {");
-        check("done right after the installation from the menu too", run > 0 && after > run && after < main.indexOf("waitForEnter();", run));
+        String main = Files.readString(Path.of("src/main/java/org/daemoxcp/web/ServerSetup.java"));
+        int run = main.indexOf("install_mysql.sh"), after = main.indexOf("MysqlTlsConf.afterInstallation(() -> ");
+        check("done right after the installation from the menu too", run > 0 && after > run && after < main.indexOf("private static String[] fail2ban()", run));
         check("  with the socket's move given to it, so that the list comes after", main.indexOf("SitePhp.mysqlToJails(", after) > after
-                && main.indexOf("SitePhp.mysqlToJails(", after) < main.indexOf("});", after));
+                && main.indexOf("SitePhp.mysqlToJails(", after) < main.indexOf(";", after));
         check("  the start's repair does it before it looks for the panel's file", order(Files.readString(
                 Path.of("src/main/java/org/daemoxcp/web/system/MysqlTlsConf.java")), "public static void ensureAtBoot()", "ownFile()", "MysqlCrl.conf()"));
     }

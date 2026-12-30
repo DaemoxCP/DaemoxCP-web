@@ -57,7 +57,7 @@ public class SSLWebServer {
     public static final java.util.Set<String> WEB_PART_PAGES = java.util.Set.of("/home", "/virtualhosts", "/add_vhost",
             "/cloudflare", "/files", "/website_backups", "/ftp", "/list_mysql_user_db", "/add_mysql_user_db", "/change-mysql-password",
             "/primary_keys", "/sql_import", "/sql_export", "/truncate_db", "/php_config", "/mysql_config", "/mysql_ssl", "/kafka",
-            "/updates", "/server", "/cron", "/admins", "/settings", "/account");
+            "/updates", "/server", "/security", "/cron", "/admins", "/settings", "/account");
 
     /**
      * The routes the web part serves itself: the sign-in page and its files, the dictionaries, the health check, and the
@@ -400,8 +400,9 @@ public class SSLWebServer {
     static void pageNotFound(HttpExchange exchange) throws IOException {
         String lang = org.daemoxcp.web.i18n.I18n.languageOf(exchange, null);
         exchange.getResponseHeaders().set("Cache-Control", "no-store");
-        byte[] body = org.daemoxcp.web.i18n.I18n.render(org.daemoxcp.web.content.PanelContent.getNotFoundHtml(), lang)
-                .getBytes(StandardCharsets.UTF_8);
+        // As for somebody who has not signed in, whoever asks: the page at the bottom does not say the version.
+        byte[] body = org.daemoxcp.web.i18n.I18n.render(org.daemoxcp.web.content.Layout.expand(org.daemoxcp.web.content.PanelContent.getNotFoundHtml(), lang,
+                java.util.Set.of(), org.daemoxcp.web.content.Layout.Viewer.NOBODY), lang).getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().set("Content-Type", "text/html; charset=UTF-8");
         exchange.getResponseHeaders().set("Content-Language", lang);
         exchange.sendResponseHeaders(404, body.length);
@@ -524,7 +525,11 @@ public class SSLWebServer {
             if (route.equals("/logout") && answer.head().status() == 200) SessionView.forget(token);
             if (answer.head().status() == 401 && WebSessions.ENDED.equals(out.getFirst(WebSessions.ENDED_HEADER))) SessionView.forget(token);
             // A change the root part made (the language, a confirmation): the next page asks it, not the answer of before.
-            else if (answer.head().status() / 100 == 2 && "POST".equals(exchange.getRequestMethod())) SessionView.changed(token);
+            else if (answer.head().status() / 100 == 2 && "POST".equals(exchange.getRequestMethod())) {
+                SessionView.changed(token);
+                // A ban made or ended from the Fail2ban page counts at the next request, not two seconds later.
+                if (route.equals("/system_api")) org.daemoxcp.web.system.BannedAddresses.changed();
+            }
             long length = answer.head().length();
             exchange.sendResponseHeaders(answer.head().status(), length);
             if (length == -1) return;
@@ -656,19 +661,20 @@ public class SSLWebServer {
     }
 
     /**
-     * An address fail2ban blocks gets nothing from the panel, sign-in pages included (BannedAddresses): behind
-     * Cloudflare's proxy pf only sees Cloudflare's addresses, so its block never stopped the visitor. A 403 that says
-     * why and how an administrator frees it, in the panel's language; the block lasts as fail2ban's.
+     * An address fail2ban or an administrator banned gets nothing from the panel, sign-in pages included
+     * (BannedAddresses): behind Cloudflare's proxy pf only sees Cloudflare's addresses, so its block never stopped the
+     * visitor. A 403 that says why and how an administrator frees it, in the panel's language.
      */
     public static HttpHandler refuseBanned(HttpHandler handler) {
         return exchange -> {
             String ip = RequestOrigin.getRealIpAddress(exchange);
-            if (!org.daemoxcp.web.system.BannedAddresses.isBanned(ip)) {
+            org.daemoxcp.web.system.BannedAddresses.Entry ban = org.daemoxcp.web.system.BannedAddresses.of(ip);
+            if (ban == null) {
                 handler.handle(exchange);
                 return;
             }
             Responses.addSecurityHeaders(exchange);
-            String text = I18n.tr("server.banned", java.util.Map.of("ip", ip, "jail", org.daemoxcp.web.system.Fail2ban.JAIL));
+            String text = I18n.tr(ban.byHand() ? "server.bannedByHand" : "server.banned", java.util.Map.of("ip", ip, "banned", ban.address()));
             boolean api = exchange.getRequestURI().getPath().contains("api") || "POST".equals(exchange.getRequestMethod());
             byte[] body = (api ? new JSONObject().put("success", false).put("error", text).toString()
                     : "<!doctype html><meta charset=\"utf-8\"><title>403</title><p>" + I18n.escapeHtml(text) + "</p>")

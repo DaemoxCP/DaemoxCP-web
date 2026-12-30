@@ -1,5 +1,6 @@
 package org.daemoxcp.web.scripts;
 
+import org.daemoxcp.web.util.LinkKept;
 import java.io.File;
 import java.io.IOException;
 import java.net.URISyntaxException;
@@ -12,8 +13,7 @@ public class NginxScript {
     public boolean written = false;
 
     public NginxScript() {
-        this.data = """
-#!/bin/sh
+        this.data = "#!/bin/sh\n# Its new file beside rc.conf, not in /tmp: with the power gone right after, rc.conf would be empty.\n" + LinkKept.SYSRC + """
 set -e
 
 # Plain text: FreeBSD's sh echo prints "\\033[...]" as it is (measured on a clean install), and the output is read in
@@ -72,19 +72,21 @@ echo ""
 # ==================== NGINX ====================
 log_info "Installing NGINX, SQLite3 and additional tools..."
 
-pkg install -y nginx sqlite3 python3 zip
-check_command "NGINX, SQLite3, Python3 and ZIP packages installed"
-
-# .NET is on a line of its own, and if it fails the installation does not stop.
-# Two defects in a single line, found on FreeBSD 15.1 arm64 on 15/10/2026:
-#  - the origin was "lang/dotnet", which does not exist in the ports: the package is
-#    "lang/dotnet-host" (dotnet-host-9.0.14)
-#  - being on the same line as the others, the name that does not exist made the
-#    WHOLE command fail, so check_command stopped the script and the server was left
-#    without nginx and without PHP: that is, without almost everything
-# .NET is needed only by its entry in the versions list (SoftwareVersions): if the package
-# branch does not have it, the panel must install anyway.
-pkg install -y lang/dotnet-host || log_warning ".NET not installed: the versions list will show it as missing"
+# Only what is missing: what is here stays at its version, protected (pkg lock) if it is. Versions change on the panel's
+# Updates page. Until 28/12/2026 installing nginx again stopped here, on "nginx is locked and may not be modified".
+install_missing() {
+    MISSING=""
+    for P in "$@"; do pkg info -e "$P" || MISSING="$MISSING $P"; done
+    # Downloaded first, and somebody's linked folder given up before the package puts its own files in it. Until 30/12/2026
+    # they went into theirs, beside what they keep there.
+    [ -z "$MISSING" ] || pkg install -F -y $MISSING || return 1
+@LINKS@
+    [ -z "$MISSING" ] || pkg install -y $MISSING
+}
+# Only what the panel uses: SQLite's program for whoever wants to look at the panel's database, zip for the file manager.
+# Until 28/12/2026 also python3 and dotnet-host, which were there only to have their line in the versions list.
+install_missing nginx sqlite3 zip
+check_command "NGINX, SQLite3 and ZIP packages installed"
 
 sysrc nginx_enable=YES
 check_command "NGINX enabled at boot"
@@ -96,7 +98,7 @@ log_info "Creating NGINX main configuration..."
 NGINX_KEPT=""
 if [ -f /usr/local/etc/nginx/nginx.conf ] && ! cmp -s /usr/local/etc/nginx/nginx.conf /usr/local/etc/nginx/nginx.conf-dist; then
     NGINX_KEPT="/usr/local/etc/nginx/nginx.conf.before-install-$(date -u +%Y%m%dT%H%M%SZ)"
-    cp -p /usr/local/etc/nginx/nginx.conf "$NGINX_KEPT"
+    cp -p /usr/local/etc/nginx/nginx.conf "$NGINX_KEPT" && fsync "$NGINX_KEPT"
     check_command "Copy of the nginx.conf of before: $NGINX_KEPT"
 fi
 cat > /usr/local/etc/nginx/nginx.conf << 'NGINXEOF'
@@ -144,7 +146,8 @@ echo "  service nginx status"
 echo ""
 
 # NOTE: Panel database is updated by Java after script completion
-""".replace("@NGINX_CONF@", NGINX_CONF);
+""".replace("@NGINX_CONF@", NGINX_CONF)
+                .replace("@LINKS@", org.daemoxcp.web.util.LinkTarget.shell("/usr/local/etc/nginx", "/usr/local/etc/nginx/nginx.conf"));
     }
 
     /**
@@ -212,9 +215,8 @@ http {
             Path filePath = Paths.get(fileName);
 
             Files.createDirectories(directoryPath);
-            Files.writeString(filePath, this.data, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
-
-            filePath.toFile().setExecutable(true, true);
+            // Another file under the name, never this one emptied: an installation at work is reading it (29/12/2026)
+            org.daemoxcp.web.system.AtomicReplace.text(filePath, this.data, "rwx------");
             this.written = true;
         } catch (IOException | URISyntaxException e) {
             LOGGER.log(java.util.logging.Level.WARNING, "An error occurred while writing the file: " + e.getMessage(), e);

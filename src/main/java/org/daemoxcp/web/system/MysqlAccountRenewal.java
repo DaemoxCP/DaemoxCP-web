@@ -21,9 +21,9 @@ import java.util.logging.Logger;
  * MySQL refuses an account whose certificate has ended, so its site stopped with no change made by anyone.
  *
  * <p>Once a day, in the panel the service starts: when one of them is due, every account is looked at as at the start
- * ({@link MysqlAccounts#applyAll(String, boolean)}: the new certificate, the site's copy, the old one revoked). Not
- * before the start has looked at them (the accounts a connector logs in with would not be known), nor while a package
- * job has its turn or a restart is scheduled: the next day is early enough, there are sixty.
+ * ({@link MysqlAccounts#applyAll(String, boolean)}: the new certificate, the site's copy, the old one revoked). When the start
+ * could not know the accounts a connector logs in with, they are asked for again first (SiteUserGrants.again); not while a
+ * package job has its turn or a restart is scheduled: the next day is early enough, there are sixty.
  */
 public final class MysqlAccountRenewal {
 
@@ -34,7 +34,8 @@ public final class MysqlAccountRenewal {
     static final Duration FIRST = Duration.ofHours(1), EVERY = Duration.ofHours(24);
 
     /** The system as this class sees it; a test answers for it. */
-    static BooleanSupplier startLooked = () -> MysqlAccounts.lookedAtStart;
+    static BooleanSupplier startLooked = () -> MysqlAccounts.lookedAtStart, usersKnown = () -> MysqlAccounts.usersKnown;
+    static Runnable learn = SiteUserGrants::again;
     static BooleanSupplier busy = () -> PackageQueue.holder() != null || RestartLock.ahead();
     static BooleanSupplier mysqlRuns = () -> org.daemoxcp.web.util.Shell.run(Duration.ofSeconds(15), "service", "mysql-server", "status").success();
     /** Every account as at the start: how many left as they were, -1 when not run. */
@@ -76,8 +77,13 @@ public final class MysqlAccountRenewal {
     static boolean look() {
         List<String> due = due();
         if (due.isEmpty()) return false;
-        if (!startLooked.getAsBoolean() || busy.getAsBoolean() || !mysqlRuns.getAsBoolean()) {
+        if (busy.getAsBoolean() || !mysqlRuns.getAsBoolean()) {
             LOGGER.info("[MysqlAccountRenewal] " + due.size() + " certificates to renew, not now (a package job, a restart ahead, or MySQL is stopped): at the next look");
+            return false;
+        }
+        if (!usersKnown.getAsBoolean()) learn.run();
+        if (!startLooked.getAsBoolean()) {
+            LOGGER.warning("[MysqlAccountRenewal] " + due.size() + " certificates to renew, and not renewed: which accounts the connectors log in with could not be read. Tried again at the next look");
             return false;
         }
         int left = renew.getAsInt();

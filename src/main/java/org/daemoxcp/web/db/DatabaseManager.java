@@ -184,6 +184,17 @@ public class DatabaseManager {
         return false;
     }
 
+    /** The panel's name alone, for PanelName: the certificate and the rest stay as they are. */
+    public boolean setPanelHost(String name) {
+        try (PreparedStatement p = this.database_.get(1).connection.prepareStatement("UPDATE config SET panel_ip = ? WHERE id = 1")) {
+            p.setString(1, name);
+            return p.executeUpdate() > 0;
+        } catch (SQLException e) {
+            LOGGER.warning("The panel's name could not be saved: " + e.getMessage());
+            return false;
+        }
+    }
+
     public boolean insert_data_default(){
         try {
             // Only into an empty table: the configuration is one row.
@@ -447,7 +458,7 @@ public class DatabaseManager {
 
     /**
      * The password of a panel MySQL user, in clear text, for whoever must connect as that user
-     * (SQL import, Debezium connector). Never toward the browser. "" if the pair is not there.
+     * (SQL import, Debezium connector), and for MysqlUserPassword, the only one that gives it to a browser. "" if the pair is not there.
      */
     public String mysqlUserPassword(String username, String databaseName) {
         if (!mysqlUsersLocal()) {
@@ -1081,36 +1092,6 @@ public class DatabaseManager {
     /** The sign-in's database: the administrators are there since 26/11/2026 (AuthDatabase). */
     private static Connection auth() {
         return org.daemoxcp.web.security.AuthDatabase.connection();
-    }
-
-    /**
-     * Get admin by username
-     */
-    public ResultSet getAdminByUsername(String username) {
-        try {
-            PreparedStatement stmt = auth().prepareStatement(
-                    "SELECT * FROM panel_admin WHERE username = ?");
-            stmt.setString(1, username);
-            return stmt.executeQuery();
-        } catch (SQLException e) {
-            LOGGER.warning("Error getting admin: " + e.getMessage());
-            return null;
-        }
-    }
-
-    /**
-     * Get admin by ID
-     */
-    public ResultSet getAdminById(int adminId) {
-        try {
-            PreparedStatement stmt = auth().prepareStatement(
-                    "SELECT * FROM panel_admin WHERE id = ?");
-            stmt.setInt(1, adminId);
-            return stmt.executeQuery();
-        } catch (SQLException e) {
-            LOGGER.warning("Error getting admin by id: " + e.getMessage());
-            return null;
-        }
     }
 
     // ============== LANGUAGE METHODS ==============

@@ -20,6 +20,7 @@ final class WebPartMain {
      * banned addresses through the root part over the socket. Its exit code: daemon(8) starts it again if it stops.
      */
     static int runWebPart() {
+        System.out.println("Starting the web part");   // the update program looks for it: what is said from here on, this start said
         // No system command from here on (stage 5): every process of the panel starts in Shell, which refuses them here.
         org.daemoxcp.web.util.Shell.webPartOnly();
         SSLWebServer.mode = SSLWebServer.Mode.WEB_PART;
@@ -66,6 +67,7 @@ final class WebPartMain {
                     org.daemoxcp.web.security.PanelSecrets.panelTlsKey());
             org.daemoxcp.web.webserver.Routes.register(server);
             server.start();
+            org.daemoxcp.web.system.TimeSetup.follow();
         } catch (Exception e) {
             System.out.println("Web part: the HTTPS server did not start: " + e.getMessage());
             return 1;

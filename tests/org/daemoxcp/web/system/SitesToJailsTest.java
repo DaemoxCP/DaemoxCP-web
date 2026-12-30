@@ -91,6 +91,38 @@ public class SitesToJailsTest {
         return SitesToJails.moved();
     }
 
+    /** The server's own PHP, somebody's ({@code theirs}: no site has ever run on it) or the sites': what the panel does to its files. */
+    static void theirPhp(boolean theirs) throws Exception {
+        Path etc = Files.createDirectories(root.resolve("etc")), conf = etc.resolve("php-fpm.conf"), scan = Files.createDirectories(etc.resolve("php")), log = etc.resolve("php-fpm.log");
+        String before = "[global]\n;process_control_timeout = 0\ninclude=/usr/local/etc/php-fpm.d/*.conf\n";
+        // Each time a server that has nothing of the panel's yet: no file of the call before, no note of it.
+        Files.deleteIfExists(scan.resolve(PhpIsolation.FILE));
+        HandEdits.in(Files.createTempDirectory(root, "notes"));
+        Files.writeString(conf, before);
+        Files.writeString(log, "started\n");
+        Files.setPosixFilePermissions(log, java.nio.file.attribute.PosixFilePermissions.fromString("rw-r--r--"));
+        Files.writeString(ServiceLogs.fpmPid, "1\n");
+        Path keepC = PhpFpmGraceful.hostConf, keepS = PhpIsolation.scanFolder;
+        List<Path> keepL = ServiceLogs.phpLogs;
+        PhpFpmGraceful.Runner keepG = PhpFpmGraceful.runner;
+        PhpFpmGraceful.hostConf = conf; PhpIsolation.scanFolder = scan; ServiceLogs.phpLogs = List.of(etc.resolve("php_errors.log"), log); PhpFpmGraceful.runner = c -> true;
+        try {
+            PhpFpmGraceful.ensureAtBoot();
+            boolean wrote = PhpIsolation.apply();
+            ServiceLogs.apply();
+            String rotation = ServiceLogs.rotationFile().wanted().get();
+            boolean closed = !java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(log)).endsWith("r--");
+            if (theirs) check("  somebody's own PHP: its php-fpm.conf, its scan folder, its log and the log's rotation are not touched, nor looked after",
+                    Files.readString(conf).equals(before) && !wrote && !Files.exists(scan.resolve(PhpIsolation.FILE)) && !closed && (rotation == null || !rotation.contains(log.toString()))
+                            && HandPlaces.OF.get("php").get().isEmpty());
+            else check("  the sites' own PHP on the server: all four, as before", !Files.readString(conf).equals(before) && wrote && closed && rotation != null && rotation.contains(log.toString())
+                    && HandPlaces.OF.get("php").get().size() == 2);
+        } finally {
+            PhpFpmGraceful.hostConf = keepC; PhpIsolation.scanFolder = keepS; ServiceLogs.phpLogs = keepL; PhpFpmGraceful.runner = keepG;
+            Files.delete(ServiceLogs.fpmPid);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         Path keepV = VirtualHost.vhosts;
         String keepConf = PhpJails.confDir, keepRoot = PhpJails.jailsRoot;
@@ -284,9 +316,9 @@ public class SitesToJailsTest {
                     r != null && asked.stream().noneMatch(a -> a.startsWith("place")) && PhpJails.defaultVersion().equals("8.4"));
 
             System.out.println("\n== 7. A new server: no PHP on it, ever (stage 7) ==");
-            reset();
+            reset("a.example.net");
             r = SitesToJails.fresh(log::add);
-            check("a server with its own PHP: left to the PHP page's step (" + r + "), nothing made, nothing set", r != null
+            check("a server whose sites run on its own PHP: left to the PHP page's step (" + r + "), nothing made, nothing set", r != null && !SitesToJails.fresh()
                     && !asked.contains("make 8.4") && !SitesToJails.moved() && settings.getOrDefault("php_default_version", "").isEmpty());
             reset();
             hostPhp = false;
@@ -295,6 +327,35 @@ public class SitesToJailsTest {
                     && asked.contains("make " + SitesToJails.FRESH_DEFAULT) && SitesToJails.moved() && SitesToJails.FRESH_DEFAULT.equals(PhpJails.defaultVersion()));
             asked.clear();
             check("  again (the console's step run twice): the jail not made again", SitesToJails.fresh(log::add) == null && !asked.contains("make 8.4"));
+            reset();
+            r = SitesToJails.fresh(log::add);
+            check("a PHP somebody put there for something of their own, no site on it: the jail made all the same (" + r + "), and that PHP is nothing of the sites'", r == null
+                    && asked.contains("make " + SitesToJails.FRESH_DEFAULT) && SitesToJails.moved() && PhpJails.hostVersion().isEmpty() && !PhpJails.installedVersion().isEmpty()
+                    && PhpTarget.of("host") == null && HostPhp.notRemovable(List.of("php84")).contains("not the panel's"));
+            theirPhp(true);
+            settings.remove("php_jails_fresh");
+            settings.remove("php_sites_in_jails");
+            var keepBy = SitesToJails.phpByPanel;
+            try {
+                SitesToJails.phpByPanel = () -> true;
+                theirPhp(false);
+                SitesToJails.phpByPanel = () -> false;
+                check("while the panel installs nginx, before its PHP's jail: a PHP no site runs on is somebody's own already", SitesToJails.theirPhp());
+                theirPhp(true);
+                Files.writeString(root.resolve("vhosts/a.example.net.conf"), "server {}\n");
+                placements.put("a.example.net", "");
+                check("  with a site on it: the sites', whoever put it there", !SitesToJails.theirPhp());
+                theirPhp(false);
+            } finally { SitesToJails.phpByPanel = keepBy; }
+            for (String had : new String[] { "", "php84" }) {
+                reset();
+                hostPhp = false;
+                settings.put("php_sites_in_jails", "1");
+                settings.put(HostPhp.PACKAGES, had);
+                boolean before = SitesToJails.fresh();
+                SitesToJails.markFresh();
+                check(had.isEmpty() ? "a server of before that never had one of its own: known at the start" : "  one whose PHP was removed from the page: not", !before && SitesToJails.moved() && SitesToJails.fresh() == had.isEmpty());
+            }
             reset();
             hostPhp = false;
             makeFails = true;
@@ -336,10 +397,14 @@ public class SitesToJailsTest {
         // once every site has moved; a version chosen, its jail.
         String toJail = "if (choice == null ? SitesToJails.moved() : !choice.equals(\"host\")) {";
         check("a new site goes to the default version's jail once every site has moved (or to the jail chosen), before any host pool is written",
-                iso.indexOf(toJail) > 0 && iso.indexOf(toJail) < iso.indexOf("writeAtomically(filePool, poolText(name, domain))"));
+                iso.indexOf(toJail) > 0 && iso.indexOf(toJail) < iso.indexOf("writeAtomically(filePool, poolFor(domain, name,"));
         check("the site page stops offering the host's PHP once every site has moved",
                 Files.readString(Path.of("src/main/java/org/daemoxcp/web/system/SitePhp.java")).contains("!PhpJails.hostVersion().isEmpty() && !SitesToJails.moved()"));
 
+        String api = Files.readString(Path.of("src/main/java/org/daemoxcp/web/handlers/system/SystemApi.java"));
+        check("the packages of a PHP that is somebody's own are not the panel's to lock", api.contains("boolean theirPhp = org.daemoxcp.web.system.SitesToJails.theirPhp();")
+                && api.contains("if (!theirPhp && n.matches(\"php[0-9].*\")") && api.contains("if (theirPhp && p[0].startsWith(\"php\")) continue;")
+                && api.contains("if (p[0].equals(\"python3\") && !isLockedIn(locked, p[0])) continue;"));
         String action = Files.readString(Path.of("src/main/java/org/daemoxcp/web/handlers/services/ServiceAction.java"));
         String status = Files.readString(Path.of("src/main/java/org/daemoxcp/web/handlers/services/ServiceStatus.java"));
         // What the Home does with them is ServiceActionTest's (the handlers with these two replaced): here, that they are

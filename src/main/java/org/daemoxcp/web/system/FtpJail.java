@@ -54,7 +54,7 @@ public final class FtpJail {
 
     /** The jail's configuration, apart from /etc/jail.conf.d: its own service starts it, not the server's "jail" one. Pure. */
     static String jailConf() {
-        return "# Written by " + Product.NAME + ": the FTP server of the sites. Changed here, it is written again.\n"
+        return "# Written by " + Product.NAME + ": the FTP server of the sites.\n"
                 + NAME + " {\n"
                 + "    path = \"" + root() + "\";\n"
                 + "    host.hostname = \"ftp\";\n"
@@ -105,7 +105,7 @@ public final class FtpJail {
      */
     static String serverConf(String passiveAddress) {
         List<String> l = new ArrayList<>(List.of(
-                "# Written by " + Product.NAME + ". Changed here, it is written again.",
+                "# Written by " + Product.NAME + ". What you change here stays; service " + NAME + " restart reads it.",
                 "# Only encrypted, the commands and the files: a client that does not ask for TLS is refused before its password.",
                 "TLS 3",
                 "CertFile /etc/ftp.pem",
@@ -196,16 +196,29 @@ public final class FtpJail {
      */
     static boolean current(Path tree, Path pem, String passiveAddress, int ftpUid) {
         try {
-            for (var t : texts(passiveAddress, ftpUid).entrySet()) if (!Files.readString(tree.resolve(t.getKey())).equals(t.getValue())) return false;
+            for (Redrawn.File f : files(tree, passiveAddress, ftpUid)) if (!java.util.Objects.equals(f.now().get(), Redrawn.next(f))) return false;
             if (Files.mismatch(pem, tree.resolve("etc/ftp.pem")) != -1) return false;
             for (String f : copied()) {
                 Path mine = tree.resolve(inside(f));
                 if (!Files.isRegularFile(mine, LinkOption.NOFOLLOW_LINKS) || Files.mismatch(Path.of(f), mine) != -1) return false;
             }
             return true;
-        } catch (IOException e) {
+        } catch (Exception e) {
             return false;
         }
+    }
+
+    /** The jail's own texts, as files that are drawn again: what is changed in them by hand goes into the next folder too. */
+    static List<Redrawn.File> files(Path tree, String passiveAddress, int ftpUid) {
+        List<Redrawn.File> out = new ArrayList<>();
+        for (var t : new java.util.TreeMap<>(texts(passiveAddress, ftpUid)).entrySet()) {
+            Path f = tree.resolve(t.getKey());
+            out.add(new Redrawn.File("ftp-files:" + f.getFileName(), f.toString(), null, () -> JailFiles.isFile(tree, f) ? JailFiles.read(tree, f) : null, t::getValue, text -> {
+                JailFiles.replace(tree, f, text, "rw-r--r--");
+                return true;
+            }));
+        }
+        return out;
     }
 
     private static void folder(Path p, String mode) throws IOException {
@@ -230,7 +243,14 @@ public final class FtpJail {
             Files.setPosixFilePermissions(to, PosixFilePermissions.fromString("r-xr-xr-x"));
         }
         if (Files.isReadable(Path.of("/etc/localtime"))) Files.copy(Path.of("/etc/localtime"), tree.resolve("etc/localtime"));
-        for (var t : texts(passiveAddress, ftpUid).entrySet()) file(tree.resolve(t.getKey()), t.getValue(), "rw-r--r--");
+        for (Redrawn.File f : files(tree(), passiveAddress, ftpUid))
+            try {
+                file(tree.resolve(tree().relativize(Path.of(f.where()))), Redrawn.next(f), "rw-r--r--");
+            } catch (IOException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IOException(e.getMessage(), e);
+            }
         file(tree.resolve("etc/master.passwd"), masterPasswd(ftpUid), "rw-------");
         if (!runner.run(Duration.ofSeconds(20), "/usr/sbin/pwd_mkdb", "-p", "-d", tree.resolve("etc").toString(), tree.resolve("etc/master.passwd").toString()).success())
             throw new IOException("the jail's users could not be written");
@@ -272,6 +292,7 @@ public final class FtpJail {
                 run='@RUN@'
                 logs='@LOGS@'
                 root='@ROOT@'
+                tree='@TREE@'
 
                 start_cmd=ftp_start
                 stop_cmd=ftp_stop
@@ -303,6 +324,12 @@ public final class FtpJail {
                 		return 0
                 	fi
                 	ftp_unmount
+                	# The server's time zone as it is now: the hours of the files in the lists, and of the jail's log.
+                	if [ -f /etc/localtime ]; then
+                		/usr/bin/install -m 644 -o root -g wheel /etc/localtime "$tree/etc/localtime"
+                	else
+                		/bin/rm -f "$tree/etc/localtime"
+                	fi
                 	# The jail writes there: made again each time, or a link left by it would be followed here, as root.
                 	/bin/rm -rf "$run/jail"
                 	[ ! -L "$logs/jail/ftp.log" ] || /bin/rm -f "$logs/jail/ftp.log"
@@ -371,7 +398,7 @@ public final class FtpJail {
                 run_rc_command "$1"
                 """
                 .replace("@NAME@", NAME).replace("@WRITTEN@", Product.WRITTEN).replace("@CONF@", conf.toString())
-                .replace("@RUN@", run.toString()).replace("@LOGS@", logs.toString()).replace("@ROOT@", root().toString())
+                .replace("@RUN@", run.toString()).replace("@LOGS@", logs.toString()).replace("@ROOT@", root().toString()).replace("@TREE@", tree().toString())
                 .replace("@USER@", FtpSignIn.USER).replace("@JAVA@", java).replace("@OPTIONS@", JAVA_OPTIONS).replace("@JAR@", jar)
                 .replace("@MAIN@", FtpSignIn.class.getName());
     }

@@ -21,7 +21,7 @@ async function osVersions() {
     (r.versions || []).forEach(x => {
         const o = document.createElement('option');
         o.value = x.version;
-        o.textContent = x.version + (x.endOfSupport ? t('sysPage.supportUntil', { date: x.endOfSupport }) : '');
+        o.textContent = x.version + (x.endOfSupport ? t('sysPage.supportUntil', { date: panelDate(x.endOfSupport) }) : '');
         sel.appendChild(o);
     });
     const kept = before && [...sel.options].some(o => o.value === before);
@@ -430,7 +430,7 @@ async function osPrepare(targetVersion) {
         function proxySource(r) {
             return r.source === 'cloudflare.com' && r.updatedAt
                 ? t('sysPage.proxyFromCloudflare.html', { date: escHtml(proxyWhen(r.updatedAt)) })
-                : t('sysPage.proxyBuiltIn.html', { date: escHtml(r.builtInOn) });
+                : t('sysPage.proxyBuiltIn.html', { date: escHtml(panelDate(r.builtInOn)) });
         }
 
         // Every text with its key written in full: that is how I18nTest finds them in both languages.
@@ -824,85 +824,6 @@ async function osPrepare(targetVersion) {
                 + escHtml(r.note || r.error) + '</div>';
         }
 
-        // ---------- the access guard (fail2ban) ----------
-        // Eight conditions, each with its own sign: "installed" is not "protected", and the
-        // row that counts is the last one. The sign always carries the word next to the color (r9).
-        function f2bRow(itemName, ok, detailText) {
-            return '<tr><th scope="row" class="w-17rem">' + escHtml(itemName) + '</th><td>'
-                 + '<span class="badge bg-' + (ok ? 'success' : 'danger') + ' me-2">'
-                 + escHtml(ok ? t('sysPage.present') : t('sysPage.absent')) + '</span>'
-                 + (detailText ? '<code>' + escHtml(detailText) + '</code>' : '') + '</td></tr>';
-        }
-
-        function f2bTable(r) {
-            return '<div class="table-responsive"><table class="table table-sm align-middle mb-2"><caption class="visually-hidden">' + escHtml(t('serverPage.f2b.title')) + '</caption><tbody>'
-              + f2bRow(t('sysPage.f2bPackage'), r.installed, r.package)
-              + f2bRow(t('sysPage.f2bEnabled'), r.enabled, r.enabledValue)
-              + f2bRow(t('sysPage.f2bRunning'), r.running, '')
-              + f2bRow(t('sysPage.f2bFilter'), r.filter, r.filterPath)
-              + f2bRow(t('sysPage.f2bJail'), r.jail, r.jailPath + ' [' + r.jailName + ']')
-              + f2bRow(t('sysPage.f2bLog'), r.log, r.logPath)
-              + f2bRow(t('sysPage.f2bPf'), r.pfRunning, r.pfConf)
-              + f2bRow(t('sysPage.f2bAnchor'), r.pfAnchorLoaded, 'anchor "f2b/*"')
-              + '</tbody></table></div>'
-              + '<div class="alert alert-' + (r.protected ? 'success' : 'danger') + ' py-2 mb-0">'
-              + '<i class="fas fa-' + (r.protected ? 'shield-halved' : 'triangle-exclamation')
-              + ' me-1" aria-hidden="true"></i><strong>'
-              + escHtml(r.protected ? t('sysPage.f2bProtected') : t('sysPage.f2bNotProtected')) + '</strong>'
-              + (r.protected ? '' : ' ' + escHtml(t('sysPage.f2bMissing', { list: (r.missing || []).join(', ') })))
-              + '</div>'
-              + '<p class="small text-muted mb-0 mt-2">' + escHtml(t('sysPage.f2bBanned')) + ': '
-              + (!Array.isArray(r.banned) ? escHtml(t('sysPage.f2bBannedNotRead'))
-                 : r.banned.length ? r.banned.map(ip => '<code>' + escHtml(ip) + '</code>').join(' ')
-                                   : escHtml(t('sysPage.f2bNobody'))) + '</p>';
-        }
-
-        async function f2bStatus() {
-            const el = document.getElementById('f2b-result'), pre = document.getElementById('f2b-log');
-            el.innerHTML = '<i class="fas fa-spinner fa-spin me-1" aria-hidden="true"></i>' + escHtml(t('sysPage.f2bReading'));
-            const r = await sysApi('f2b_status');
-            if (panelRefused(r, el)) return;
-            pre.style.display = r.jailStatus ? 'block' : 'none';
-            pre.textContent = r.jailStatus || '';
-            el.innerHTML = f2bTable(r);
-        }
-
-        async function f2bPrev() {
-            const el = document.getElementById('f2b-result'), pre = document.getElementById('f2b-log');
-            el.innerHTML = '<i class="fas fa-spinner fa-spin me-1" aria-hidden="true"></i>' + escHtml(t('sysPage.f2bPreparing'));
-            const r = await sysApi('f2b_preview');
-            if (panelRefused(r, el)) return;
-            pre.style.display = 'block';
-            pre.textContent = r.filterText + '\n' + r.jailText;
-            const steps = r.steps || [];
-            el.innerHTML =
-                (r.before ? f2bTable(r.before) : '')
-              + '<h3 class="h6 mt-3"><i class="fas fa-list-check me-2" aria-hidden="true"></i>' + escHtml(t('sysPage.f2bWouldDo')) + '</h3>'
-              + (steps.length
-                 ? '<ul class="small mb-2">' + steps.map(x => '<li><code>' + escHtml(x) + '</code></li>').join('') + '</ul>'
-                 : '<div class="alert alert-secondary py-2">' + escHtml(t('sysPage.f2bNothingToDo')) + '</div>')
-              + (steps.length
-                 ? '<button class="btn btn-warning" data-action="f2bGo"><i class="fas fa-shield-halved me-1" aria-hidden="true"></i>'
-                   + escHtml(t('sysPage.f2bInstallBtn')) + '</button>'
-                 : '');
-        }
-
-        async function f2bGo() {
-            if (!await panelConfirm(t('sysPage.confirmF2bInstall'))) return;
-            const el = document.getElementById('f2b-result'), pre = document.getElementById('f2b-log');
-            el.innerHTML = '<i class="fas fa-spinner fa-spin me-1" aria-hidden="true"></i>' + escHtml(t('sysPage.f2bInstalling'));
-            const r = await sysApi('f2b_install', { confirm: 'INSTALL FAIL2BAN' });
-            // Refused before any step (another job, the session): said, not drawn as an installation half done.
-            if (!(r.steps || []).length && panelRefused(r, el)) return;
-            pre.style.display = 'block';
-            pre.textContent = (r.steps || []).map(x => (x.ok ? '[ok]   ' : '[NO]   ') + x.step + ': ' + x.detail).join('\n');
-            el.innerHTML = '<div class="alert alert-' + (r.success ? 'success' : 'warning') + ' py-2 mb-2">'
-                + (r.success ? '<i class="fas fa-shield-halved me-1" aria-hidden="true"></i>' + escHtml(t('sysPage.f2bDone'))
-                             : '<strong>' + escHtml(t('sysPage.f2bHalfDone')) + '</strong> ' + escHtml(r.error))
-                + '</div>'
-                + (r.after ? f2bTable(r.after) : '');
-        }
-
         // ================= the packages overview =================
         // One single table: installed and catalog version, vulnerabilities with the verdict on the fix, the lock and its
         // button. The updates are steps of "Update everything" (update-center.js), not buttons of a row. It loads by itself.
@@ -1208,9 +1129,6 @@ async function osPrepare(targetVersion) {
 panelActions({
     beDelete: function (event, el) { beDelete(el.dataset.name); },
     beShow: function () { beShow(); },
-    f2bGo: function () { f2bGo(); },
-    f2bPrev: function () { f2bPrev(); },
-    f2bStatus: function () { f2bStatus(); },
     jumpLibraries: function () { jumpLibraries(); },
     jumpProceed: function () { jumpProceed(); },
     jumpStatus: function () { jumpStatus(); },

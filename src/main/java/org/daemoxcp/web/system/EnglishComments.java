@@ -68,7 +68,7 @@ public final class EnglishComments {
             try {
                 if (translate(p)) changed++;
             } catch (Exception e) {
-                LOGGER.log(Level.WARNING, "[EnglishComments] " + p + " left as it was: " + e.getMessage());
+                LOGGER.log(org.daemoxcp.web.util.LinkTarget.level(e), "[EnglishComments] " + p + " left as it was: " + e.getMessage());
             }
         }
         if (changed > 0) LOGGER.info("[EnglishComments] " + changed + " file(s) with their comments in English");

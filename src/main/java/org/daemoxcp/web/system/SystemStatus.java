@@ -11,7 +11,6 @@ import java.nio.file.Paths;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -71,25 +70,13 @@ public final class SystemStatus {
                 .put("source", FreebsdSupport.SOURCE);
         FreebsdSupport.Release e = FreebsdSupport.of(series);
         if (e != null) {
-            r.put("known", true).put("type", "RELEASE").put("release", e.releasedShown()).put("endOfSupport", e.endShown());
-            Long days = daysTo(e.endShown());
-            if (days != null) {
-                r.put("daysToEnd", days);
-                r.put("lapsed", days < 0);
-            }
+            r.put("known", true).put("type", "RELEASE").put("release", e.released().toString()).put("endOfSupport", e.end().toString());
+            long days = java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(), e.end());
+            r.put("daysToEnd", days).put("lapsed", days < 0);
             return r.put("note", I18n.tr("server.systemStatus.supportOf.1", java.util.Map.of("tableReadOn", readOn, "supportSource", FreebsdSupport.SOURCE)));
         }
         return r.put("known", false)
                 .put("note", I18n.tr("server.systemStatus.supportOf.2", java.util.Map.of("series", String.valueOf(series), "tableReadOn", readOn, "supportSource", FreebsdSupport.SOURCE)));
-    }
-
-    private static Long daysTo(String data) {
-        try {
-            LocalDate d = LocalDate.parse(data, DateTimeFormatter.ofPattern("dd/MM/yyyy"));
-            return java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(), d);
-        } catch (Exception e) {
-            return null;
-        }
     }
 
     // ---------- version ----------
@@ -198,8 +185,7 @@ public final class SystemStatus {
 
     /** How a date is written in the cards and in the report. */
     static String dateOf(long epochSeconds) {
-        return DateTimeFormatter.ofPattern(I18n.tr("server.report.dateTime"))
-                .format(Instant.ofEpochSecond(epochSeconds).atZone(ZoneId.systemDefault()));
+        return I18n.dateTime(Instant.ofEpochSecond(epochSeconds).atZone(ZoneId.systemDefault()), false);
     }
 
     /** A repository name ends up in a path: only these characters, and not too many. */
@@ -833,7 +819,7 @@ public final class SystemStatus {
             String release = sup.optString("release");
             r.put("release", release).put("releaseFromTableReadOn", FreebsdSupport.readOn());
             try {
-                LocalDate d = LocalDate.parse(release, DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+                LocalDate d = LocalDate.parse(release);
                 long days = java.time.temporal.ChronoUnit.DAYS.between(d, LocalDate.now());
                 r.put("daysSinceRelease", days).put("monthsSinceRelease", days / 30);
             } catch (Exception ignored) { }
@@ -852,7 +838,7 @@ public final class SystemStatus {
         String note;
         if (i < 0) {
             long months = r.optLong("monthsSinceRelease", -1);
-            String when = r.has("release") ? r.optString("release") : I18n.tr("server.systemStatus.release150");
+            String when = r.has("release") ? ReportData.tableDate(r.optString("release")) : I18n.tr("server.systemStatus.release150");
             note = months >= 0
                  ? I18n.tr("server.systemStatus.noFixesMonths", java.util.Map.of("when", String.valueOf(when), "m", String.valueOf(months)))
                  : I18n.tr("server.systemStatus.noFixes", java.util.Map.of("when", String.valueOf(when)));

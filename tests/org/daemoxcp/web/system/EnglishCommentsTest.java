@@ -121,7 +121,7 @@ public class EnglishCommentsTest {
 
         System.out.println("\n== Today's texts written the old way come back identical ==");
         String[][] texts = {
-                { "fail2ban jail", Fail2ban.jailText() },
+                { "fail2ban jail of the versions up to 1.0.6", Fail2banTest.JAIL_OF_1_0_6 },
                 { "fail2ban filter", Fail2ban.filterText() },
                 { "rc.d script", RcService.scriptText("/home/panel/daemoxcp-web.jar") },
                 { "Kafka installation", new org.daemoxcp.web.scripts.KafkaScript().getScriptContent() },

@@ -740,8 +740,9 @@ async function my84Delete(id) {
             const pk = sysCatalogNote(s.catalog) + (!pkRead ? notRead('jailUpd.packagesNotRead') : s.packages.length
                 ? '<span class="badge bg-info text-dark"><i class="fas fa-download me-1" aria-hidden="true"></i>' + escHtml(t('jailUpd.toUpgrade', { n: s.packages.length })) + '</span><div class="small text-muted">' + escHtml(s.packages.join('; ')) + '</div>'
                 : '<span class="badge bg-success">' + escHtml(t('jailUpd.upToDate')) + '</span>');
-            const vul = !Array.isArray(s.vulnerable) ? ' ' + notRead('jailUpd.vulnerableNotRead')
-                : s.vulnerable.length ? ' <span class="badge bg-danger">' + escHtml(t('jailUpd.vulnerable', { n: s.vulnerable.length })) + '</span>' : '';
+            const vul = (!Array.isArray(s.vulnerable) ? ' ' + notRead('jailUpd.vulnerableNotRead')
+                : s.vulnerable.length ? ' <span class="badge bg-danger">' + escHtml(t('jailUpd.vulnerable', { n: s.vulnerable.length })) + '</span>' : '')
+                + (s.vulnerableListWhy && Array.isArray(s.vulnerable) ? '<div class="small text-muted">' + escHtml(t('jailUpd.vulnerableOldList', { why: s.vulnerableListWhy })) + '</div>' : '');
             const snaps = !Array.isArray(s.snapshots) ? notRead('jailUpd.snapshotsNotRead') : s.snapshots.slice().reverse().map(function (x) {
                 const when = panelDateTime(new Date(x.created * 1000));
                 return '<div class="small">' + escHtml(when) + ' <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-action="jailUpdRollback" data-version="' + escHtml(v)

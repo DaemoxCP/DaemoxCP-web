@@ -1,5 +1,6 @@
 package org.daemoxcp.web.system;
 
+import org.daemoxcp.web.util.FileText;
 import org.daemoxcp.web.util.Shell;
 
 import java.time.Duration;
@@ -175,7 +176,14 @@ public final class JailUpdates {
     }
 
     /** For the Updates page: the jail's FreeBSD and the server's, what would be upgraded, its snapshots. */
-    public static Map<String, Object> status(String version) {
+    public static Map<String, Object> status(String version) { return status(version, true); }
+
+    /**
+     * network false: what the catalog and the list already in the jail say, for the report's preview. A jail just made has
+     * no list of the known vulnerabilities yet: then it is downloaded all the same, once, or the first reports of a new
+     * server said "not known" and asked for a look (29/12/2026).
+     */
+    static Map<String, Object> status(String version, boolean network) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("version", version);
         boolean running = PhpJails.running(version);
@@ -196,12 +204,21 @@ public final class JailUpdates {
         String name = PhpJails.jailName(version);
         // The jail's catalog refreshed by CatalogRefresh (pkg 2.9 takes minutes; the page waits at most 45 s), then the
         // simulation on the catalog as it is (-U: without it pkg would start a catalog update of its own).
-        CatalogRefresh.Outcome catalog = CatalogRefresh.refresh(name, CatalogRefresh.PAGE_WAIT_SECONDS);
-        m.put("catalog", catalog.word());
+        if (network) m.put("catalog", CatalogRefresh.refresh(name, CatalogRefresh.PAGE_WAIT_SECONDS).word());
         // Each not there when not read: the page says it, never "up to date", "nothing vulnerable" or "no snapshot".
         List<String> packages = pendingUpgrades(run(Duration.ofMinutes(2), "/usr/sbin/pkg", "-j", name, "upgrade", "-n", "-U"));
         if (packages != null) m.put("packages", packages);
-        List<String> vulnerable = vulnerable(run(Duration.ofMinutes(2), "/usr/sbin/pkg", "-j", name, "audit", "-F", "-q"));
+        boolean newest = network || !java.nio.file.Files.exists(PhpJails.path(version).resolve("var/db/pkg/vuln.xml"));
+        Duration limit = Duration.ofMinutes(2);
+        Shell.Result audit = newest ? run(limit, "/usr/sbin/pkg", "-j", name, "audit", "-F", "-q")
+                : run(limit, "/usr/sbin/pkg", "-j", name, "audit", "-q");
+        VulnerabilityList.Download list = newest ? VulnerabilityList.outcome(audit, limit) : new VulnerabilityList.Download(true, "");
+        // The newest list did not come: the one of before still says something, and the page says it is that one.
+        if (!list.done()) {
+            m.put("vulnerableListWhy", list.why());
+            audit = run(Duration.ofMinutes(2), "/usr/sbin/pkg", "-j", name, "audit", "-q");
+        }
+        List<String> vulnerable = vulnerable(audit);
         if (vulnerable != null) m.put("vulnerable", vulnerable);
         List<Snapshot> read = snapshotsRead(version);
         if (read != null) {
@@ -462,7 +479,7 @@ public final class JailUpdates {
         java.nio.file.Path conf = java.nio.file.Path.of(PhpJails.workDirectory(), "freebsd-update-jails.conf");
         try {
             java.nio.file.Files.createDirectories(conf.getParent());
-            AtomicReplace.text(conf, upgradeConf(java.nio.file.Files.readString(serverConf)), "rw-------");
+            AtomicReplace.text(conf, upgradeConf(FileText.read(serverConf)), "rw-------");
         } catch (java.io.IOException e) {
             return "the panel's freebsd-update configuration was not written: " + e.getMessage();
         }
@@ -558,11 +575,13 @@ public final class JailUpdates {
             }
         }
         log.line("== PHP " + version + "'s jail back to " + snapshot + (inUpdate ? "" : " (by hand)"));
-        step(log, Duration.ofMinutes(2), null, "/usr/sbin/service", "jail", "stop", name);
+        List<HandEdits.Place> ours = JailCron.ours(version);
+        step(log, Duration.ofMinutes(2), null, "/usr/sbin/service", "jail", "onestop", name);
         boolean rolled = step(log, Duration.ofMinutes(5), null, "/sbin/zfs", "rollback", "-r", ds + "@" + snapshot);
-        step(log, Duration.ofMinutes(2), null, "/usr/sbin/service", "jail", "start", name);
+        step(log, Duration.ofMinutes(2), null, "/usr/sbin/service", "jail", "onestart", name);
         if (!PhpJails.running(version)) return "the jail did not start again after the rollback";
         if (!rolled) return "zfs rollback failed (the jail runs as it was)";
+        ours.forEach(HandEdits::again);
         for (Map.Entry<String, String> c : crontabs.entrySet()) {
             try {
                 if (!c.getValue().equals(JailCron.read(version, c.getKey()))) {

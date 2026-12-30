@@ -5,6 +5,7 @@ import com.sun.net.httpserver.HttpHandler;
 import org.daemoxcp.web.Main;
 import org.daemoxcp.web.handlers.kafka.KafkaJob;
 import org.daemoxcp.web.i18n.I18n;
+import org.daemoxcp.web.util.FileText;
 import org.daemoxcp.web.webserver.ExchangeHelpers;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -97,11 +98,9 @@ public class SystemApi implements HttpHandler {
             String t = line.trim();
             if (t.isEmpty()) continue;
             if (t.equals(name)) return true;
+            // One cut, the last hyphen: a version has none. At every hyphen "php84-curl-8.4.19" said that php84 was locked too.
             int d = t.lastIndexOf('-');
-            while (d > 0) {
-                if (t.substring(0, d).equals(name)) return true;
-                d = t.lastIndexOf('-', d - 1);
-            }
+            if (d > 0 && t.substring(0, d).equals(name)) return true;
         }
         return false;
     }
@@ -126,11 +125,18 @@ public class SystemApi implements HttpHandler {
         }
 
         java.util.LinkedHashMap<String, String> all = new java.util.LinkedHashMap<>();
-        for (String[] p : PANEL_PACKAGES) all.put(p[0], p[1]);
+        // A PHP on the server that no site of the panel's runs on is somebody's own: not the panel's to lock.
+        boolean theirPhp = org.daemoxcp.web.system.SitesToJails.theirPhp();
+        for (String[] p : PANEL_PACKAGES) {
+            if (theirPhp && p[0].startsWith("php")) continue;
+            // Installed, and locked, by the panel until 1.0.6: one that is not locked is somebody's own (30/12/2026).
+            if (p[0].equals("python3") && !isLockedIn(locked, p[0])) continue;
+            all.put(p[0], p[1]);
+        }
         // PHP extensions: installed dynamically by the panel, so they must be discovered.
         for (String e : out("pkg query %n 2>/dev/null").split("\n")) {
             String n = e.trim();
-            if (n.matches("php[0-9].*") && !all.containsKey(n)) all.put(n, "server.w.pkgRole.phpExt");
+            if (!theirPhp && n.matches("php[0-9].*") && !all.containsKey(n)) all.put(n, "server.w.pkgRole.phpExt");
             // openjdk does not appear in any pkg install of the panel: it comes as a dependency
             // of the kafka port. But Kafka and the panel itself run on it, so it must be protected.
             if (n.matches("openjdk[0-9]*") && !all.containsKey(n)) all.put(n, PackageUpgrade.withKafka() ? "server.w.pkgRole.java" : "server.w.pkgRole.javaNoKafka");
@@ -219,7 +225,7 @@ public class SystemApi implements HttpHandler {
         String turnId = "lock-rule-" + System.currentTimeMillis();
         if (org.daemoxcp.web.system.PackageQueue.takeForLocks(turnId, I18n.tr("server.recovery.turnLockPolicy")) != null) {
             String msg = "Panel packages' lock rule not applied at startup: " + org.daemoxcp.web.system.PackageQueue.holderForLog();
-            LOGGER.warning(msg);
+            LOGGER.info(msg);
             return msg;
         }
         try {
@@ -406,8 +412,8 @@ public class SystemApi implements HttpHandler {
         String turnId = "relock-" + System.currentTimeMillis();
         String busy = org.daemoxcp.web.system.PackageQueue.takeForLocks(turnId, I18n.tr(atStartup ? "server.recovery.turnAtStartup" : "server.recovery.turnWatch"));
         if (busy != null) {
-            String msg = "Interrupted maintenance list found " + (atStartup ? "at startup" : "by the running panel") + ", left alone: " + org.daemoxcp.web.system.PackageQueue.holderForLog();
-            LOGGER.warning(msg);
+            String msg = "Interrupted maintenance list found " + (atStartup ? "at startup" : "while running") + ", left alone: " + org.daemoxcp.web.system.PackageQueue.holderForLog();
+            LOGGER.info(msg);
             return msg;
         }
         try {
@@ -415,6 +421,12 @@ public class SystemApi implements HttpHandler {
         } finally {
             org.daemoxcp.web.system.PackageQueue.release(turnId);
         }
+    }
+
+    /** The same, by a job that already holds the turn (the terminal menu's installation). */
+    public static void restoreLocksHoldingTurn() {
+        java.nio.file.Path f = java.nio.file.Paths.get(MAINT_STATE);
+        if (java.nio.file.Files.exists(f)) restoreLocksHoldingTurn(f, false);
     }
 
     /**
@@ -432,7 +444,7 @@ public class SystemApi implements HttpHandler {
         StringBuilder log = new StringBuilder();
         int ok = 0, total = 0, skipped = 0;
         try {
-            for (String line : java.nio.file.Files.readString(f).split("\n")) {
+            for (String line : FileText.read(f).split("\n")) {
                 String n = line.trim();
                 if (n.isEmpty()) continue;
                 if (!org.daemoxcp.web.security.SafeNames.packageName(n)) { log.append("  name ignored: ").append(n).append("\n"); continue; }
@@ -450,7 +462,7 @@ public class SystemApi implements HttpHandler {
         } catch (Exception e) {
             log.append("Restore ERROR: ").append(e.getMessage()).append("\n");
         }
-        String msg = "Interrupted maintenance detected " + (atStartup ? "at startup" : "by the running panel") + ": " + ok + "/" + total
+        String msg = "Interrupted maintenance detected " + (atStartup ? "at startup" : "while running") + ": " + ok + "/" + total
                 + " packages locked again.\n" + log;
         LOGGER.warning(msg);
         shell("echo \"$(date '+%Y-%m-%d %H:%M:%S') lock restore ($3): $1/$2\" >> /var/log/panel-kafka-health.log 2>/dev/null",
@@ -532,14 +544,33 @@ public class SystemApi implements HttpHandler {
             Map.entry("addresses_status", SystemNetwork::actionAddressesStatus),
             Map.entry("addresses_step", SystemNetwork::actionAddressesStep),
             Map.entry("ip_family", SystemNetwork::actionIpFamily),
+            Map.entry("time_status", SystemServer::actionTimeStatus),
+            Map.entry("time_zone", SystemServer::actionTimeZone),
+            Map.entry("time_clock", SystemServer::actionTimeClock),
+            Map.entry("dns_status", SystemServer::actionDnsStatus),
+            Map.entry("dns_change", SystemServer::actionDnsChange),
+            Map.entry("dns_check", SystemServer::actionDnsCheck),
+            Map.entry("hand_status", SystemServer::actionHandStatus),
+            Map.entry("hand_choose", SystemServer::actionHandChoose),
+            Map.entry("panel_name_status", SystemServer::actionPanelNameStatus),
+            Map.entry("panel_name", SystemServer::actionPanelName),
             Map.entry("rc_status", SystemServer::actionRcStatus),
             Map.entry("rc_preview", SystemServer::actionRcPreview),
             Map.entry("rc_install", SystemServer::actionRcInstall),
             Map.entry("rc_remove_preview", SystemServer::actionRcRemovePreview),
             Map.entry("rc_remove", SystemServer::actionRcRemove),
-            Map.entry("f2b_status", SystemServer::actionF2bStatus),
-            Map.entry("f2b_preview", SystemServer::actionF2bPreview),
-            Map.entry("f2b_install", SystemServer::actionF2bInstall));
+            Map.entry("f2b_status", SystemGuard::actionF2bStatus),
+            Map.entry("f2b_preview", SystemGuard::actionF2bPreview),
+            Map.entry("f2b_install", SystemGuard::actionF2bInstall),
+            // The Fail2ban page (28/12/2026).
+            Map.entry("bans_status", SystemGuard::actionBansStatus),
+            Map.entry("ban_add", SystemGuard::actionBanAdd),
+            Map.entry("ban_remove", SystemGuard::actionBanRemove),
+            Map.entry("guard_numbers", SystemGuard::actionGuardNumbers),
+            Map.entry("guard_ssh", SystemGuard::actionGuardSsh),
+            Map.entry("guard_sites", SystemGuard::actionGuardSites),
+            Map.entry("never_add", SystemGuard::actionNeverAdd),
+            Map.entry("never_remove", SystemGuard::actionNeverRemove));
 
     /**
      * The longest body: an action and its values (a package's name, a signature, the report's settings, the steps of

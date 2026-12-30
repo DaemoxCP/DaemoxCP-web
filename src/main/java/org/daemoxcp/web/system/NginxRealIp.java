@@ -1,7 +1,8 @@
 package org.daemoxcp.web.system;
 
+import org.daemoxcp.web.util.FileText;
+
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -49,34 +50,41 @@ public final class NginxRealIp {
     /** What changed, or null when nothing did (or nginx is not installed). */
     static synchronized String apply() throws IOException {
         Path conf = HttpRedirect.nginxConf;
-        if (!Files.isRegularFile(conf, LinkOption.NOFOLLOW_LINKS)) return null;
-        String confBefore = Files.readString(conf, StandardCharsets.UTF_8);
-        String confWanted = HttpRedirect.withInclude(confBefore);
-        if (confWanted == null) return "LEFT: nginx.conf is not the panel's (no line including the virtual hosts), so its include folder is not added";
+        if (!Files.isRegularFile(conf)) return null;
+        if (HttpRedirect.withInclude(FileText.read(conf)) == null)
+            return "LEFT: nginx.conf is not the panel's (no line including the virtual hosts), so its include folder is not added";
         if (Files.isSymbolicLink(dir)) return "LEFT: " + dir + " is a link, not the panel's folder";
-        Path f = dir.resolve(FILE);
-        String want = text(CloudflareRanges.v4(), CloudflareRanges.v6());
-        String before = Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS) ? Files.readString(f, StandardCharsets.UTF_8) : null;
-        boolean fileChanges = !want.equals(before), confChanges = !confWanted.equals(confBefore);
-        if (!fileChanges && !confChanges) return null;
         if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) {
             Files.createDirectories(dir);
             Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwxr-xr-x"));
         }
-        if (Files.isSymbolicLink(f)) Files.delete(f);
-        if (fileChanges) AtomicReplace.text(f, want, "rw-r--r--");
-        if (confChanges) AtomicReplace.text(conf, confWanted, "rw-r--r--");
-        VirtualHost.Outcome test = VirtualHost.nginx.probe();
-        if (!test.ok()) {
-            if (before == null) Files.deleteIfExists(f);
-            else AtomicReplace.text(f, before, "rw-r--r--");
-            if (confChanges) AtomicReplace.text(conf, confBefore, "rw-r--r--");
-            return "LEFT: nginx -t did not pass, put back as it was: " + lastLine(test.output());
-        }
-        VirtualHost.Outcome reload = VirtualHost.nginx.reload();
-        return "DONE: " + (fileChanges ? "the visitors' address behind Cloudflare from its " + (CloudflareRanges.v4().size() + CloudflareRanges.v6().size()) + " ranges" : "")
-                + (fileChanges && confChanges ? "; " : "") + (confChanges ? "nginx.conf includes the panel's folder " + dir : "")
-                + (reload.ok() ? ", nginx reloaded" : "; nginx reloads it at its next start");
+        not = null;
+        boolean list = Redrawn.tend(file()), line = HandEdits.tend(include());
+        if (not != null) return "LEFT: " + not;
+        if (!list && !line) return null;
+        return "DONE: " + (list ? "the visitors' address behind Cloudflare from its " + (CloudflareRanges.v4().size() + CloudflareRanges.v6().size()) + " ranges" : "")
+                + (list && line ? "; " : "") + (line ? "nginx.conf includes the panel's folder " + dir : "") + ", nginx reloaded";
+    }
+
+    /** Why nginx refused the last text shown to it here; null when it took it. */
+    private static String not;
+
+    /** The list of Cloudflare's addresses for nginx, drawn again when they change. */
+    static Redrawn.File file() {
+        return new Redrawn.File("real-ip", dir.resolve(FILE), () -> text(CloudflareRanges.v4(), CloudflareRanges.v6()), text -> (not = NginxFile.put(dir.resolve(FILE), text)) == null);
+    }
+
+    /** nginx.conf's one line of the panel's: it reads in its folder. */
+    static HandEdits.Place include() {
+        Path conf = HttpRedirect.nginxConf;
+        return HandEdits.Place.change("nginx-include", conf, HttpRedirect::withInclude, () -> {
+            try {
+                String now = HandEdits.text(conf), next = HttpRedirect.withInclude(now);
+                if (next != null && !next.equals(now)) not = NginxFile.put(conf, next);
+            } catch (IOException e) {
+                not = conf + " not written: " + e.getMessage();
+            }
+        }).service("nginx").since(Redrawn.BEFORE);
     }
 
     /** At every start (before the sites are drawn) and after NGINX's installation, as root. */

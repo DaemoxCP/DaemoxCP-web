@@ -2,6 +2,8 @@ package org.daemoxcp.web.system;
 
 import org.json.JSONObject;
 import org.daemoxcp.web.i18n.I18n;
+import org.daemoxcp.web.util.DiskCopy;
+import org.daemoxcp.web.util.FileText;
 
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -89,11 +91,11 @@ public final class RcService {
     static boolean addUmask() throws java.io.IOException {
         if (!Files.isRegularFile(scriptFile, LinkOption.NOFOLLOW_LINKS)) return false;
         if (((Integer) Files.getAttribute(scriptFile, "unix:uid", LinkOption.NOFOLLOW_LINKS)) != 0) return false;
-        String text = Files.readString(scriptFile);
+        String text = FileText.read(scriptFile);
         String now = withUmask(text);
         if (now == null) return false;
         if (Files.isDirectory(copyFile.getParent(), LinkOption.NOFOLLOW_LINKS) && !Files.isSymbolicLink(copyFile))
-            Files.copy(scriptFile, copyFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES, LinkOption.NOFOLLOW_LINKS);
+            DiskCopy.copy(scriptFile, copyFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES, LinkOption.NOFOLLOW_LINKS);
         List<String> lines = new ArrayList<>(List.of(now.split("\n", -1)));
         if (!lines.isEmpty() && lines.get(lines.size() - 1).isEmpty()) lines.remove(lines.size() - 1);
         AtomicReplace.lines(scriptFile, lines, PosixFilePermissions.toString(Files.getPosixFilePermissions(scriptFile, LinkOption.NOFOLLOW_LINKS)));
@@ -373,7 +375,7 @@ public final class RcService {
             if (!ok("mkdir -p " + DATA_DIR, 20))
                 return r.put("success", false).put("error", I18n.tr("server.rc.install.2", java.util.Map.of("dataDir", String.valueOf(DATA_DIR))));
             String probe = DATA_DIR + "/" + SERVICE_NAME + ".rc.test";
-            Files.writeString(Paths.get(probe), text);
+            Files.write(Paths.get(probe), org.daemoxcp.web.util.FileText.bytes(text));
             String syntax = sh("sh -n \"$1\" 2>&1", 30, probe).trim();
             if (!syntax.isEmpty()) {
                 ok("rm -f \"$1\"", 15, probe);
@@ -383,7 +385,7 @@ public final class RcService {
 
             // If there was already one, a copy of it is kept: it is the only way to go back
             // if that one had been adapted by hand.
-            if (exists) ok("cp -p " + SCRIPT_PATH + " " + COPY, 20);
+            if (exists) ok("cp -p " + SCRIPT_PATH + " " + COPY + " && fsync " + COPY, 20);
             // Whole or not at all: until 18/12/2026 written in place, so a stop half way left half a script, and the
             // panel did not start at the next boot.
             AtomicReplace.text(Paths.get(SCRIPT_PATH), text, "rwxr-xr-x");
@@ -449,7 +451,7 @@ public final class RcService {
             boolean copied = false;
             if (exists) {
                 ok("mkdir -p " + DATA_DIR, 20);
-                copied = ok("cp -p " + SCRIPT_PATH + " " + COPY, 20);
+                copied = ok("cp -p " + SCRIPT_PATH + " " + COPY + " && fsync " + COPY, 20);
                 if (!copied)
                     return r.put("success", false)
                             .put("error", I18n.tr("server.rc.remove.5", java.util.Map.of("copy", String.valueOf(COPY))));

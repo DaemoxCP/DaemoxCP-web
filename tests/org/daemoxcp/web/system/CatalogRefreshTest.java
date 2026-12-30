@@ -45,6 +45,7 @@ public class CatalogRefreshTest {
         // The list of an interrupted job in a test folder: the real one belongs to a panel that may be running.
         Path d = Files.createTempDirectory("catalog-refresh-test");
         PackageQueue.list = d.resolve("panel-maintenance-locks");
+        PackageQueue.turnLock = d.resolve("package-turn.lock");
         Thread.setDefaultUncaughtExceptionHandler((t, x) -> { });   // the wanted exception does not dirty the output
         CatalogRefresh.Update real = CatalogRefresh.update;
 
@@ -156,7 +157,11 @@ public class CatalogRefreshTest {
         // The maintenance preview went with the old cards (UPDATES-LIKE-MAIL.md stage 5c, 21/12/2026).
         check("the two page reads (updates, a jail's row) wait at most PAGE_WAIT_SECONDS " + pageWaits,
                 pageWaits.size() == 2);
-        check("no other wait " + otherWaits, otherWaits.isEmpty());
+        // The report by email: nobody waits for the automatic one; a test sent from the page waits like a page.
+        check("the report's wait: the whole limit when it is sent by itself, a page's otherwise " + otherWaits, otherWaits.size() == 1
+                && otherWaits.get(0).startsWith("ReportData.java:") && otherWaits.get(0).contains("CatalogRefresh.refresh(catalogWait)")
+                && Files.readString(Path.of("src/main/java/org/daemoxcp/web/system/PeriodicReport.java"))
+                        .contains("ReportData.reportData(automatic ? CatalogRefresh.LIMIT_SECONDS : CatalogRefresh.PAGE_WAIT_SECONDS)"));
         check("every simulation on the catalog as it is, -U " + simulations, simulations.isEmpty());
 
         if ("yes".equals(System.getProperty("e2e.vm"))) {

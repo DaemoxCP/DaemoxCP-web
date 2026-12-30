@@ -3,7 +3,6 @@ package org.daemoxcp.web.system;
 import org.daemoxcp.web.i18n.I18n;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -100,14 +99,14 @@ public final class NginxRepair {
 
     /**
      * nginx.conf repaired: written in one step with the file of before kept beside it (COPY_SUFFIX), tested with nginx -t
-     * (NginxControl.test), and put back when nginx refuses it. A file that is not a regular one (a link) is left alone.
+     * (NginxControl.test), and put back when nginx refuses it. A link stays, and what it leads to is written.
      * nginx is neither tested again nor started here: the caller tests what is there now, then restart.
      */
     public static Result fixFile() {
         synchronized (SiteConfig.class) {
             List<String> fixed = new ArrayList<>(), failed = new ArrayList<>();
             boolean present = Files.exists(conf, LinkOption.NOFOLLOW_LINKS);
-            if (present && !Files.isRegularFile(conf, LinkOption.NOFOLLOW_LINKS)) {
+            if (present && !Files.isRegularFile(conf)) {
                 failed.add(I18n.tr("server.health.fix.notRegular"));
                 return new Result(fixed, failed, false, false);
             }
@@ -116,7 +115,7 @@ public final class NginxRepair {
             if (present) {
                 try {
                     beforeBytes = read(conf);
-                    permissions = PosixFilePermissions.toString(Files.getPosixFilePermissions(conf, LinkOption.NOFOLLOW_LINKS));
+                    permissions = PosixFilePermissions.toString(Files.getPosixFilePermissions(conf));
                 } catch (IOException e) {
                     LOGGER.log(Level.WARNING, "nginx.conf not read for the repair", e);
                     failed.add(I18n.tr("server.health.fix.readFailed"));
@@ -130,9 +129,9 @@ public final class NginxRepair {
             Path copy = conf.resolveSibling(conf.getFileName() + COPY_SUFFIX);
             try {
                 if (beforeBytes != null) AtomicReplace.bytes(copy, beforeBytes, permissions);
-                AtomicReplace.bytes(conf, r.text().getBytes(StandardCharsets.ISO_8859_1), permissions);
+                AtomicReplace.bytesKeepingRights(conf, r.text().getBytes(StandardCharsets.ISO_8859_1), permissions);
             } catch (IOException e) {
-                LOGGER.log(Level.WARNING, "nginx.conf not written by the repair, left as it was", e);
+                LOGGER.log(org.daemoxcp.web.util.LinkTarget.level(e), "nginx.conf not written by the repair, left as it was: " + e.getMessage());
                 failed.add(I18n.tr("server.health.fix.writeFailed"));
                 return new Result(fixed, failed, false, false);
             }
@@ -146,7 +145,7 @@ public final class NginxRepair {
             LOGGER.warning("nginx refused the repaired nginx.conf, the file of before put back: " + refused);
             try {
                 if (beforeBytes == null) Files.deleteIfExists(conf);
-                else AtomicReplace.bytes(conf, beforeBytes, permissions);
+                else AtomicReplace.bytesKeepingRights(conf, beforeBytes, permissions);
             } catch (IOException e) {
                 LOGGER.log(Level.SEVERE, "nginx.conf refused by nginx and the file of before not put back (it is in " + copy + ")", e);
                 failed.add(I18n.tr("server.health.fix.notPutBack", Map.of("path", copy.toString())));
@@ -183,28 +182,26 @@ public final class NginxRepair {
         failed.add(I18n.tr("server.health.fix.cantStart"));
     }
 
-    /** nginx.conf's text as it is (ISO-8859-1), or null when there is none, it is not a regular file, or it is not read. */
+    /** nginx.conf's text as nginx reads it (ISO-8859-1), through a link to somebody's own file too, or null when there is none or it is not read. */
     public static String text() {
         try {
-            return Files.isRegularFile(conf, LinkOption.NOFOLLOW_LINKS) ? new String(read(conf), StandardCharsets.ISO_8859_1) : null;
+            return present() ? new String(org.daemoxcp.web.util.OthersFile.read(conf.toRealPath(), MAX_SIZE), StandardCharsets.ISO_8859_1) : null;
         } catch (IOException e) {
             LOGGER.log(Level.WARNING, "nginx.conf not read", e);
             return null;
         }
     }
 
-    /** Whether nginx.conf is there, as a regular file. */
+    /** Whether nginx.conf is there: a regular file, or a link to one. */
     public static boolean present() {
-        return Files.isRegularFile(conf, LinkOption.NOFOLLOW_LINKS);
+        return Files.isRegularFile(conf);
     }
 
-    /** The file's bytes, never through a link, never more than MAX_SIZE. */
+    /** The file's bytes, through a link only where LinkTarget allows it, never more than MAX_SIZE. */
     private static byte[] read(Path file) throws IOException {
-        try (InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
-            byte[] b = in.readNBytes(MAX_SIZE + 1);
-            if (b.length > MAX_SIZE) throw new IOException(file + " is bigger than " + MAX_SIZE + " bytes");
-            return b;
-        }
+        byte[] b = org.daemoxcp.web.util.OthersFile.read(org.daemoxcp.web.util.LinkTarget.of(file), MAX_SIZE + 1);
+        if (b.length > MAX_SIZE) throw new IOException(file + " is bigger than " + MAX_SIZE + " bytes");
+        return b;
     }
 
     // ===================== reading nginx's syntax =====================

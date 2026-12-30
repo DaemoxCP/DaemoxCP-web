@@ -46,7 +46,7 @@ public final class WorkPart {
      * which root reads, saves or does for them and writes the line of.
      */
     public static final Set<String> ROUTES = Set.of("/cloudflare_api",
-            "/get_mysql_user_db_list", "/insert_mysql_user_db", "/mysql_user_remote", "/mysql_user_site", "/delete_mysql_user", "/change_mysql_user",
+            "/get_mysql_user_db_list", "/insert_mysql_user_db", "/mysql_user_remote", "/mysql_user_site", "/delete_mysql_user", "/change_mysql_user", "/mysql_user_password",
             "/update_mysql_description", "/primary_keys_api", "/api/truncate_database", "/api/sql/databases",
             // Stage 5: the SQL import and export pages, with their folders.
             "/api/sql/files", "/api/sql/import/start", "/api/sql/import/status", "/api/sql/import/cancel",
@@ -95,7 +95,7 @@ public final class WorkPart {
      * full reset, the snapshots' disk and logs (snapshot_progress) and MySQL's TLS stay root's.
      */
     public static final Set<String> KAFKA_ACTIONS = Set.of(
-            "list_connectors_with_status", "connector_status", "pause_connector", "resume_connector",
+            "list_connectors_with_status", "connector_status", "resume_connector",
             "restart_connector", "copy_connector_again", "update_connector_description", "get_mysql_users", "get_mysql_host",
             "save_preset", "list_presets", "delete_preset", "export_presets", "import_presets",
             "list_topics", "create_topic", "delete_topic",
@@ -475,7 +475,7 @@ public final class WorkPart {
 
     /**
      * The folder of the work part's log, the panel's data folder: made by the PHP jails' install and by the service's
-     * script, missing when the panel is started from the menu before either (a clean clone, option 8 first: 12/12/2026),
+     * script, missing when the panel was started from the menu before either (a clean clone, 12/12/2026),
      * and the work part was not available ("preparing the work part failed: .../panel-work.log"). Made as the service's
      * script makes it, root's and 0755, so that the work part's user reaches its log; one already there is left as it
      * is. Null when it is there, otherwise why not.

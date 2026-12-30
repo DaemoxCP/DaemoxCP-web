@@ -103,7 +103,7 @@ function toggleMysqlIp() {
 // "copied" mark never showed until 28/11/2026).
 function copyMysqlIp(btn) {
     if (!mysqlIpAddress) return;
-    navigator.clipboard.writeText(mysqlIpAddress).then(() => {
+    panelCopy(mysqlIpAddress, () => {
         const icon = btn.querySelector('i');
         icon.classList.replace('fa-copy', 'fa-check');
         btn.classList.replace('btn-outline-primary', 'btn-success');
@@ -191,7 +191,7 @@ function toggleJdbc() {
 function copyJdbc(btn) {
     const text = document.getElementById('jdbc-str').textContent;
     if (!text) return;
-    navigator.clipboard.writeText(text).then(() => {
+    panelCopy(text, () => {
         const icon = btn.querySelector('i');
         icon.classList.replace('fa-copy', 'fa-check');
         btn.classList.replace('btn-outline-primary', 'btn-success');

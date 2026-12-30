@@ -202,7 +202,7 @@ let slowReads = null;
     const all = await text('#uc-all .uc-head');
     check('FreeBSD: patches ready up to p9, with a new kernel', (await text('#uc-os .uc-head')).includes(tr('uc.osReady', { now: '15.1-RELEASE-p8', target: '15.1-RELEASE-p9' }))
         && (await text('#uc-os .uc-head')).includes(tr('uc.osReadyKernel')));
-    check('  a newer release told, with its guide behind a button', (await text('#uc-os .uc-head')).includes(tr('uc.osNewRelease', { version: '15.2-RELEASE', date: '2027-12-31' }))
+    check('  a newer release told, its date in the reader\'s way, with its guide behind a button', (await text('#uc-os .uc-head')).includes(tr('uc.osNewRelease', { version: '15.2-RELEASE', date: await page.evaluate(() => panelDate('2027-12-31')) }))
         && await page.locator('#uc-os [data-action="ucRelease"]').count() === 1 && await page.isHidden('#uc-os-detail'));
     const pk = await text('#uc-packages .uc-head');
     check('packages: steps of "Update everything", the fixable vulnerability, the held one with its reason as text', pk.includes(tr('uc.pkInAll'))
@@ -424,7 +424,13 @@ let slowReads = null;
     overview.summary.updates = 0;
     await page.goto(BASE + '/updates');
     await ready();
-    check('with none waiting: nothing to update', (await text('#uc-all .uc-head')).includes(tr('uc.everythingNone')));
+    check('with none waiting: nothing to update', (await text('#uc-all .uc-head')).includes(tr('uc.everythingNone'))
+        && (await text('#uc-packages .uc-head')).includes(tr('uc.pkOk')));
+    overview.summary.vulnerable = overview.summary.fixable = null;
+    await page.goto(BASE + '/updates');
+    await ready();
+    const unread = await text('#uc-packages .uc-head');
+    check('the vulnerabilities not read: said, never "all up to date"', unread.includes(tr('uc.pkVulnNotRead')) && !unread.includes(tr('uc.pkOk')), unread);
 
     console.log('\n== The Java the panel runs on: the last step, the panel stopped, back, how it went ==');
     const JAVA = tr('uc.allJava', { from: '25.0.1', to: '25.0.2' });

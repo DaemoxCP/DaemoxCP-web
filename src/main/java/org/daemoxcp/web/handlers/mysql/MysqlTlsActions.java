@@ -6,6 +6,7 @@ import org.daemoxcp.web.Main;
 import org.daemoxcp.web.handlers.kafka.KafkaApi;
 import org.daemoxcp.web.handlers.kafka.KafkaCall;
 import org.daemoxcp.web.i18n.I18n;
+import org.daemoxcp.web.util.FileText;
 import org.json.JSONObject;
 
 /**
@@ -61,7 +62,7 @@ public final class MysqlTlsActions {
             if (!java.nio.file.Files.isRegularFile(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)
                     || java.nio.file.Files.size(p) > org.daemoxcp.web.security.PemTls.MAX_FILE)
                 return "";
-            String text = java.nio.file.Files.readString(p, StandardCharsets.UTF_8);
+            String text = FileText.read(p);
             int b = text.indexOf("-----BEGIN CERTIFICATE-----"), e = text.indexOf("-----END CERTIFICATE-----");
             if (b < 0 || e < b) return "";
             java.security.cert.X509Certificate ca = org.daemoxcp.web.security.PemTls.certificates(
@@ -136,9 +137,9 @@ public final class MysqlTlsActions {
      */
     static String expiry(java.nio.file.Path cert) {
         if (!java.nio.file.Files.isRegularFile(cert, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return "";
-        try (java.io.InputStream in = java.nio.file.Files.newInputStream(cert, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-            java.security.cert.X509Certificate c = (java.security.cert.X509Certificate)
-                    java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(in);
+        try {
+            java.security.cert.X509Certificate c = (java.security.cert.X509Certificate) java.security.cert.CertificateFactory.getInstance("X.509")
+                    .generateCertificate(new java.io.ByteArrayInputStream(org.daemoxcp.web.util.OthersFile.read(cert, 1024 * 1024)));
             return java.time.format.DateTimeFormatter.ISO_LOCAL_DATE.withZone(java.time.ZoneOffset.UTC).format(c.getNotAfter().toInstant());
         } catch (Exception e) {
             KafkaApi.LOGGER.log(Level.FINE, "A certificate's expiry not read: " + cert, e);
@@ -174,12 +175,12 @@ public final class MysqlTlsActions {
             } catch (Exception e) {
                 KafkaApi.LOGGER.warning("configureMysqlSsl: no CRL (" + e.getMessage() + "): client certificates cannot be revoked one by one");
             }
-            String confContent = "[mysqld]\n" +
-                "ssl-ca=" + sslDir + "/ca-cert.pem\n" +
-                "ssl-cert=" + sslDir + "/server-cert.pem\n" +
-                "ssl-key=" + sslDir + "/server-key.pem\n" +
-                (crl != null ? "ssl-crl=" + crl + "\n" : "") +
-                ("required".equals(sslMode) ? "require_secure_transport=ON\n" : "require_secure_transport=OFF\n");
+            java.util.Map<String, String> settings = new java.util.LinkedHashMap<>();
+            settings.put("ssl-ca", sslDir + "/ca-cert.pem");
+            settings.put("ssl-cert", sslDir + "/server-cert.pem");
+            settings.put("ssl-key", sslDir + "/server-key.pem");
+            settings.put("ssl-crl", crl == null ? null : crl.toString());
+            settings.put("require_secure_transport", "required".equals(sslMode) ? "ON" : "OFF");
             // In the first of MySQL's conf.d folders that exists (the first one made otherwise), root's and readable by
             // mysqld, in one step (MysqlTlsConf). Until 05/12/2026 Files.writeString gave a new one the panel's umask
             // (077): mysqld could not read it, and MySQL started again with certificates of its own.
@@ -190,7 +191,7 @@ public final class MysqlTlsActions {
                     break;
                 }
             }
-            org.daemoxcp.web.system.MysqlTlsConf.write(confPath, confContent);
+            org.daemoxcp.web.system.MysqlTlsConf.set(confPath, settings);
             // Remove any conflicting ssl-ca/ssl-cert/ssl-key/require_secure_transport entries from my.cnf
             // and ensure !includedir is present so panel-ssl.cnf is actually loaded
             for (String mycnfPath : new String[]{
@@ -200,7 +201,7 @@ public final class MysqlTlsActions {
                 java.io.File mycnf = new java.io.File(mycnfPath);
                 if (mycnf.exists()) {
                     try {
-                        String mycnfContent = java.nio.file.Files.readString(mycnf.toPath(), StandardCharsets.UTF_8);
+                        String mycnfContent = FileText.read(mycnf.toPath());
                         String cleaned = org.daemoxcp.web.system.MysqlTlsConf.withoutTls(mycnfContent);
                         // Determine the conf.d includedir path for this my.cnf location
                         String mycnfDir = new java.io.File(mycnfPath).getParent();
@@ -248,7 +249,7 @@ public final class MysqlTlsActions {
         try {
             if (!java.nio.file.Files.isRegularFile(p, java.nio.file.LinkOption.NOFOLLOW_LINKS) || java.nio.file.Files.size(p) > org.daemoxcp.web.security.PemTls.MAX_FILE)
                 return null;
-            return org.daemoxcp.web.security.PemTls.certificates(java.nio.file.Files.readString(p, StandardCharsets.UTF_8)).get(0);
+            return org.daemoxcp.web.security.PemTls.certificates(FileText.read(p)).get(0);
         } catch (Exception e) {
             return null;
         }

@@ -2,7 +2,7 @@
 
 **English** · [Italiano](README.it.md)
 
-Written: 26 November 2026 · Last changed: 27 December 2026
+Written: 26 November 2026 · Last changed: 29 December 2026
 
 How to replace the panel running on a server with a newer release, and how to go back. One program does it all,
 `daemoxcp-web-update.sh` (in the repository: `src/main/resources/upgrade/`; on the release page, next to the jar):
@@ -107,6 +107,9 @@ It takes a few minutes. What it does, in order:
 | 5 | compares the state with the snapshot | a line changed (a site is asked three times before its answer counts as changed), or a package that was locked is not any more (newly locked packages are only listed) |
 | 6 | restarts the panel, and waits for its work in threads as in step 4 | a log of the second start has a migration or a warning: a second start must have nothing left to do |
 | 7 | compares the state with the snapshot again, then removes its own copies older than the newest three | as in step 5 |
+
+A warning that the panel of before wrote too at its last start, in the same words, is a state of your server and stops
+nothing: the program did not make it, and going back would not take it away.
 
 The panel's own data is what the panel keeps in its folder: `database`, `config` (its secrets), `configurations_files`
 (the virtual hosts and MySQL's certificates), `admin_pages`, `install_scripts`, and the work part's `work` (its

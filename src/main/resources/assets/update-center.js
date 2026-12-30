@@ -200,7 +200,7 @@ function ucRender() {
     if (uc.os && os.success && !os.restartNeeded && tv.length) {
         const v = tv[0];
         const line = panelEl('div', 'd-flex flex-wrap align-items-center gap-2 mt-2 small');
-        line.append(panelEl('span', '', v.endOfSupport ? t('uc.osNewRelease', { version: v.version, date: v.endOfSupport })
+        line.append(panelEl('span', '', v.endOfSupport ? t('uc.osNewRelease', { version: v.version, date: panelDate(v.endOfSupport) })
             : t('uc.osNewReleaseNoDate', { version: v.version })));
         if (!releaseOpen) line.append(ucButton('btn-outline-primary', 'fa-forward', t('uc.osMoveTo', { version: v.version }), 'ucRelease'));
         document.querySelector('#uc-os .uc-head .flex-grow-1').append(line);
@@ -224,6 +224,8 @@ function ucRender() {
             if (stack.length) words.push(steps.length === 1 && stack.length > 1 ? t('uc.pkStackFamily', { n: stack.length }) : tn('uc.pkStack', stack.length, { steps: steps.length }));
         }
         if (sum.fixable) words.push(tn('uc.packagesFix', sum.fixable));
+        // Not read is not "none": the row must not be green then.
+        if (typeof sum.vulnerable !== 'number') words.push(t('uc.pkVulnNotRead'));
         const open = (sum.vulnerable || 0) - (sum.fixable || 0);
         if (open > 0) words.push(tn('uc.pkVulnOpen', open));
         const extra = panelEl('div');

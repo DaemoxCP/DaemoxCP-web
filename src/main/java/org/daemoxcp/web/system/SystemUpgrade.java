@@ -34,7 +34,7 @@ public final class SystemUpgrade {
     static final String[][] SERVICES = {
         {"nginx",         "Web server"},
         {"php-fpm",       "PHP-FPM"},
-        {"php_fpm",       "server.os.svc.phpFpmAlt"},
+        {"php_fpm",       "PHP-FPM"},
         {"mysql-server",  "MySQL"},
         {"kafka",         "Kafka"},
         {"kafka_connect", "Debezium / Kafka Connect"},

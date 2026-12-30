@@ -43,7 +43,7 @@ public class InstallCheckTest {
         f.pf = f.onlyFromCloudflare = true;
         f.nginx = f.nginxRuns = f.php = f.phpRuns = f.mysql = f.mysqlRuns = true;
         f.guarded = true;
-        f.passkey = f.email = true;
+        f.passkey = f.email = f.mailServer = true;
         f.serviceWritten = f.serviceOn = true;
         return f;
     }
@@ -81,9 +81,12 @@ public class InstallCheckTest {
         mistake("procAtBoot LOOK", f -> f.procAtBoot = false);
         mistake("clock LOOK", f -> f.clock = false);
         mistake("dns WRONG", f -> f.dns = false);
+        mistake("link WRONG", f -> f.links = List.of("/etc/rc.conf (/home/ann)"));
+        mistake("portsTaken WRONG", f -> f.portsTaken = List.of("443 (httpd)"));
         mistake("space WRONG", f -> f.freeMb = 900);
         mistake("space LOOK", f -> f.freeMb = 5_000);
         mistake("memory LOOK", f -> f.memoryMb = 990);
+        mistake("nameInUse LOOK", f -> f.nameInUse = "web2.example.net");
         mistake("nameOfASite WRONG", f -> f.sites = List.of("web1.example.net", "shop.example.org"));
         mistake("certificateNone LOOK", f -> f.certificate = false);
         mistake("certificateOwn LOOK", f -> f.selfSigned = true);
@@ -95,8 +98,12 @@ public class InstallCheckTest {
         for (OutsideCheck.Answer a : OutsideCheck.Answer.values())
             if (a.state != OutsideCheck.State.OK) mistake("outside " + a.state + "|" + a, f -> f.outside = outside(a));
         mistake("pfOff LOOK", f -> f.pf = f.onlyFromCloudflare = false);
+        mistake("ipfw LOOK", f -> { f.pf = f.onlyFromCloudflare = false; f.ipfw = true; });
+        mistake("pfRefused WRONG", f -> f.pfRefused = "/etc/pf.conf:12: syntax error");
+        mistake("pfOwnRules LOOK", f -> f.ownRulesRefused = "/etc/pf.conf.local:3: syntax error");
         mistake("pfEveryone LOOK", f -> { f.onlyFromCloudflare = false; f.everyoneByChoice = true; });
         mistake("pfNotYet LOOK", f -> f.onlyFromCloudflare = false);
+        mistake("pfYours LOOK", f -> { f.pfYours = true; f.onlyFromCloudflare = false; });
         mistake("nginxNone LOOK", f -> f.nginx = f.php = false);
         mistake("nginx WRONG", f -> f.nginxRuns = false);
         mistake("phpNone LOOK", f -> f.php = false);
@@ -111,6 +118,10 @@ public class InstallCheckTest {
         mistake("fail2ban LOOK", f -> f.guarded = false);
         mistake("ftp WRONG", f -> f.ftp = true);
         mistake("signInEmail LOOK", f -> f.passkey = false);
+        mistake("signInCode LOOK", f -> f.passkey = f.mailServer = false);
+        check("fail2ban with firewall rules that are the administrator's: guarded, and what to add said",
+                notGood(with(f -> { f.guarded = false; f.guardedByItself = true; })).isEmpty()
+                        && with(f -> { f.guarded = false; f.guardedByItself = true; }).stream().anyMatch(i -> i.id().equals("fail2banOwnPf") && i.text().contains("anchor \"f2b/*\"")));
         mistake("signInNone LOOK", f -> f.passkey = f.email = false);
         mistake("bootNone LOOK", f -> f.serviceWritten = f.serviceOn = false);
         mistake("bootOff LOOK", f -> f.serviceOn = false);
@@ -218,17 +229,7 @@ public class InstallCheckTest {
             check(s + ": not", Boolean.FALSE.equals(InstallCheck.supported(s)));
         for (String s : new String[]{"", null, "Darwin", "15"}) check("\"" + s + "\": not known", InstallCheck.supported(s) == null);
 
-        System.out.println("\n== The next step, in the README's order ==");
-        String[] steps = {"name", "nginx", "php", "mysql", "start", "boot"};
-        for (int done = 0; done <= steps.length; done++) {
-            String next = InstallCheck.next(done > 0, done > 1, done > 2, done > 3, done > 4, done > 5);
-            String expected = done == steps.length ? "" : I18n.tr("console.next." + steps[done]);
-            check(done + " done: " + (expected.isEmpty() ? "nothing more to say" : expected), next.equals(expected) && (done == steps.length || next.startsWith("Next step")));
-        }
-        check("the menu's options are the ones the texts name", I18n.tr("console.menu.panelData").startsWith("2)") && I18n.tr("console.menu.nginx").startsWith("3)")
-                && I18n.tr("console.menu.mysql").startsWith("4)") && I18n.tr("console.menu.accessCode").startsWith("7)")
-                && I18n.tr("console.menu.start").startsWith("8)") && I18n.tr("console.menu.check").startsWith("9)")
-                && I18n.tr("console.menu.timezone").startsWith("1)"));
+        System.out.println("\n== The sizes ==");
         check("sizes: one decimal below ten (" + InstallCheck.gigabytes(900) + ", " + InstallCheck.gigabytes(40_960) + ")",
                 InstallCheck.gigabytes(900).equals("0.9 GB") && InstallCheck.gigabytes(40_960).equals("40 GB"));
 

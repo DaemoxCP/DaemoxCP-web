@@ -418,6 +418,7 @@ public class SiteUserTest {
         String before = SiteUser.poolText("example_it_2", "example.it").replace(SiteUser.POOL_LIMITS, "")
                 .replace(SiteUser.phpLimits(SiteUser.sites.resolve("example.it")), "");
         Files.writeString(SiteUser.pool.resolve("example_it_2.conf"), before);
+        HandEdits.in(Files.createTempDirectory("notes"));   // a server of then: no note of what the panel left
         Files.writeString(SiteUser.pool.resolve("www.conf"), "[www]\nuser = www\n");
         fake.commands.clear();
         fake.phpFpmOk = false;
@@ -500,6 +501,14 @@ public class SiteUserTest {
                     SiteUser.saveCrontab("example.it", unknownEmptyHost, null).isEmpty() && Files.readString(unknownEmptyHost.resolve("crontab-example_it_2.txt")).equals(inJail));
             Files.delete(hostTab);
             Files.move(aside, hostTab);
+            Path jailPool = Path.of(PhpJails.jailsRoot, "php84/usr/local/etc/php-fpm.d/example_it_2.conf"), pools = Files.createDirectories(archive.resolve("pools"));
+            Files.createDirectories(jailPool.getParent());
+            Files.writeString(jailPool, "[example_it_2]\npm.max_children = 40\n");
+            String kept = SiteUser.removePool("example.it", pools);
+            Path poolCopy = pools.resolve("php-fpm-example_it_2-php8.4.conf");
+            check("  its pool in the jail copied beside it, with what somebody wrote there, root's 0600: " + kept, kept.isEmpty()
+                    && Files.isRegularFile(poolCopy) && Files.readString(poolCopy).contains("pm.max_children = 40")
+                    && java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(poolCopy)).equals("rw-------"));
         } finally {
             PhpJails.jailsRoot = keepJails;
             PhpJails.confDir = keepJailConf;

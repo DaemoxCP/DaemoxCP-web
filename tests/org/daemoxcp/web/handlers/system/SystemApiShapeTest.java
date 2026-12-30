@@ -42,6 +42,10 @@ public class SystemApiShapeTest {
     }
 
     public static void main(String[] args) throws Exception {
+        String locks = "Currently locked packages:\nnginx-1.28.0_3,3\nphp84-curl-8.4.19\npython3-3_4\n";
+        check("a package is locked when its own line says it, never because of another that begins with its name", SystemApi.isLockedIn(locks, "nginx")
+                && SystemApi.isLockedIn(locks, "php84-curl") && SystemApi.isLockedIn(locks, "python3") && !SystemApi.isLockedIn(locks, "php84") && !SystemApi.isLockedIn(locks, "curl"));
+
         PrintStream realOut = System.out;
         System.setOut(new PrintStream(OutputStream.nullOutputStream()));
         Main.dbManager = new DatabaseManager();

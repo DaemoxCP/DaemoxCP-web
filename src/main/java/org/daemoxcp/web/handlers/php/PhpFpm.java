@@ -1,6 +1,5 @@
 package org.daemoxcp.web.handlers.php;
 
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -9,6 +8,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.daemoxcp.web.i18n.I18n;
 import org.daemoxcp.web.system.PhpTarget;
+import org.daemoxcp.web.util.DiskCopy;
+import org.daemoxcp.web.util.FileText;
 import org.json.JSONObject;
 
 /**
@@ -128,18 +129,18 @@ final class PhpFpm {
                     if (Files.exists(altPath)) {
                         // If it's a .default file, copy it to create www.conf
                         if (alt.endsWith(".default")) {
-                            Files.copy(altPath, wwwConfPath);
+                            DiskCopy.copy(altPath, wwwConfPath);
                             PhpConfigApi.LOGGER.info("Created www.conf from " + alt);
                         } else {
                             // Found at different location, read from there
-                            return new String(Files.readAllBytes(altPath), StandardCharsets.UTF_8);
+                            return FileText.read(altPath);
                         }
                         break;
                     }
                 }
             }
             if (Files.exists(wwwConfPath)) {
-                return new String(Files.readAllBytes(wwwConfPath), StandardCharsets.UTF_8);
+                return FileText.read(wwwConfPath);
             }
             return "; " + I18n.tr("server.php.wwwNotFound");
         } catch (Exception e) {

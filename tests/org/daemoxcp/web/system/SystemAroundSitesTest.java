@@ -66,12 +66,21 @@ public class SystemAroundSitesTest {
             ProcessVisibility.sysctlConf = Files.writeString(base.resolve("sysctl.conf"), "kern.randompid=1\nsecurity.bsd.see_other_uids=1\n");
             List<String> done = ProcessVisibility.apply();
             String conf = Files.readString(ProcessVisibility.sysctlConf);
-            check("both set to 0 now", written.equals(List.of("security.bsd.see_other_uids=0", "security.bsd.see_other_gids=0")));
-            check("the file: uids changed in its place, gids added with its mark, the rest kept: " + conf.replace("\n", " | "),
-                    conf.equals("kern.randompid=1\nsecurity.bsd.see_other_uids=0\n# Written by DaemoxCP Web: nor the processes of another group (security(7)).\n"
-                            + "security.bsd.see_other_gids=0\n") && done.size() == 3);
-            check("the next start: nothing to do", ProcessVisibility.apply().isEmpty() && written.size() == 2);
+            check("uids, which the file says otherwise, is left as somebody wants it; gids set to 0 now", written.equals(List.of("security.bsd.see_other_gids=0")));
+            check("the file: only the line it lacked, with its mark: " + conf.replace("\n", " | "),
+                    conf.equals("kern.randompid=1\nsecurity.bsd.see_other_uids=1\n# Written by DaemoxCP Web: nor the processes of another group (security(7)).\n"
+                            + "security.bsd.see_other_gids=0\n") && done.size() == 2);
+            check("the next start: nothing to do", ProcessVisibility.apply().isEmpty() && written.size() == 1);
+            var shown = HandEdits.list(List.of(ProcessVisibility.place()));
+            check("the page shows both", shown.size() == 1 && shown.getFirst().yours().equals("security.bsd.see_other_uids=1\nsecurity.bsd.see_other_gids=0")
+                    && shown.getFirst().panels().equals("security.bsd.see_other_uids=0\nsecurity.bsd.see_other_gids=0"));
+            HandEdits.use(ProcessVisibility.place());
+            conf = Files.readString(ProcessVisibility.sysctlConf);
+            check("  the panel's asked for: what the file said stays in a comment, and the kernel follows: " + conf.replace("\n", " | "),
+                    conf.startsWith("kern.randompid=1\n# Before DaemoxCP Web: security.bsd.see_other_uids=1\n") && "0".equals(SysctlConf.value(conf, "security.bsd.see_other_uids"))
+                            && "0".equals(kernel.get("security.bsd.see_other_uids")) && HandEdits.list(List.of(ProcessVisibility.place())).isEmpty());
             // The hard links' setting shares the same code: its file keeps working with it.
+            HandEdits.in(Files.createTempDirectory(base, "notes"));
             Files.writeString(ProcessVisibility.sysctlConf, "");
             check("an empty file: the mark and the line of each", ProcessVisibility.apply().size() == 1
                     && Files.readString(ProcessVisibility.sysctlConf).split("security.bsd.see_other_", -1).length == 3);
@@ -137,10 +146,11 @@ public class SystemAroundSitesTest {
         check("root and toor (uid 0, no shell: root all the same), the site's user, the person; not www, mysql, kafka, the web part,"
                 + " a service, nobody: " + allowed.subList(1, allowed.size()),
                 allowed.get(0).equals(CronAllow.MARK) && allowed.subList(1, allowed.size()).equals(List.of("admin", "root", "site1_example", "toor")));
-        Path savedAllow = CronAllow.allow, savedTabs = CronAllow.tabs, savedPasswd = CronAllow.passwd;
+        Path savedDeny = CronAllow.deny, savedAllow = CronAllow.allow, savedTabs = CronAllow.tabs, savedPasswd = CronAllow.passwd;
         try {
             Path cron = Files.createDirectories(base.resolve("cron"));
             CronAllow.allow = cron.resolve("allow");
+            CronAllow.deny = cron.resolve("no-deny");
             CronAllow.tabs = Files.createDirectories(cron.resolve("tabs"));
             CronAllow.passwd = Files.write(base.resolve("passwd"), passwd, StandardCharsets.UTF_8);
             Files.writeString(CronAllow.tabs.resolve("kafka"), "0 0 * * * x\n");
@@ -151,9 +161,36 @@ public class SystemAroundSitesTest {
             Files.delete(CronAllow.allow);
             Files.createSymbolicLink(CronAllow.allow, other);
             CronAllow.ensure();
-            check("a link in its place: replaced by the file, its target untouched", !Files.isSymbolicLink(CronAllow.allow)
-                    && Files.readString(other).equals("x\n") && Files.readAllLines(CronAllow.allow).equals(allowed));
+            List<String> added = List.of("x", CronAllow.ADDED, "root", "site1_example", "toor");
+            check("a link to a list of the administrator's: it stays, and the list gets what any of theirs gets, nobody taken out",
+                    Files.isSymbolicLink(CronAllow.allow) && Files.readAllLines(other).equals(added));
+            HandEdits.use(CronAllow.place());
+            check("  the panel's asked for on the page: a file with the names it led to and the sites' users, its target untouched", !Files.isSymbolicLink(CronAllow.allow)
+                    && Files.readAllLines(other).equals(added) && Files.readAllLines(CronAllow.allow).equals(added));
+            // Whoever manages the server had a list: theirs, with only what the panel cannot do without added.
+            HandEdits.in(Files.createTempDirectory(base, "notes"));
+            Files.writeString(CronAllow.allow, "# ours\nroot\nwww\n");
+            Files.setPosixFilePermissions(CronAllow.allow, PosixFilePermissions.fromString("rw-r-----"));
+            CronAllow.ensure();
+            check("a list of the administrator's: nobody taken out, no person added, the sites' users yes, its rights kept: " + Files.readAllLines(CronAllow.allow),
+                    Files.readAllLines(CronAllow.allow).equals(List.of("# ours", "root", "www", CronAllow.ADDED, "site1_example", "toor"))
+                            && PosixFilePermissions.toString(Files.getPosixFilePermissions(CronAllow.allow)).equals("rw-r-----"));
+            String theirs = Files.readString(CronAllow.allow);
+            CronAllow.ensure();
+            check("  the second time nothing", Files.readString(CronAllow.allow).equals(theirs));
+            Files.writeString(CronAllow.allow, theirs.replace("site1_example\n", ""));
+            CronAllow.ensure();
+            check("  a name the panel had added, taken out: it stays out", !Files.readAllLines(CronAllow.allow).contains("site1_example"));
+            Files.delete(CronAllow.allow);
+            CronAllow.ensure();
+            check("  the list taken away: it stays away", !Files.exists(CronAllow.allow));
+            HandEdits.in(Files.createTempDirectory(base, "notes"));
+            CronAllow.deny = Files.writeString(cron.resolve("deny"), "admin\n");
+            CronAllow.ensure();
+            check("somebody in /var/cron/deny, which a list makes crontab ignore: not put among the people", Files.readAllLines(CronAllow.allow).equals(
+                    List.of(CronAllow.MARK, "root", "site1_example", "toor")));
         } finally {
+            CronAllow.deny = savedDeny;
             CronAllow.allow = savedAllow;
             CronAllow.tabs = savedTabs;
             CronAllow.passwd = savedPasswd;

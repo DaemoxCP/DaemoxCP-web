@@ -3,6 +3,7 @@ package org.daemoxcp.web.handlers.system;
 import java.util.logging.Level;
 import org.daemoxcp.web.handlers.kafka.KafkaJob;
 import org.daemoxcp.web.i18n.I18n;
+import org.daemoxcp.web.util.FileText;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -179,12 +180,12 @@ final class Mysql84Config {
         try {
             String backup = SystemApi.MYCNF + "." + java.time.LocalDateTime.now()
                     .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + ".bak";
-            if (!SystemApi.run("cp -p \"$1\" \"$2\"", SystemApi.MYCNF, backup)) {
+            if (!SystemApi.run("cp -p \"$1\" \"$2\" && fsync \"$2\"", SystemApi.MYCNF, backup)) {
                 return r.put("success", false).put("error", I18n.tr("server.w.fixMycnfFor84.2"));
             }
             log.append(I18n.tr("server.w.mycnfBackup", java.util.Map.of("f", String.valueOf(backup)))).append("\n\n");
 
-            JSONObject t = transformMycnf(java.nio.file.Files.readAllLines(f));
+            JSONObject t = transformMycnf(FileText.lines(f));
             for (Object o : t.getJSONArray("lines")) newLines.add((String) o);
             changes = t.getInt("changes");
             log.append(t.getString("log"));
@@ -239,7 +240,7 @@ final class Mysql84Config {
         if (!name.matches("[A-Za-z0-9_-]{1,64}")) return false;
         try {
             java.nio.file.Path f = java.nio.file.Paths.get(SystemApi.MYCNF);
-            java.util.List<String> lines = java.nio.file.Files.readAllLines(f);
+            java.util.List<String> lines = FileText.lines(f);
             java.util.List<String> newLines = new java.util.ArrayList<>();
             boolean touched = false;
             // In my.cnf the separators _ and - are equivalent: both forms must be recognized.
@@ -268,7 +269,7 @@ final class Mysql84Config {
      */
     static boolean replaceMycnf(java.nio.file.Path target, java.util.List<String> lines) {
         try {
-            org.daemoxcp.web.system.AtomicReplace.lines(target, lines, "rw-r--r--");
+            org.daemoxcp.web.system.AtomicReplace.textKeepingRights(target, String.join("\n", lines) + "\n", "rw-r--r--");
             return true;
         } catch (Exception e) {
             SystemApi.LOGGER.log(Level.WARNING, "my.cnf not replaced: " + e.getMessage());
@@ -280,7 +281,7 @@ final class Mysql84Config {
     static boolean addMysqldDirective(String line, String comment) {
         try {
             java.nio.file.Path f = java.nio.file.Paths.get(SystemApi.MYCNF);
-            java.util.List<String> lines = java.nio.file.Files.readAllLines(f);
+            java.util.List<String> lines = FileText.lines(f);
             String key = line.split("=")[0].trim();
             for (String r : lines) {
                 if (!r.trim().startsWith("#") && r.trim().startsWith(key)) return true; // already present

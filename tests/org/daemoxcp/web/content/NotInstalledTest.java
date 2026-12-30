@@ -47,8 +47,11 @@ public class NotInstalledTest {
     private static final Map<String, String> LOOKED_AT = Map.ofEntries(
             Map.entry("kafka.", "Kafka's own page"), Map.entry("server.kafka.", "the answers to Kafka's own page"),
             Map.entry("nav.kafka", "its entry in the menu, only with it"), Map.entry("footer.notice", "the trademarks' line, for every server"),
-            Map.entry("console.menu.", "the terminal menu's option that installs it"), Map.entry("console.job.kafka", "that installation"),
+            Map.entry("console.menu.", "the terminal menu's option that installs it"), Map.entry("console.kafka.", "its page there"),
+            Map.entry("console.part.kafka", "that installation"),
             Map.entry("server.installCheck.memory.text", "how much memory to have before choosing it"),
+            Map.entry("hand.kafka-logs", "changed by hand: only with Kafka's own folder of logs"),
+            Map.entry("hand.kafka-password", "changed by hand: only with Kafka's own file, and Kafka installed"),
             Map.entry("home.connectors.", "the notice of a stopped connector"), Map.entry("mail.report.", "the report's part, with Kafka Connect only"),
             Map.entry("server.report.", "the same part"), Map.entry("my84.step1", "asks panelHas"), Map.entry("mysqlConf.", "MySQL's page, its part with Kafka"),
             Map.entry("pk.intro", "the page's text with Kafka"), Map.entry("sslPage.", "asks panelHas, or an account a connector uses"),

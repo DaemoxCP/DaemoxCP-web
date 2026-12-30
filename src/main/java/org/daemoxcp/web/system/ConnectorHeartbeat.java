@@ -79,7 +79,7 @@ public final class ConnectorHeartbeat {
         Boolean kept = kept(c, place);
         if (kept == null) return false;
         if (!kept) {
-            if (WAITING.add(name)) LOGGER.warning("[ConnectorHeartbeat] the connector " + name + " runs, but its saved place is in a binary log"
+            if (WAITING.add(name)) LOGGER.info("[ConnectorHeartbeat] the connector " + name + " runs, but its saved place is in a binary log"
                     + " MySQL has deleted or may have: left as it is until one of its tables is written. If it is stopped before, it starts again"
                     + " only with a new copy of its tables (the Kafka page)");
             return false;

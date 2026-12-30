@@ -124,6 +124,28 @@
     </div>
 </div>
 
+<!-- The password of one user, after the confirmation: gone from the page when the window closes -->
+<div class="modal fade" id="revealModal" tabindex="-1" aria-labelledby="revealModalTitle">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header"><h2 class="modal-title h5" id="revealModalTitle"><i class="fas fa-eye me-2" aria-hidden="true"></i>{{t:dbList.reveal.title}}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{t:common.close}}"></button></div>
+            <div class="modal-body">
+                <dl class="row mb-2">
+                    <dt class="col-sm-4">{{t:dbList.col.database}}</dt><dd class="col-sm-8 text-long"><code id="revealDatabase"></code></dd>
+                    <dt class="col-sm-4">{{t:dbList.col.user}}</dt><dd class="col-sm-8 text-long"><code id="revealUser"></code></dd>
+                    <dt class="col-sm-4">{{t:dbList.col.password}}</dt><dd class="col-sm-8 text-long"><code id="revealPassword"></code></dd>
+                </dl>
+                <p class="small" id="revealSaid" aria-live="polite"></p>
+                <p class="small text-muted mb-0">{{t:dbList.reveal.logged}}</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-primary" data-action="copyRevealed"><i class="fas fa-copy me-1" aria-hidden="true"></i>{{t:newPassword.copy}}</button>
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="fas fa-xmark me-1" aria-hidden="true"></i>{{t:common.close}}</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <div class="modal fade" id="siteModal" tabindex="-1" aria-labelledby="siteModalTitle">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">

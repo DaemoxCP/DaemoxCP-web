@@ -27,8 +27,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  *   <li>one read at a time per session, refused at once; at most two at the same time for the panel, the others wait
  *       their turn without the lock, and are refused if it does not come;</li>
  *   <li>a command of a slow read stops at its time limit (SystemApi.out, run); outside a read it has the jobs' longer
- *       one (SystemApi.jobCommandLimit, an hour; CommandTimeLimitTest checks it stops there); the two
- *       helpers with their own limit (PackageUpdates.outcome, SystemStatus.run) now stop the command at it, where they
+ *       one (SystemApi.jobCommandLimit, an hour; CommandTimeLimitTest checks it stops there); the
+ *       helper with its own limit (SystemStatus.run) now stops the command at it, where it
  *       first read the whole output and only then looked at the time;</li>
  *   <li>the sources: the slow actions go through SlowReads, and they are all reads of system.view.</li>
  * </ol>
@@ -224,10 +224,6 @@ public class SlowReadsTest {
         check("  and the commands answer as before: out with errors, run's exit code",
                 SystemApi.out("echo a; echo b >&2").equals("a\nb") && SystemApi.run("true") && !SystemApi.run("false"));
 
-        long p0 = System.nanoTime();
-        PackageUpdates.CommandResult r = PackageUpdates.outcome("sleep 90; echo late");
-        long pMs = (System.nanoTime() - p0) / 1_000_000;
-        check("PackageUpdates.outcome stops a command at 60 s (" + pMs + " ms): " + r, pMs < 75_000 && !r.succeeded() && !r.output().contains("late"));
         // The script fixed text, its values as "$1" (SHELL-VALUES, MAIL-PARITY.md stage 5): none here.
         Method statusRun = org.daemoxcp.web.system.SystemStatus.class.getDeclaredMethod("run", String.class, int.class, String[].class);
         statusRun.setAccessible(true);

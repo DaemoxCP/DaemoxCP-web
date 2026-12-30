@@ -102,16 +102,7 @@ const API = {
     packages_lock: () => ({ success: true, changed: 1, output: 'Locking nginx' }),
     remove_leftover: () => ({ success: true, output: 'Removed' }),
     // The catalog still downloading (CatalogRefresh, pkg 2.9): the page says what follows comes from the previous one.
-    updates_status: () => ({ success: true, catalog: 'running', upToDate: false, kernel: '15.0-p3', running: '15.0-p2', userland: '15.0-p3', rebootPending: true,
-        affectedPanelPackages: [{ name: 'nginx', locked: true }, { name: 'php84', locked: false }], dryRun: 'Upgrading php84',
-        mycnfIssues: [{ option: 'default_authentication_plugin', state: 'removed in 8.4', replacement: 'authentication_policy' }],
-        lockedUpdates: [{ name: 'mysql80-server', current: '8.0.40', available: '8.4.6', majorJump: true, advisory: { level: 'wait', text: 'Use the migration.' } },
-                        { name: 'nginx', current: '1.28.0', available: '1.28.1', advisory: { level: 'check', text: 'Check the changelog.' } },
-                        { name: 'redis', current: '7.2', available: '7.4', majorJump: false }],
-        vulnerable: [{ name: 'curl', fixedByUpgrade: true }, { name: 'mysql80-server', locked: true, updateAvailable: true, panelPackage: true,
-                        fix: { verdict: 'fix-outside-branch', explanation: 'Only in latest.' } },
-                     { name: 'libxml2', locked: true }, { name: 'zstd', fix: { verdict: 'unknown' } }],
-        fixesError: 'VuXML timeout', audit: 'curl is vulnerable' }),
+    updates_status: () => ({ success: true, catalog: 'running', plan: { measured: true, changes: [] }, signature: '' }),
     mycnf_validate: () => ({ success: false, error: 'unknown variable', output: 'mysqld: unknown variable' }),
     mycnf_fix_84: () => ({ success: true, changes: 1, output: 'replaced' }),
     package_preflight: () => ({ success: true, name: 'nginx', current: '1.28.0', available: '1.28.1', signature: 'abcd1234',
@@ -125,7 +116,6 @@ const API = {
         sameRelease: true, newerRelease: false, behind: false, catalog: 'failed', packages: [], vulnerable: [], snapshots: [] }
         : { success: true, jails: ['8.4'] },
     site_limits_status: () => limitsState,
-    f2b_status: () => f2bState,
     report_status: () => ({ success: true, active: true, next: 'Next report on Monday.', host: 'smtp.example.com', port: '587', security: 'starttls',
         user: 'panel', passwordSet: true, sender: 'panel@example.com', senderName: 'Panel', recipient: 'me@example.com', frequency: 'weekly', hour: '08:00' }),
     report_save: () => ({ success: true }),
@@ -172,11 +162,6 @@ let rebootBusy = null, restartLocked = false;
 // A PHP jail's row other than the usual one, for one check.
 let jailRow = null;
 // The sites' limits (SiteLimits.status): on, 3 sites with their 6 rules, 4 processors.
-// fail2ban's state (Fail2ban.status): guarding, two addresses banned.
-let f2bState = { success: true, installed: true, package: 'py311-fail2ban', enabled: true, enabledValue: 'YES', running: true, filter: true,
-    filterPath: '/usr/local/etc/fail2ban/filter.d/daemoxcp-web-auth.conf', jail: true, jailPath: '/usr/local/etc/fail2ban/jail.local',
-    jailName: 'daemoxcp-web-auth', log: true, logPath: '/var/log/daemoxcp-web-auth.log', pfRunning: true, pfConf: '/etc/pf.conf',
-    pfAnchorLoaded: true, protected: true, missing: [], banned: ['203.0.113.9', '198.51.100.4'], jailStatus: 'Banned IP list: 203.0.113.9 198.51.100.4' };
 let limitsState = { success: true, accounting: true, tunable: true, loaderFile: '/boot/loader.conf.d/daemoxcp-web.conf', sites: 3, rules: 6,
     maxProcesses: 100, cpuPercent: 200, processors: 4, waitingForRestart: false };
 function json(route, body) { return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) }); }
@@ -364,13 +349,6 @@ async function serve(route) {
     limitsState = Object.assign({}, limitsState, { sites: null, rules: null, cpuPercent: null, processors: null });
     const limitsUnread = await run(S, 'limitsStatus()', 'limits-result', en('serverPage.limits.on', { sites: '-', rules: '-' }));
     check('Server: the sites\' limits not read show "-"', limitsUnread.includes(en('serverPage.limits.what', { processes: 100, cpu: '-', processors: '-' })), limitsUnread);
-    // fail2ban's banned addresses: listed; none "nobody"; its client that did not answer "not read", never nobody.
-    await run(S, 'f2bStatus()', 'f2b-result', '203.0.113.9');
-    f2bState = Object.assign({}, f2bState, { banned: [] });
-    await run(S, 'f2bStatus()', 'f2b-result', EN['sysPage.f2bNobody']);
-    f2bState = Object.assign({}, f2bState, { banned: null, jailStatus: 'ERROR   Failed to access socket path: /var/run/fail2ban/fail2ban.sock' });
-    const f2bUnread = await run(S, 'f2bStatus()', 'f2b-result', EN['sysPage.f2bBannedNotRead']);
-    check('Server: fail2ban\'s list not read is never "nobody"', !f2bUnread.includes(EN['sysPage.f2bNobody']), f2bUnread.slice(-200));
     await run(S, 'rebootPreview()', 'reb-result', 'There is already a scheduled reboot (process 4242)');
     const reboot = await run(S, 'rebootNow()', 'reb-result', 'The panel comes back by itself');
     check('Server: the reboot shows the output of shutdown', reboot.includes('Shutdown at'), reboot.slice(0, 300));
@@ -431,7 +409,7 @@ async function serve(route) {
     const proxySays = () => page.evaluate(() => document.getElementById('proxy-result').innerText);
     check('  and pf goes by them too', (await proxySays()).includes(en('sysPage.proxyInForce')));
     // Until 27/12/2026 a list pf had refused was said in pf's table all the same.
-    proxyRefusal = "pf's table NOT replaced (pfctl: Cannot allocate memory.)";
+    proxyRefusal = 'pf, nginx';
     await run(T, 'proxyCheck()', 'proxy-result', en('sysPage.proxyBehind', { what: proxyRefusal }));
     check('Settings: pf did not take the new list: said, and not that it goes by it', !(await proxySays()).includes(en('sysPage.proxyInForce')));
     await run(T, 'proxyStatus()', 'proxy-result', en('sysPage.proxyBehind', { what: proxyRefusal }));

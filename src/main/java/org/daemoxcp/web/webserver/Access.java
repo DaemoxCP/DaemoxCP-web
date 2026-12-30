@@ -296,8 +296,13 @@ public final class Access {
                 return;
             }
             handler.handle(exchange);
+            // What a page has just written is the panel's, not somebody's by hand (HandPlaces).
+            if (access.changes(exchange.getRequestMethod(), actionName)) afterChange.run();
         };
     }
+
+    /** What follows a request that may have changed the server: something only in the part that runs as root. */
+    public static volatile Runnable afterChange = () -> {};
 
     /**
      * The permission this request needs. For action APIs, and for the routes with actions that only read, it reads

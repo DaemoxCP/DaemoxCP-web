@@ -178,6 +178,7 @@ public final class Shell {
 
     private static Process start(ProcessBuilder pb, boolean child) throws IOException {
         allowed(pb.command());
+        LinkKept.beside(pb);
         if (child) pb.command(forChild(pb.command(), pb.environment()));
         return pb.start();
     }
@@ -285,6 +286,15 @@ public final class Shell {
      */
     public static Result pour(Duration timeout, List<String> cmd, java.util.Map<String, String> environment,
                               java.util.function.Consumer<String> line) {
+        LinkKept links = LinkKept.before(cmd);
+        Result r;
+        String lost;
+        try { r = pourNow(timeout, cmd, environment, line); } finally { lost = links.after(); }
+        return lost == null ? r : new Result(-2, lost, false, cmd);
+    }
+
+    private static Result pourNow(Duration timeout, List<String> cmd, java.util.Map<String, String> environment,
+                                  java.util.function.Consumer<String> line) {
         ProcessBuilder pb = new ProcessBuilder(new java.util.ArrayList<>(cmd));
         applyPath(pb);
         if (environment != null) pb.environment().putAll(environment);
@@ -294,7 +304,7 @@ public final class Shell {
         try {
             p = start(pb, true);
         } catch (IOException e) {
-            LOGGER.log(Level.WARNING, "Shell IOException: " + cmd, e);
+            notRun(cmd, e);
             return new Result(-2, "IOException: " + e.getMessage(), false, cmd);
         }
         java.util.concurrent.atomic.AtomicBoolean late = new java.util.concurrent.atomic.AtomicBoolean();
@@ -527,12 +537,6 @@ public final class Shell {
     /** The PATH the panel really uses for subprocesses. */
     public static String fullPath() { return FULL_PATH; }
 
-    /** The PATH inherited from whoever started the panel, before the missing folders are added. */
-    public static String inheritedPath() {
-        String e = System.getenv("PATH");
-        return e == null ? "" : e;
-    }
-
     /**
      * The standard input of every child: /dev/null, that is, immediate EOF.
      *
@@ -568,7 +572,7 @@ public final class Shell {
     }
 
     private static Result runInternal(Duration timeout, List<String> cmd, String input, java.util.Map<String, String> environment, boolean child) {
-        return runInternal(timeout, cmd, input == null ? null : input.getBytes(StandardCharsets.UTF_8), environment, child, true);
+        return runInternal(timeout, cmd, input == null ? null : FileText.bytes(input), environment, child, true);
     }
 
     /**
@@ -577,6 +581,15 @@ public final class Shell {
      */
     private static Result runInternal(Duration timeout, List<String> cmd, byte[] input, java.util.Map<String, String> environment,
                                       boolean child, boolean errors) {
+        LinkKept links = LinkKept.before(cmd);
+        Result r;
+        String lost;
+        try { r = runNow(timeout, cmd, input, environment, child, errors); } finally { lost = links.after(); }
+        return lost == null ? r : new Result(-2, lost, false, cmd);
+    }
+
+    private static Result runNow(Duration timeout, List<String> cmd, byte[] input, java.util.Map<String, String> environment,
+                                 boolean child, boolean errors) {
         // applyPath and not just the PATH in the environment: Java looks for the program to launch with the
         // panel's PATH, not with the child's. Started from rc.d without /usr/local, the panel
         // did not find nginx, mysql... even though the child's PATH had them: DaemoxCP Mail met it on its
@@ -611,8 +624,9 @@ public final class Shell {
             // of output (e.g. pfctl -T show on 100k+ entries) block and waitFor()
             // waits until the timeout. We solve it by reading stdout in a separate thread.
             final Process pFinal = p;
-            java.util.concurrent.CompletableFuture<String> outputFuture =
-                java.util.concurrent.CompletableFuture.supplyAsync(() -> readOutput(pFinal),
+            final java.io.ByteArrayOutputStream said = new java.io.ByteArrayOutputStream();
+            java.util.concurrent.CompletableFuture<Void> outputFuture =
+                java.util.concurrent.CompletableFuture.runAsync(() -> readOutput(pFinal, said),
                     java.util.concurrent.CompletableFuture.delayedExecutor(0,
                         TimeUnit.MILLISECONDS,
                         java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()));
@@ -621,18 +635,18 @@ public final class Shell {
                 ProcessStop.force(p);
                 // Wait a moment for the kill to reach its target
                 p.waitFor(2, TimeUnit.SECONDS);
-                String partial = "";
-                try { partial = outputFuture.get(2, TimeUnit.SECONDS); } catch (Exception ignored) {}
+                try { outputFuture.get(2, TimeUnit.SECONDS); } catch (Exception ignored) {}
                 LOGGER.log(Level.WARNING, "Shell timeout after {0}ms: {1}",
                     new Object[]{timeout.toMillis(), cmd});
-                return new Result(-1, partial, true, cmd);
+                return new Result(-1, said.toString(StandardCharsets.UTF_8), true, cmd);
             }
             // Process finished -- fetch the output (already read in parallel)
-            String out = "";
-            try { out = outputFuture.get(5, TimeUnit.SECONDS); } catch (Exception ignored) {}
-            return new Result(p.exitValue(), out, false, cmd);
+            // A service it started may keep the output open: what the program wrote is there all the same. Until
+            // 30/12/2026 the whole of it was lost then, and the answer was "done" with nothing said.
+            try { outputFuture.get(5, TimeUnit.SECONDS); } catch (Exception ignored) {}
+            return new Result(p.exitValue(), said.toString(StandardCharsets.UTF_8), false, cmd);
         } catch (IOException e) {
-            LOGGER.log(Level.WARNING, "Shell IOException: " + cmd, e);
+            notRun(cmd, e);
             return new Result(-2, "IOException: " + e.getMessage(), false, cmd);
         } catch (InterruptedException e) {
             final Process started = p;
@@ -640,12 +654,17 @@ public final class Shell {
         }
     }
 
-    private static String readOutput(Process p) {
+    /** A program that is not there is a state of the server (its administrator took the package away): a note, not a fault. */
+    private static void notRun(List<String> cmd, IOException e) {
+        if (String.valueOf(e.getMessage()).matches("(?s).*\\berror[=:] ?2\\b.*")) LOGGER.info("Shell: not on this server: " + cmd.get(0));
+        else LOGGER.log(Level.WARNING, "Shell IOException: " + cmd, e);
+    }
+
+    private static void readOutput(Process p, java.io.ByteArrayOutputStream said) {
         try {
-            byte[] bytes = p.getInputStream().readAllBytes();
-            return new String(bytes, StandardCharsets.UTF_8);
+            p.getInputStream().transferTo(said);
         } catch (IOException e) {
-            return "";
+            // the program was stopped: what had come is there
         }
     }
 }

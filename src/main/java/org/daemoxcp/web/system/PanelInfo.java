@@ -76,6 +76,11 @@ public final class PanelInfo {
         }
     }
 
+    /** The product and the version that runs, "DaemoxCP Web 1.1.0"; the name alone when the jar does not know its version. */
+    public static String named() {
+        return (Product.NAME + " " + build().version()).trim();
+    }
+
     private static volatile Build build;
 
     /** The running jar. It is read once: it is inside the jar, it does not change while the process lives. */
@@ -113,7 +118,9 @@ public final class PanelInfo {
                 .put("startedAt", start.toString())
                 .put("now", now.toString())
                 .put("uptimeSeconds", Math.max(0, Duration.between(start, now).toSeconds()))
-                .put("details", details);
+                .put("details", details)
+                // Whoever sees the details sees this too, without opening them: its clock's zone and whom it asks for names.
+                .put("zone", details ? SystemTimeZone.current() : null).put("dns", details ? DnsSetup.line(DnsSetup.now()) : null);
     }
 
     /**

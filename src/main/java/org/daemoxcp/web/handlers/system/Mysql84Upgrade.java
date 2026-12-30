@@ -75,7 +75,7 @@ final class Mysql84Upgrade {
     /** Waits until MySQL really stops responding. A "service stop" returns immediately. */
     static boolean waitMysqlStopped(KafkaJob job, int seconds) {
         for (int i = 0; i < seconds; i++) {
-            if (!SystemApi.run("service mysql-server status") && !SystemApi.run("pgrep -q mysqld")) return true;
+            if (!SystemApi.run("service mysql-server status") && !SystemApi.run("pgrep -qj none -x mysqld")) return true;
             try { Thread.sleep(1000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return false; }
             if (i % 10 == 9) job.appendLog(I18n.tr("server.w.waitMysqlStopped.1", java.util.Map.of("p", String.valueOf((i + 1)))));
         }

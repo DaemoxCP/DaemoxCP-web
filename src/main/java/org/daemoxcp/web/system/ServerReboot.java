@@ -67,7 +67,7 @@ public final class ServerReboot {
                 if (!run("test -f /usr/local/etc/rc.d/" + sv[0] + " -o -f /etc/rc.d/" + sv[0], 10).succeeded())
                     continue;
                 if (run("service " + sv[0] + " status >/dev/null 2>&1", 20).succeeded())
-                    services.put(new JSONObject().put("name", sv[0]).put("description", I18n.tr(sv[1])));
+                    services.put(new JSONObject().put("name", sv[0]).put("description", sv[1]));
             }
             r.put("services", services);
             r.put("effect", I18n.tr("server.os.reboot.1", java.util.Map.of("length", String.valueOf(services.length()))));

@@ -273,6 +273,11 @@ public final class PanelUpdate {
         }
     }
 
+    /** Whether the update program is at work now: this start may be one of its own. */
+    static boolean underWay() {
+        return running(readStatus(stateDir.resolve(STATUS_NAME)), Instant.now());
+    }
+
     /** The process that wrote "running" is still there, and it is the update program. */
     static boolean alive(String pid) {
         if (pid == null || !pid.matches("[0-9]{1,10}")) return false;

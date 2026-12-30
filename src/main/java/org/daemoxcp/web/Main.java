@@ -1,17 +1,6 @@
 package org.daemoxcp.web;
 
-import com.googlecode.lanterna.TextColor;
-import com.googlecode.lanterna.TerminalSize;
-import com.googlecode.lanterna.gui2.*;
-import com.googlecode.lanterna.screen.Screen;
-import com.googlecode.lanterna.terminal.DefaultTerminalFactory;
-import org.daemoxcp.web.scripts.*;
 import org.daemoxcp.web.db.DatabaseManager;
-import org.daemoxcp.web.gui.Welcome;
-import org.daemoxcp.web.gui.ModifyData;
-import org.daemoxcp.web.gui.Chooser;
-import org.daemoxcp.web.i18n.I18n;
-import com.googlecode.lanterna.gui2.dialogs.MessageDialogButton;
 import org.daemoxcp.web.webserver.WebSessions;
 
 import java.io.*;
@@ -55,56 +44,6 @@ public class Main {
         }
     }
 
-    /** As in the mail panel: an already written value to confirm, Enter in the field counts as OK, Cancel is the first button. */
-    public static String showTextInputDialogWithDefault(MultiWindowTextGUI gui, String title, String description, String defaultValue) {
-        final String[] result = {null};
-
-        BasicWindow window = new BasicWindow(title);
-        Panel panel = new Panel();
-        panel.setLayoutManager(new GridLayout(2));
-
-        if (description != null && !description.isEmpty()) {
-            panel.addComponent(new Label(description));
-            panel.addComponent(new EmptySpace());
-        }
-
-        // Enter in the field counts as OK. In Lanterna, Enter in a one-line field moves the focus to the next component,
-        // which here is Cancel: whoever typed the value and pressed Enter twice, as one does in any form, cancelled
-        // what they had typed (the same defect found in the mail panel on 20/11/2026).
-        TextBox textBox = new TextBox(new TerminalSize(40, 1)) {
-            @Override
-            public Result handleKeyStroke(com.googlecode.lanterna.input.KeyStroke key) {
-                if (key.getKeyType() == com.googlecode.lanterna.input.KeyType.Enter) {
-                    result[0] = getText();
-                    window.close();
-                    return Result.HANDLED;
-                }
-                return super.handleKeyStroke(key);
-            }
-        };
-        if (defaultValue != null && !defaultValue.isEmpty()) {
-            textBox.setText(defaultValue);
-        }
-        panel.addComponent(new Label(org.daemoxcp.web.i18n.I18n.tr("console.input")));
-        panel.addComponent(textBox);
-
-        // Cancel first: it is the one that has the focus after the field
-        panel.addComponent(new Button(org.daemoxcp.web.i18n.I18n.tr("console.cancel"), () -> {
-            result[0] = null;
-            window.close();
-        }));
-        panel.addComponent(new Button(org.daemoxcp.web.i18n.I18n.tr("console.ok"), () -> {
-            result[0] = textBox.getText();
-            window.close();
-        }));
-
-        window.setComponent(panel);
-        window.setCloseWindowWithEscape(true);
-        gui.addWindowAndWait(window);
-
-        return result[0];
-    }
-
     // ANSI color codes
     // Colours only on a terminal. The service (rc.d) sends the output to panel.log, where the escape codes
     // were written as they are ("[32m...[0m") on every line. Since Java 22 System.console() is not null even
@@ -114,161 +53,12 @@ public class Main {
     static final String ANSI_RED = COLOURS ? "\u001B[31m" : "";
     static final String ANSI_GREEN = COLOURS ? "\u001B[32m" : "";
     static final String ANSI_YELLOW = COLOURS ? "\u001B[33m" : "";
-    private static final String ANSI_BLUE = COLOURS ? "\u001B[34m" : "";
-    private static final String ANSI_CYAN = COLOURS ? "\u001B[36m" : "";
-
-    /**
-     * Execute a shell script with detailed output
-     * @param scriptPath Path to the script
-     * @param scriptName Name for display
-     * @param args Arguments to pass to the script
-     * @return true if script succeeded (exit code 0), false otherwise
-     */
-    public static boolean executeScript(String scriptPath, String scriptName, String... args) {
-        return executeScript(scriptPath, scriptName, java.util.Map.of(), true, args);
-    }
-
-    /**
-     * Like {@link #executeScript}, without the pause at its end: the first step of a menu option that does more after the
-     * script (PHP's jail after nginx, MySQL's socket into the jails, Kafka's access), which pauses once, after the last of
-     * its outcomes ({@link #waitForEnter}). Until 12/12/2026 the script's own pause came first, then the rest ran and the
-     * menu came back at once: what it said (PHP ready in its jail, or why not) was gone before anyone could read it, and
-     * "Press ENTER" stood under a "completed" said before PHP's jail was even started.
-     */
-    static boolean executeScriptFirst(String scriptPath, String scriptName) {
-        return executeScript(scriptPath, scriptName, java.util.Map.of(), false);
-    }
-
-    /**
-     * Like {@link #executeScript}, with secrets for the script in its environment (name, value): never among its
-     * arguments, never printed.
-     *
-     * <p>It is needed for the MySQL installation and its root password. Until 29/11/2026 the password was the script's
-     * first argument: ps showed it to every user of the server while the script ran (FreeBSD's default, before the
-     * panel turned see_other_uids off), and before that the "Arguments: ..." line wrote it in clear text on standard
-     * output, which, when started by the service, is a file ({@code /var/db/daemoxcp-web/panel.log}). The environment
-     * of another user's process is not readable on FreeBSD (procstat -e refused, measured on the VM); the script takes
-     * the value and unsets the variable at once (MysqlScript).
-     */
-    public static boolean executeScriptWithSecrets(String scriptPath, String scriptName, java.util.Map<String, String> secrets) {
-        return executeScript(scriptPath, scriptName, secrets, true);
-    }
-
-    /** Like {@link #executeScriptWithSecrets}, without the pause at its end, as {@link #executeScriptFirst}. */
-    static boolean executeScriptWithSecretsFirst(String scriptPath, String scriptName, java.util.Map<String, String> secrets) {
-        return executeScript(scriptPath, scriptName, secrets, false);
-    }
-
-    private static boolean executeScript(String scriptPath, String scriptName, java.util.Map<String, String> secrets, boolean pause, String... args) {
-        System.out.println();
-        System.out.println(ANSI_CYAN + "═══════════════════════════════════════════════════════════════" + ANSI_RESET);
-        System.out.println(ANSI_CYAN + I18n.tr("console.run.executing", java.util.Map.of("name", scriptName)) + ANSI_RESET);
-        System.out.println(ANSI_CYAN + I18n.tr("console.run.script", java.util.Map.of("path", scriptPath)) + ANSI_RESET);
-        if (args.length > 0) {
-            System.out.println(ANSI_CYAN + I18n.tr("console.run.arguments", java.util.Map.of("args", String.join(" ", args))) + ANSI_RESET);
-        }
-        if (!secrets.isEmpty()) {
-            System.out.println(ANSI_CYAN + I18n.tr("console.run.secretsHidden", java.util.Map.of("n", String.valueOf(secrets.size()))) + ANSI_RESET);
-        }
-        System.out.println(ANSI_CYAN + "═══════════════════════════════════════════════════════════════" + ANSI_RESET);
-        System.out.println();
-
-        // Check if script exists
-        File scriptFile = new File(scriptPath);
-        if (!scriptFile.exists()) {
-            System.out.println(ANSI_RED + I18n.tr("console.run.notFound", java.util.Map.of("path", scriptPath)) + ANSI_RESET);
-            System.out.println(ANSI_YELLOW + I18n.tr("console.run.directory", java.util.Map.of("dir", System.getProperty("user.dir"))) + ANSI_RESET);
-            if (pause) waitForEnter();
-            return false;
-        }
-
-        if (!scriptFile.canExecute()) {
-            System.out.println(ANSI_YELLOW + I18n.tr("console.run.notExecutable") + ANSI_RESET);
-            scriptFile.setExecutable(true);
-        }
-
-        try {
-            // Build command with arguments
-            String[] command = new String[2 + args.length];
-            command[0] = "sh";
-            command[1] = scriptPath;
-            System.arraycopy(args, 0, command, 2, args.length);
-
-            ProcessBuilder processBuilder = new ProcessBuilder(command);
-            processBuilder.environment().putAll(secrets);
-            processBuilder.redirectErrorStream(true);
-            // The child's stdin is /dev/null, always. The default of ProcessBuilder
-            // is a pipe whose write end the JVM keeps open and never
-            // writes to: a script that reads gets neither data nor EOF, and
-            // stays stuck forever. Measured on the VM: a script with "read x" hangs
-            // executeScript in all three conditions -- panel stdin on an open
-            // pipe, on /dev/null, and on a real pty with ENTER ready. So it is not
-            // a fault of non-interactivity alone: that pipe is of no use to anyone, because
-            // not even an operator at the terminal can answer (what they type goes to the
-            // panel's stdin, which waitForEnter() reads, not to the script). That is why
-            // it is not conditioned on nonInteractive.
-            // With /dev/null the read returns EOF: the script no longer stops and its exit
-            // code reaches the caller. Beware, whoever adds a script that reads:
-            // EOF is not an error, so "read x" continues with an EMPTY value. Whoever reads
-            // must check the result of the read, otherwise it goes on with nothing.
-            processBuilder.redirectInput(ProcessBuilder.Redirect.from(new File("/dev/null")));
-            processBuilder.directory(new File(System.getProperty("user.dir")));
-
-            Process process = org.daemoxcp.web.util.Shell.start(processBuilder);
-
-            // Read and display output in real-time
-            StringBuilder fullOutput = new StringBuilder();
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    System.out.println(line);
-                    fullOutput.append(line).append("\n");
-                }
-            }
-
-            int exitCode = process.waitFor();
-
-            System.out.println();
-            System.out.println("═══════════════════════════════════════════════════════════════");
-
-            if (exitCode == 0) {
-                System.out.println(ANSI_GREEN + I18n.tr("console.run.success", java.util.Map.of("name", scriptName)) + ANSI_RESET);
-                System.out.println(ANSI_GREEN + I18n.tr("console.run.exitCode", java.util.Map.of("code", String.valueOf(exitCode))) + ANSI_RESET);
-            } else {
-                System.out.println(ANSI_RED + I18n.tr("console.run.failed", java.util.Map.of("name", scriptName)) + ANSI_RESET);
-                System.out.println(ANSI_RED + I18n.tr("console.run.exitCode", java.util.Map.of("code", String.valueOf(exitCode))) + ANSI_RESET);
-                System.out.println();
-                System.out.println(ANSI_YELLOW + I18n.tr("console.run.checkOutput") + ANSI_RESET);
-            }
-
-            System.out.println("═══════════════════════════════════════════════════════════════");
-            System.out.println();
-
-            if (pause) waitForEnter();
-            return exitCode == 0;
-
-        } catch (IOException e) {
-            System.out.println(ANSI_RED + I18n.tr("console.run.error", java.util.Map.of("error", String.valueOf(e.getMessage()))) + ANSI_RESET);
-            e.printStackTrace();
-            if (pause) waitForEnter();
-            return false;
-        } catch (InterruptedException e) {
-            System.out.println(ANSI_RED + I18n.tr("console.run.interrupted", java.util.Map.of("error", String.valueOf(e.getMessage()))) + ANSI_RESET);
-            Thread.currentThread().interrupt();
-            if (pause) waitForEnter();
-            return false;
-        }
-    }
 
     /**
      * True when there is nobody who can press a key: started from rc.d, from cron, from a
      * runner, or an `ssh host 'java ...'` without -t.
      *
-     * It is class state and not a parameter because it used to be a parameter: it reached
-     * one function only and all the other waits stayed uncovered, executeScript() included,
-     * the one that kept a process stuck for seven hours and fifty minutes after a successful
-     * installation. Here waitForEnter() and startWebServer() read it: they are all the points
-     * where the process stops to wait for a person.
+     * It is class state and not a parameter: what the start repairs only for the service reads it too.
      *
      * The terminal decides it, not the command line: Console.isTerminal() is true only if
      * stdin AND stdout are a tty, so even a `| tail` switches it off. --web forces it anyway,
@@ -279,28 +69,6 @@ public class Main {
     private static boolean hasTerminal() {
         java.io.Console console = System.console();
         return console != null && console.isTerminal();
-    }
-
-    /**
-     * Stops until someone presses ENTER. Without a terminal it does not stop and prints
-     * nothing: the message assumes a reader who is not there, and the wait never ends.
-     * With stdin closed System.in.read() reads EOF and the process rushes on; with stdin
-     * on an open pipe -- ssh without -t, cron, a runner -- it reads nothing and stays stuck
-     * forever. It is the second form that kept a successful installation stuck for seven
-     * hours and fifty minutes: process alive, exit code 0, no error anywhere.
-     */
-    static void waitForEnter() {
-        if (nonInteractive) return;
-        System.out.println(ANSI_YELLOW + I18n.tr("console.pressEnter") + ANSI_RESET);
-        try {
-            System.in.read();
-            // Clear any remaining input
-            while (System.in.available() > 0) {
-                System.in.read();
-            }
-        } catch (IOException e) {
-            // Ignore
-        }
     }
 
     public static void main(String[] args) throws InterruptedException, IOException {
@@ -348,6 +116,7 @@ public class Main {
         // only in the service or in the menu, as root.
         org.daemoxcp.web.system.ProductRename.configDatabase();
         if (org.daemoxcp.web.system.ProductRename.applies(args)) org.daemoxcp.web.system.ProductRename.atServiceStart();
+        if ("root".equals(System.getProperty("user.name"))) org.daemoxcp.web.system.StateFolder.open();
 
         // A one-time access code, to log in without email or passkey (first login, lost
         // email). Only someone with a shell on the server generates it, from the panel folder:
@@ -362,9 +131,13 @@ public class Main {
             if ("--panel-port".equals(commandArgs[i])) {
                 System.exit(ConsoleCommands.setPanelPort(i + 1 < commandArgs.length ? commandArgs[i + 1] : null, args));
             }
+            // The firewall rules the panel would write now, for who keeps a pf.conf of their own: see ConsoleCommands.pfRules.
+            if ("--pf-rules".equals(commandArgs[i])) System.exit(ConsoleCommands.pfRules(args));
+            // The installation the menu started, as a process of its own: see ServerSetup.
+            if (ServerSetup.FLAG.equals(commandArgs[i])) System.exit(ServerSetup.job(args));
             // The installation looked at from beginning to end: see ConsoleCommands.check.
             if (org.daemoxcp.web.system.InstallCheck.FLAG.equals(commandArgs[i])) System.exit(ConsoleCommands.check(args));
-            // The MySQL set aside by the menu's option 4, put back: see ConsoleCommands.mysqlBack.
+            // The MySQL set aside by the menu's maintenance, put back: see ConsoleCommands.mysqlBack.
             if (org.daemoxcp.web.system.MysqlReinstall.FLAG.equals(commandArgs[i])) System.exit(ConsoleCommands.mysqlBack(i + 1 < commandArgs.length ? commandArgs[i + 1] : null, args));
             // The family the sites and the panel accept: the way back when a choice shut someone out (see setIpFamily).
             if ("--ip-family".equals(commandArgs[i])) {
@@ -385,7 +158,7 @@ public class Main {
             // --web is the service: no key to press, whatever the terminal says.
             nonInteractive = true;
             System.out.println("Starting in web-only mode: no on-screen menu.");
-            System.out.println("To see the menu again: stop this process and start it without --web.");
+            System.out.println("The menu can be opened beside it: the same line without --web, as root, in a terminal.");
 
             RootPartStart.startCommon();
             ConsoleCommands.warnIfNoLogin();
@@ -396,253 +169,6 @@ public class Main {
             return;
         }
 
-        // Everything the start does, before the menu draws the screen: what it prints (a MySQL restart, a pf
-        // change) stays on the terminal above the menu instead of being drawn over it.
-        // The log lines go to menu.log: on the terminal, only the sentences written for who is in front of it (MenuLog).
-        java.nio.file.Path menuLog = java.nio.file.Path.of(org.daemoxcp.web.system.RcService.DATA_DIR, "menu.log");
-        org.daemoxcp.web.util.MenuLog.start(menuLog);
-        boolean databaseCreated = RootPartStart.startCommon();
-        ConsoleCommands.chooseConsoleLanguage(args);
-
-        Screen screen = null;
-        try {
-            screen = new DefaultTerminalFactory().createScreen();
-            screen.startScreen();
-        } catch (IOException e) {
-            throw new RuntimeException(e);
-        }
-
-        MultiWindowTextGUI gui = new MultiWindowTextGUI(screen, new DefaultWindowManager(), new EmptySpace(TextColor.ANSI.BLUE));
-        Welcome simpleBox = new Welcome(I18n.tr("console.infoTitle"),
-                I18n.tr("console.welcome", java.util.Map.of("name", org.daemoxcp.web.system.Product.NAME)));
-        simpleBox.show(gui);
-        if (databaseCreated) new Welcome(I18n.tr("console.infoTitle"), I18n.tr("console.dbReady")).show(gui);
-
-        if (!dbManager.configMissing()) {
-            while (true) {
-                Chooser chooser = new Chooser();
-                try {
-                    chooser.run(gui);
-                } catch (IOException e) {
-                    throw new RuntimeException(e);
-                }
-                switch(chooser.option){
-                    case 0:
-                        System.exit(0);
-                        break;
-                    case 1:
-                        ModifyData data = new ModifyData(dbManager);
-                        try {
-                            data.open(gui);
-                        } catch (Exception e) {
-                            throw new RuntimeException(e);
-                        }
-                        break;
-                    case 9:
-                        // The installation looked at from beginning to end: what is wrong, and what to do about it
-                        try {
-                            screen.stopScreen();
-                            org.daemoxcp.web.system.InstallCheck.console(System.out, ConsoleCommands.CHECK_WIDTH);
-                            waitForEnter();
-                            screen.startScreen();
-                        } catch (IOException e) {
-                            throw new RuntimeException(e);
-                        }
-                        break;
-                    case 2:
-                        if (!ConsoleCommands.mayInstall(gui, false)) break;
-                        // Install MySQL - ask for confirmation first
-                        // No first: it is the button already selected, so Enter says no. Before, Yes was first, and
-                        // one Enter too many reinstalled MySQL and deleted every database (24/11/2026).
-                        Welcome mysqlConfirm = new Welcome(I18n.tr("console.installTitle"), ConsoleCommands.mysqlQuestion(),
-                            MessageDialogButton.No, MessageDialogButton.Yes);
-                        MessageDialogButton mysqlResult = mysqlConfirm.show(gui);
-                        if (mysqlResult != MessageDialogButton.Yes) {
-                            break;
-                        }
-
-                        // The first password is not configured: it is generated. Before, here, a
-                        // freshly installed panel stopped with "MySQL password must not
-                        // be empty. Configure it first", that is, it asked a person to
-                        // make up the secret that protects the database.
-                        String mysqlPassword;
-                        try {
-                            boolean hadPassword = !org.daemoxcp.web.security.PanelSecrets.mysqlRootPassword().isEmpty();
-                            mysqlPassword = org.daemoxcp.web.security.PanelSecrets.ensureMysqlRootPassword();
-                            if (mysqlPassword.isEmpty()) {
-                                new Welcome(I18n.tr("console.errorTitle"), I18n.tr("console.mysql.secretNotSaved")).show(gui);
-                                break;
-                            }
-                            if (!hadPassword)
-                                new Welcome(I18n.tr("console.infoTitle"), I18n.tr("console.mysql.generated", java.util.Map.of("n", String.valueOf(mysqlPassword.length())))).show(gui);
-                        } catch (Exception ex) {
-                            new Welcome(I18n.tr("console.errorTitle"), I18n.tr("console.mysql.secretsError", java.util.Map.of("error", String.valueOf(ex.getMessage())))).show(gui);
-                            break;
-                        }
-                        try {
-                            screen.stopScreen();
-                        } catch (IOException e) {
-                            throw new RuntimeException(e);
-                        }
-                        // The MySQL of before stopped and set aside, its databases with it: nothing is deleted. When that
-                        // cannot be done nothing changes, and the installation does not start (MysqlReinstall).
-                        System.out.println();
-                        if (!org.daemoxcp.web.system.MysqlReinstall.prepare(System.out::println)) {
-                            waitForEnter();
-                            try {
-                                screen.startScreen();
-                            } catch (IOException e) {
-                                throw new RuntimeException(e);
-                            }
-                            break;
-                        }
-                        // Until the script ends well MySQL is not installed: one cut halfway is said so by the check.
-                        dbManager.setServiceInstalled("mysql", false);
-                        if (executeScriptWithSecretsFirst("./install_scripts/install_mysql.sh", I18n.tr("console.job.mysql"),
-                                java.util.Map.of(org.daemoxcp.web.scripts.MysqlScript.ROOT_PASSWORD_VARIABLE, mysqlPassword))) {
-                            dbManager.setServiceInstalled("mysql", true);
-                            // Its TLS settings in the panel's own file, with the list of revoked certificates (MysqlTlsConf).
-                            org.daemoxcp.web.system.MysqlTlsConf.afterInstallation(() -> {
-                                // Sites already in the PHP jails (PHP-JAILS.md stage 7): MySQL's socket reaches them.
-                                String sockWhy = org.daemoxcp.web.system.SitePhp.mysqlToJails(line -> System.out.println("  | " + line));
-                                if (sockWhy != null) System.out.println(I18n.tr("console.mysql.jailsNot", java.util.Map.of("why", sockWhy)));
-                            });
-                        }
-                        waitForEnter();
-                        try {
-                            screen.startScreen();
-                        } catch (IOException e) {
-                            throw new RuntimeException(e);
-                        }
-                        break;
-                    case 3:
-                        if (!ConsoleCommands.mayInstall(gui, true)) break;
-                        // Install NGINX + PHP - ask for confirmation first
-                        Welcome nginxConfirm = new Welcome(I18n.tr("console.installTitle"), I18n.tr("console.nginxInstallConfirm"),
-                            MessageDialogButton.No, MessageDialogButton.Yes);
-                        MessageDialogButton nginxResult = nginxConfirm.show(gui);
-                        if (nginxResult != MessageDialogButton.Yes) {
-                            break;
-                        }
-
-                        try {
-                            screen.stopScreen();
-                        } catch (IOException e) {
-                            throw new RuntimeException(e);
-                        }
-                        if (executeScriptFirst("./install_scripts/install_nginx_php.sh", I18n.tr("console.job.nginx"))) {
-                            dbManager.setServiceInstalled("nginx", true);
-                            // PHP in the default version's jail, never on the server (PHP-JAILS.md stage 7).
-                            System.out.println("\n" + I18n.tr("console.php.jail"));
-                            String phpWhy = org.daemoxcp.web.system.SitesToJails.fresh(line -> System.out.println("  | " + line));
-                            if (phpWhy == null) dbManager.setServiceInstalled("php", true);
-                            System.out.println(phpWhy == null ? I18n.tr("console.php.jailDone")
-                                    : org.daemoxcp.web.system.PhpJails.serverBehind() ? I18n.tr("console.php.patches")
-                                    : I18n.tr("console.php.jailNot", java.util.Map.of("why", phpWhy)));
-                            // The sites apart from the first moment: the shared OPcache closed, nginx's logs root's.
-                            org.daemoxcp.web.system.PhpIsolation.ensureAtBoot();
-                            org.daemoxcp.web.system.NginxRealIp.ensureAtBoot();
-                            org.daemoxcp.web.system.DefaultTlsServer.ensureAtBoot();
-                            org.daemoxcp.web.system.ServiceLogs.ensureAtBoot();
-                            // Opening a public port with nothing that stops whoever tries
-                            // credentials in bursts is not a finished installation: the
-                            // guard goes in here, not "later".
-                            System.out.println("\n" + I18n.tr("console.f2b.setting"));
-                            org.json.JSONObject f2b = org.daemoxcp.web.system.Fail2ban.install(true);
-                            System.out.println(f2b.optBoolean("success")
-                                    ? I18n.tr("console.f2b.done")
-                                    : I18n.tr("console.f2b.warning", java.util.Map.of("error", f2b.optString("error"))));
-                            // Only what did not work, a line each: until 23/12/2026 every step was printed as JSON.
-                            org.json.JSONArray f2bSteps = f2b.optJSONArray("steps");
-                            for (int i = 0; f2bSteps != null && !f2b.optBoolean("success") && i < f2bSteps.length(); i++) {
-                                org.json.JSONObject step = f2bSteps.optJSONObject(i);
-                                if (step != null && !step.optBoolean("ok")) System.out.println("  | " + step.optString("step") + ": " + step.optString("detail").strip());
-                            }
-                        }
-                        waitForEnter();
-                        try {
-                            screen.startScreen();
-                        } catch (IOException e) {
-                            throw new RuntimeException(e);
-                        }
-                        break;
-                    case 4:
-                        try {
-                            screen.stopScreen();
-                            // While the panel runs here its lines are what one wants to see.
-                            org.daemoxcp.web.util.MenuLog.stop();
-                            RootPartStart.startWebServer();
-                            screen.startScreen();
-                        } catch(Exception ex){
-                            ex.printStackTrace();
-                            try {
-                                screen.startScreen();
-                            } catch (IOException ignored) {}
-                        } finally {
-                            org.daemoxcp.web.util.MenuLog.start(menuLog);
-                        }
-                        break;
-                    case 5:
-                        ConsoleCommands.changeRootPassword(dbManager, gui);
-                        break;
-                    case 8:
-                        // The emergency access code
-                        ConsoleCommands.emergencyAccess(gui);
-                        break;
-                    case 6: {
-                        // Time zone, NTP and DNS. The time zone is chosen by whoever installs, as in the mail panel:
-                        // before it was always Europe/Rome. Chosen from the list of them all (ZoneList),
-                        // with the one the system already has selected.
-                        String zone = org.daemoxcp.web.gui.ZoneList.choose(gui, org.daemoxcp.web.system.SystemTimeZone.current(),
-                                was -> showTextInputDialogWithDefault(gui, org.daemoxcp.web.i18n.I18n.tr("console.tz.title"),
-                                        org.daemoxcp.web.i18n.I18n.tr("console.tz.ask"), was));
-                        if (zone == null) break;
-                        try {
-                            screen.stopScreen();
-                        } catch (IOException e) {
-                            throw new RuntimeException(e);
-                        }
-                        executeScript("./install_scripts/setup_timezone_and_dns.sh", I18n.tr("console.job.timezone"), zone);
-                        try {
-                            screen.startScreen();
-                        } catch (IOException e) {
-                            throw new RuntimeException(e);
-                        }
-                        break;
-                    }
-                    case 7:
-                        if (!ConsoleCommands.mayInstall(gui, false)) break;
-                        // Kafka (KRaft) + Debezium installation
-                        try {
-                            screen.stopScreen();
-                        } catch (IOException e) {
-                            throw new RuntimeException(e);
-                        }
-                        if (executeScriptFirst("./install_scripts/install_kafka.sh", I18n.tr("console.job.kafka"))) {
-                            dbManager.setServiceInstalled("kafka", true);
-                            // Only the panel and Kafka Connect get into Kafka (KafkaAuth), from the first minute.
-                            try {
-                                System.out.println(I18n.tr(org.daemoxcp.web.system.KafkaAuth.ensure() ? "server.kafka.auth.on" : "server.kafka.auth.notOn"));
-                            } catch (InterruptedException e) {
-                                Thread.currentThread().interrupt();
-                            }
-                        }
-                        waitForEnter();
-                        try {
-                            screen.startScreen();
-                        } catch (IOException e) {
-                            throw new RuntimeException(e);
-                        }
-                        break;
-                    default:
-                        continue;
-                }
-            }
-        }
-        try {
-            screen.stopScreen();
-        } catch (IOException e) {
-            throw new RuntimeException(e);
-        }
+        ConsoleCommands.menu(args);
     }
 }
