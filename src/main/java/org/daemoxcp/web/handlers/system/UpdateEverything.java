@@ -114,7 +114,8 @@ final class UpdateEverything {
         RestartLock.forget();
         RestartLock.State lock = RestartLock.current();
         r.put("scheduled", lock.scheduled());
-        if (lock.at() > 0) r.put("at", lock.at());
+        // With the server's own time: the page counts by the browser's clock, which may be another
+        if (lock.at() > 0) r.put("at", lock.at()).put("now", System.currentTimeMillis());
         if (!lock.known()) r.put("scheduledUnknown", true);
         return r;
     }

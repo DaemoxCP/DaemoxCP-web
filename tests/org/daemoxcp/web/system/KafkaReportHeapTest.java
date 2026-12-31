@@ -88,6 +88,9 @@ public class KafkaReportHeapTest {
                 s.contains("printf 'connect.heap.mb=%s\\nbroker.heap.mb=%s\\n' \"${HEAP_MB}\" \"${HEAP_MB}\" > \"${KAFKA_ETC}/heap-config.properties\"")
                         && s.contains("sysrc kafka_java_opts=\"-Xms${HEAP_MB}m -Xmx${HEAP_MB}m\"")
                         && s.contains("sysrc kafka_connect_java_opts=\"-Xms${HEAP_MB}m -Xmx${HEAP_MB}m\""));
+        int heapFile = s.indexOf("> \"${KAFKA_ETC}/heap-config.properties\"");
+        check("  the file last: an installation stopped before it does the heap again", heapFile > s.indexOf("sysrc kafka_java_opts=\"-Xms")
+                && heapFile > s.indexOf("sysrc kafka_connect_java_opts=\"-Xms") && s.indexOf("sysrc kafka_connect_java_opts=\"-Xms") > heap);
         check("  before the authentication is added to Connect's options (added to the heap, never in its place)", heap > 0 && jaas > heap);
 
         System.out.println(failed == 0 ? "\nALL OK" : "\n" + failed + " CHECKS FAILED");

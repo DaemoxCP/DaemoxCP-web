@@ -131,7 +131,11 @@ public class KafkaScript {
                     echo "  kafka and librdkafka already installed, nothing to install"
                 fi
 
-                KAFKA_VERSION="$(pkg query %v kafka 2>/dev/null)"
+                KAFKA_VERSION="$(pkg query %v kafka 2>/dev/null || true)"
+                if [ -z "${KAFKA_VERSION}" ]; then
+                    echo "ERROR: the kafka package is not installed: pkg's lines above say why."
+                    exit 1
+                fi
                 KAFKA_MAJOR="$(echo "${KAFKA_VERSION}" | cut -d. -f1)"
                 echo "Kafka package version: ${KAFKA_VERSION}"
                 # KRaft as written below (kafka-storage.sh format --standalone, controller.quorum.bootstrap.servers)
@@ -435,19 +439,20 @@ public class KafkaScript {
                     HEAP_MB=$(( MEM_MB / 8 ))
                     [ "${HEAP_MB}" -lt 512 ] && HEAP_MB=512
                     [ "${HEAP_MB}" -gt 2048 ] && HEAP_MB=2048
-                    printf 'connect.heap.mb=%s\\nbroker.heap.mb=%s\\n' "${HEAP_MB}" "${HEAP_MB}" > "${KAFKA_ETC}/heap-config.properties"
-                    chmod 644 "${KAFKA_ETC}/heap-config.properties"
                     sysrc kafka_java_opts="-Xms${HEAP_MB}m -Xmx${HEAP_MB}m"
                     sysrc kafka_connect_java_opts="-Xms${HEAP_MB}m -Xmx${HEAP_MB}m"
+                    # The file last: it says that this was done. An installation stopped before it does it again.
+                    printf 'connect.heap.mb=%s\\nbroker.heap.mb=%s\\n' "${HEAP_MB}" "${HEAP_MB}" > "${KAFKA_ETC}/heap-config.properties"
+                    chmod 644 "${KAFKA_ETC}/heap-config.properties"
                     echo "Heap: ${HEAP_MB} MB for Kafka and ${HEAP_MB} MB for Kafka Connect (${MEM_MB} MB of memory)"
                 fi
                 # The REST API's password (KafkaAuth): Kafka Connect reads it through JAAS. Added to the heap the
                 # panel set, never in place of it.
                 if [ "${AUTH}" = "1" ]; then
-                    CONNECT_OPTS="$(sysrc -n kafka_connect_java_opts 2>/dev/null)"
+                    CONNECT_OPTS="$(sysrc -n kafka_connect_java_opts 2>/dev/null || true)" # none in rc.conf is an answer too
                     case "${CONNECT_OPTS}" in
                         *java.security.auth.login.config*) ;;
-                        *) sysrc kafka_connect_java_opts="${CONNECT_OPTS} -Djava.security.auth.login.config=${AUTH_DIR}/connect-jaas.conf" ;;
+                        *) sysrc kafka_connect_java_opts="${CONNECT_OPTS:+${CONNECT_OPTS} }-Djava.security.auth.login.config=${AUTH_DIR}/connect-jaas.conf" ;;
                     esac
                 fi
 

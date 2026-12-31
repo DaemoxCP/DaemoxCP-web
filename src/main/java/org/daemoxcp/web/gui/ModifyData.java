@@ -2,6 +2,7 @@ package org.daemoxcp.web.gui;
 
 import com.googlecode.lanterna.gui2.*;
 import com.googlecode.lanterna.gui2.dialogs.MessageDialogButton;
+import org.daemoxcp.web.security.ServerActions;
 import org.daemoxcp.web.i18n.I18n;
 import org.daemoxcp.web.security.PemTls;
 import org.daemoxcp.web.db.DatabaseManager;
@@ -295,6 +296,8 @@ public class ModifyData {
         int port = OwnPorts.number(t.port());
         String taken = port < 1 ? null : OwnPorts.problem(port, savedPort, OwnPorts::listening);
         if (taken != null) line(errors, taken);
+        String others = othersName(t.username(), t.email());
+        if (others != null) line(errors, others);
         resolvedCert = resolve(t.cert().strip(), I18n.tr("console.cfg.certName"), errors);
         resolvedKey = resolve(t.key().strip(), I18n.tr("console.cfg.keyName"), errors);
         resolvedChain = resolve(t.chain().strip(), I18n.tr("console.cfg.chainName"), errors);
@@ -305,6 +308,25 @@ public class ModifyData {
         }
 
         return errors.length() > 0 ? errors.toString() : null;
+    }
+
+    /**
+     * The name or the address of another administrator, said before anything is saved; null when they are free or this one's own. Until
+     * 31/12/2026 the settings took the other's name, the administrator kept theirs, and nothing said so.
+     */
+    private String othersName(String username, String email) {
+        String now = null;
+        try (ResultSet r = database_manager.get_data_config()) {
+            if (r.next()) now = r.getString("panel_username");
+        } catch (SQLException e) {
+            // no settings yet: no administrator to compare with
+        }
+        String mine = now;
+        long id = org.daemoxcp.web.security.AuthStore.adminByUsername(mine).or(() -> org.daemoxcp.web.security.AuthStore.adminByUsername(username))
+                .map(org.daemoxcp.web.security.AuthStore.Admin::id).orElse(-1L);
+        if (org.daemoxcp.web.security.AuthStore.adminByUsername(username).filter(a -> a.id() != id).isPresent()) return I18n.tr("server.admins.usernameTaken");
+        if (org.daemoxcp.web.security.AuthStore.adminByEmail(email).filter(a -> a.id() != id).isPresent()) return I18n.tr("server.account.email.taken");
+        return null;
     }
 
     private static void line(StringBuilder errors, String text) {
@@ -376,11 +398,26 @@ public class ModifyData {
         }
     }
 
+    /** Certificate, key and chain in one text, only to know whether any of the three changed: it goes nowhere. */
+    private static String tls(String... pem) {
+        StringBuilder b = new StringBuilder();
+        for (String s : pem) b.append(s == null ? "" : s.strip()).append('\n');
+        return b.toString();
+    }
+
     private boolean saveDataToDatabase() {
         try {
             String username = panelUsername.getText();
-            String oldUsername = null;
-            try (ResultSet r = database_manager.get_data_config()) { if (r.next()) oldUsername = r.getString("panel_username"); }
+            String oldUsername = null, oldHost = "", oldPort = "", oldPrefix = "", oldTls = "";
+            try (ResultSet r = database_manager.get_data_config()) {
+                if (r.next()) {
+                    oldUsername = r.getString("panel_username");
+                    oldHost = r.getString("panel_ip");
+                    oldPort = r.getString("panel_port");
+                    oldPrefix = r.getString("panel_sessions_prefix");
+                    oldTls = tls(r.getString("panel_ssl_cert"), database_manager.panelTlsKey(), r.getString("panel_ssl_origin_cert"));
+                }
+            }
             // The PEM is saved, not the path: the file can disappear, the panel must start again anyway
             if (!database_manager.update_config(
                     hostToSave(panelHost.getText()),
@@ -390,9 +427,15 @@ public class ModifyData {
                     resolvedChain.strip(),
                     panelSessionPrefix.getText(),
                     username)) return false;
+            // A line for each thing as soon as it is saved: the next one may stop
+            ServerActions.wrote("PANEL_SETTINGS", ServerActions.changes("name", oldHost, hostToSave(panelHost.getText()), "port", oldPort, panelPort.getText(),
+                    "certificate!", oldTls, tls(resolvedCert, resolvedKey, resolvedChain), "session prefix!", oldPrefix, panelSessionPrefix.getText()));
             // The MySQL root password in root's secrets file, not in the database; if empty, the previous one stays
             String mysqlPassword = panelMysqlRootPassword.getText();
-            if (!mysqlPassword.isEmpty()) org.daemoxcp.web.security.PanelSecrets.setMysqlRootPassword(mysqlPassword);
+            if (!mysqlPassword.isEmpty()) {
+                org.daemoxcp.web.security.PanelSecrets.setMysqlRootPassword(mysqlPassword);
+                ServerActions.wrote("PANEL_SETTINGS", "MySQL root password changed");
+            }
             // The administrator and their login email
             long adminId = org.daemoxcp.web.security.AuthStore.adminByUsername(oldUsername)
                     .map(org.daemoxcp.web.security.AuthStore.Admin::id)
@@ -400,9 +443,13 @@ public class ModifyData {
                             .map(org.daemoxcp.web.security.AuthStore.Admin::id)
                             .orElseGet(() -> org.daemoxcp.web.security.AuthStore.createAdmin(username)));
             if (adminId < 0) return false;
-            org.daemoxcp.web.security.AuthStore.renameAdmin(adminId, username);
             String email = panelAdminEmail.getText();
-            return email.isEmpty() || org.daemoxcp.web.security.AuthStore.setEmail(adminId, email);
+            String oldEmail = org.daemoxcp.web.security.AuthStore.adminById(adminId).map(org.daemoxcp.web.security.AuthStore.Admin::email).orElse("");
+            boolean renamed = org.daemoxcp.web.security.AuthStore.renameAdmin(adminId, username);
+            boolean kept = email.isEmpty() || org.daemoxcp.web.security.AuthStore.setEmail(adminId, email);
+            ServerActions.wrote("PANEL_SETTINGS", ServerActions.changes("administrator", oldUsername, renamed ? username : oldUsername,
+                    "sign-in email!", oldEmail, email.isEmpty() || !kept ? oldEmail : email));
+            return renamed && kept;
         } catch (Exception e) {
             say("console.errorTitle", I18n.tr("console.saveFailedWhy", Map.of("e", String.valueOf(e.getMessage()))));
         }

@@ -3278,3 +3278,14 @@ asked; pf that lost its rules, or their table only, gets them back; the web part
 (root, pf on; otherwise skipped): the same with FreeBSD's own pf, in an anchor of the test's own.
 **security-browser-test.js**: the page with the simulated answers, in English and Italian, 320 to 1366 px.
 On a real panel, with a visitor of its own behind pf: `bans-live.js` of the test kit.
+
+**SetETest** (31/12/2026) — in the scripts with `set -e`, no `X=$(a command that can say no)` that would end the script in silence:
+the installation of Kafka ended so at its eighth step, with nothing said, when rc.conf had no options of Kafka Connect.
+
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.scripts.SetETest
+
+**ServerActionsTest** (31/12/2026) — what is changed from the terminal menu is in the activity log: the line says what changed, with no
+address, certificate or password in it, and every window of the menu that saves writes one (looked for in the sources).
+GuidedSetupTest reads one back after the menu's own form.
+
+    java -cp "tests:target/daemoxcp-web.jar" org.daemoxcp.web.security.ServerActionsTest

@@ -155,6 +155,7 @@ async function serve(route) {
     if (p === '/index') return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: '<!DOCTYPE html><title>Sign in</title><p id="signin">Sign in</p>' });
     if (p !== '/system_api' || !body) return json(route, { success: true });
     if (panelIs === 'down') return route.abort('connectionrefused');
+    if (silent && body.action === silent) { silentAsked++; return new Promise(() => {}); }
     if (panelIs === 'signed out') return route.fulfill({ status: 401, contentType: 'application/json', body: '{"success":false}' });
     requests.push(body);
     if (slowReads && ['os_patch_status', 'packages_overview', 'jails_updates_status'].includes(body.action)) await slowReads;
@@ -164,6 +165,8 @@ async function serve(route) {
 const sent = action => requests.filter(r => r.action === action);
 // The reads of the rows wait for this promise, when there is one: what the card shows while it is read again.
 let slowReads = null;
+// An action whose answer never comes, as from a panel that stops while it answers, and how many times it was asked.
+let silent = null, silentAsked = 0;
 
 (async () => {
     const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome' }).catch(() => chromium.launch());
@@ -564,6 +567,80 @@ let slowReads = null;
     await page.click('#panelRebootBanner button[data-action="panelRebootCancel"]');
     await page.waitForFunction(() => !document.body.classList.contains('panel-restart-locked'));
     check('cancelled: the page free again, said', sent('reboot_cancel').length === 1 && notices.some(x => x.startsWith('success') && x.includes(tr('rb.cancelled'))));
+
+    console.log('\n== The restart followed to its end: seen down, slept through, cancelled or moved from another page ==');
+    {
+        const p2 = await ctx.newPage();
+        await p2.addInitScript(() => { const st = window.setInterval; window.setInterval = (f, ms, ...a) => st(f, Math.min(ms || 0, 400), ...a); });
+        // A restart whose time was "ago" ms ago, still scheduled: the page follows it, and has asked once
+        const follow = async ago => {
+            panelIs = 'up';
+            reboot = { success: true, state: 'needed', installedKernel: '15.1-RELEASE-p9', runningKernel: '15.1-RELEASE-p8', scheduled: true, at: Date.now() - ago };
+            await p2.goto(BASE + '/updates');
+            await p2.waitForFunction(() => window.panelRebootPending === true, null, { timeout: 10000 });
+        };
+        const lands = where => p2.waitForURL(u => u.pathname + u.search === where, { timeout: 8000 }).then(() => true, () => false);
+        await follow(1000);
+        panelIs = 'signed out';
+        await p2.waitForFunction(w => document.getElementById('panelRebootBanner').innerText.includes(w), tr('rb.waiting'), { timeout: 8000 });
+        await p2.waitForTimeout(1500);
+        check('shutting down, still answering without a session: it waits and says so', new URL(p2.url()).pathname === '/updates');
+        panelIs = 'down';
+        await p2.waitForTimeout(1500);
+        panelIs = 'signed out';
+        check('seen down, then back: the sign-in, which says that the server has restarted', await lands('/index?session=rebooted'), p2.url());
+        await follow(5 * 60000);
+        panelIs = 'signed out';
+        check('slept through it (a closed laptop): the sign-in, not "restarting" for ever', await lands('/index?session=ended'), p2.url());
+        await follow(2 * 60000);
+        reboot = Object.assign({}, reboot, { scheduled: false, at: 0 });
+        check('cancelled from another page: this one is free again', await p2.waitForFunction(() => window.panelRebootPending === false
+            && !document.body.classList.contains('panel-restart-locked'), null, { timeout: 8000 }).then(() => true, () => false));
+        // This browser's clock 5 minutes ahead of the server's: the server says its own time with the restart's
+        await follow(1000);
+        const behind = 5 * 60000;
+        reboot = Object.assign({}, reboot, { at: Date.now() - behind - 1000, now: Date.now() - behind });
+        await p2.reload();
+        await p2.waitForFunction(() => window.panelRebootPending === true, null, { timeout: 10000 });
+        reboot = Object.assign({}, reboot, { scheduled: false, at: 0 });
+        await p2.waitForTimeout(1500);
+        check('the browser\'s clock 5 minutes ahead: not taken for cancelled', await p2.evaluate(() => window.panelRebootPending === true && !!panelReboot.poll));
+        panelIs = 'signed out';
+        await p2.waitForTimeout(1500);
+        check('  nor for over: it waits', new URL(p2.url()).pathname === '/updates');
+        // Before its time, looked at every 30 seconds
+        const early = async () => {
+            panelIs = 'up';
+            reboot = Object.assign({}, reboot, { scheduled: true, at: Date.now() + 15 * 60000, now: Date.now() });
+            await p2.goto(BASE + '/updates');
+            await p2.waitForFunction(() => document.body.classList.contains('panel-restart-locked') && !!panelReboot.poll, null, { timeout: 10000 });
+        };
+        await early();
+        const asks = sent('reboot_state').length;
+        await p2.waitForTimeout(1500);
+        check('before the time: not asked at every turn', sent('reboot_state').length === asks);
+        reboot = Object.assign({}, reboot, { at: Date.now() + 5 * 60000, now: Date.now() });
+        await p2.evaluate(() => { panelReboot.asked = 0; panelReboot.was = panelReboot.at; });
+        check('  brought forward from another page: the new time', await p2.waitForFunction(() => panelReboot.was - panelReboot.at > 9 * 60000 && !!panelReboot.poll,
+            null, { timeout: 8000 }).then(() => true, () => false));
+        reboot = Object.assign({}, reboot, { scheduled: false, at: 0 });
+        await p2.evaluate(() => { panelReboot.asked = 0; });
+        check('  cancelled from another page: free again, long before the time', await p2.waitForFunction(() => !panelReboot.poll
+            && !document.body.classList.contains('panel-restart-locked'), null, { timeout: 8000 }).then(() => true, () => false));
+        await follow(1000);
+        reboot = Object.assign({}, reboot, { at: Date.now() + 15 * 60000 });
+        check('moved from another page: this one follows the new time', await p2.waitForFunction(at => window.panelRebootPending === false
+            && panelReboot.at === at && document.body.classList.contains('panel-restart-locked'), reboot.at, { timeout: 8000 }).then(() => true, () => false));
+        panelIs = 'up';
+        await p2.goto(BASE + '/updates');
+        await p2.waitForFunction(() => typeof relPoll === 'function');
+        silent = 'panel_update_status';
+        await p2.evaluate(() => { const st = AbortSignal.timeout; AbortSignal.timeout = ms => st.call(AbortSignal, Math.min(ms, 300)); relPoll(); });
+        for (let i = 0; i < 80 && silentAsked < 2; i++) await p2.waitForTimeout(100);
+        check('the panel\'s own update followed: an answer that never comes is asked again (' + silentAsked + ')', silentAsked >= 2);
+        silent = null;
+        await p2.close();
+    }
 
     console.log('\n== An update of FreeBSD left halfway ==');
     const osShows = async change => {

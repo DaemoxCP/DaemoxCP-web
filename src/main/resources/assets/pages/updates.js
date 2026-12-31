@@ -691,6 +691,7 @@ async function my84Delete(id) {
                 try {
                     res = await fetch('/system_api', {
                         method: 'POST',
+                        signal: AbortSignal.timeout(20000), // the panel stops while it answers: no answer ever comes on that connection
                         headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': panelToken() },
                         body: JSON.stringify({ action: 'panel_update_status' })
                     });

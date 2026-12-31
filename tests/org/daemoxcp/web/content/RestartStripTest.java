@@ -115,8 +115,12 @@ public class RestartStripTest {
         String panelJs = Files.readString(Path.of("src/main/resources/assets/panel.js"));
         check("panel.js: a lost session does not send the page away while the restart is awaited",
                 panelJs.contains("&& !window.panelRebootPending"));
-        check("the page goes to the sign-in only after the server was down", js.contains("if (panelReboot.sawDown)")
-                && js.contains("location.replace('/index?session=rebooted')"));
+        check("the page goes to the sign-in after the server was down, or long after the time (a page that slept), never at the first lost session",
+                js.contains("if (panelReboot.sawDown || Date.now() > panelReboot.at + 3 * 60000)")
+                && js.contains("location.replace('/index?session=' + (panelReboot.sawDown ? 'rebooted' : 'ended'))"));
+        check("  counted by the server's own time, which the answer carries", js.contains("Date.now() + (r.at - r.now)")
+                && Files.readString(Path.of("src/main/java/org/daemoxcp/web/handlers/system/UpdateEverything.java"))
+                        .contains("r.put(\"at\", lock.at()).put(\"now\", System.currentTimeMillis())"));
         String signIn = Files.readString(Path.of("src/main/resources/assets/pages/sign-in.js"));
         check("the sign-in page says the server restarted", signIn.contains("rebooted: 'login.sessionRebooted'"));
 

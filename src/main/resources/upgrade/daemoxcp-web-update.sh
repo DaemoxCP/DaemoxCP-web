@@ -204,10 +204,11 @@ old_names_back() {
         cp -p "$WORK/old-rc-script" "$RC_DIR/$OLD_SVC" || return 1
     fi
     while read -r v val; do
-        timeout -f 30 sysrc "${OLD_SVC}_$v=$val" >/dev/null 2>&1 || return 1
+        # Its new file beside rc.conf (util.LinkKept): in /tmp, a power cut could leave rc.conf empty
+        TMPDIR=/etc timeout -f 30 sysrc "${OLD_SVC}_$v=$val" >/dev/null 2>&1 || return 1
     done < "$WORK/old-rc-vars.txt"
     for v in enable dir java jar opts log umask; do
-        timeout -f 30 sysrc -x "${NEW_SVC}_$v" >/dev/null 2>&1
+        TMPDIR=/etc timeout -f 30 sysrc -x "${NEW_SVC}_$v" >/dev/null 2>&1
     done
     rm -f "$RC_DIR/$NEW_SVC" "$RUN_DIR/$NEW_SVC.pid"
     if [ -d "$NEW_DATA" ] && [ ! -L "$NEW_DATA" ] && [ ! -e "$OLD_DATA" ]; then

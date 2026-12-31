@@ -101,6 +101,16 @@ public class GuidedSetupTest {
 
     static String lang = "en";
 
+    /** The lines of the activity log, who, what and the details; and none left for the next time. */
+    static String actions() throws Exception {
+        StringBuilder all = new StringBuilder();
+        try (var p = Main.dbManager.get_connection().prepareStatement("SELECT actor || ' ' || action || ' ' || detail FROM audit_log ORDER BY id"); var r = p.executeQuery()) {
+            while (r.next()) all.append(r.getString(1)).append("; ");
+        }
+        try (var p = Main.dbManager.get_connection().prepareStatement("DELETE FROM audit_log")) { p.executeUpdate(); }
+        return all.toString();
+    }
+
     static void open() throws Exception {
         terminal = new DefaultVirtualTerminal(new TerminalSize(COLUMNS, ROWS));
         TerminalScreen screen = new TerminalScreen(terminal);
@@ -164,6 +174,30 @@ public class GuidedSetupTest {
         }
         check(what + "what each field wants, whole when one is in it (" + seen.size() + " of " + hints.size() + ")", seen.containsAll(hints));
         key(KeyType.Escape);
+        menu.interrupt();
+    }
+
+    /** The whole form, with one field written again (the last "gone" characters taken away first), and Save. */
+    static void whole(int field, int gone, String text) throws Exception {
+        open();
+        until(t("console.guide.allTogether"));
+        key(KeyType.ArrowDown, KeyType.Enter);
+        until(t("console.allowedChars"));
+        // Each field has its Clear button beside it
+        for (int i = 0; i < field * 2; i++) key(KeyType.Tab);
+        key(KeyType.End);
+        for (int i = 0; i < gone; i++) key(KeyType.Backspace);
+        type(text);
+        for (int i = field * 2; i < 18; i++) key(KeyType.Tab);
+        key(KeyType.Enter);
+    }
+
+    /** The message closed, then the form, without saving. */
+    static void leave() throws Exception {
+        key(KeyType.Enter);
+        Thread.sleep(200);
+        key(KeyType.Escape);
+        menu.join(3000);
         menu.interrupt();
     }
 
@@ -292,6 +326,9 @@ public class GuidedSetupTest {
                     && Main.dbManager.panelTlsKey().strip().equals(right.key().strip()));
             check("  the email that receives the codes", AuthStore.adminByUsername("Admin").map(a -> "me@example.net".equals(a.email())).orElse(false));
             check("  the port and the prefix as they were", saved("panel_port").equals("2096") && saved("panel_sessions_prefix").equals("dxcp-"));
+            String line = actions();
+            check("  written in the activity log, without the address and the key (" + line + ")", line.startsWith("root@server PANEL_SETTINGS name 127.0.0.1 -> " + NAME + ", certificate changed; ")
+                    && line.contains("root@server PANEL_SETTINGS sign-in email changed; ") == l.equals("en") && !line.contains("@example") && !line.contains("BEGIN"));
 
             OUT.println("\n== " + l + ": leaving halfway, and going back ==");
             open();
@@ -314,6 +351,31 @@ public class GuidedSetupTest {
             menu.join(10_000);
             check("Esc: out, nothing changed", !menu.isAlive() && saved("panel_ip").equals(NAME));
         }
+
+        OUT.println("\n== The whole form: another administrator's name and address, and the chain alone ==");
+        lang = "en";
+        I18n.setCurrent("en");
+        long second = AuthStore.createAdmin("Other");
+        check("a second administrator, with an address", second > 0 && AuthStore.setEmail(second, "other@example.net"));
+        actions();
+        whole(6, 5, "Other");
+        check("another administrator's name: said, before anything is saved", shows(t("server.admins.usernameTaken")));
+        leave();
+        whole(7, "me@example.net".length(), "other@example.net");
+        check("another administrator's address: said, before anything is saved", shows(t("server.account.email.taken")));
+        leave();
+        check("  nothing changed, nothing written in the activity log", saved("panel_username").equals("Admin") && AuthStore.adminByUsername("Admin").isPresent()
+                && AuthStore.adminById(second).map(a -> a.username().equals("Other") && "other@example.net".equals(a.email())).orElse(false) && actions().isEmpty());
+        whole(4, 0, right.certificate());
+        until(t("console.confirmSave"));
+        key(KeyType.Tab, KeyType.Enter);
+        until(t("console.savedText"));
+        for (int i = 0; i < 100 && saved("panel_ssl_origin_cert").isBlank(); i++) Thread.sleep(50);
+        Thread.sleep(300);
+        String chain = actions();
+        check("the chain alone changed: the certificate's line is there (" + chain + ")", saved("panel_ssl_origin_cert").strip().equals(right.certificate().strip())
+                && chain.equals("root@server PANEL_SETTINGS certificate changed; "));
+        leave();
 
         OUT.println("\n== The whole form, in the same terminal ==");
         for (String readme : new String[]{"README.md", "README.it.md"}) {
